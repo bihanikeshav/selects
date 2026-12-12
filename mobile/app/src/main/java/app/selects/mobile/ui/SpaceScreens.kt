@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.Camera
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -286,7 +287,7 @@ private fun VideoThumb(photo: Photo, play: (() -> Unit)?) {
 
 /** A video full screen with the usual controls and sound. [actions] sit at the top end. */
 @Composable
-internal fun VideoPlayer(video: Video, dismiss: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+internal fun VideoPlayer(video: Video, dismiss: () -> Unit, detail: String = "${quality(video)} · ${formatBytes(video.bytes)}", actions: @Composable RowScope.() -> Unit = {}) {
     val context = LocalContext.current
     val colors = Selects.colors
     val player =
@@ -311,14 +312,42 @@ internal fun VideoPlayer(video: Video, dismiss: () -> Unit, actions: @Composable
                 factory = { PlayerView(it).apply { this.player = player; useController = true; setShowNextButton(false); setShowPreviousButton(false) } },
                 modifier = Modifier.fillMaxSize().systemBarsPadding(),
             )
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                SelectsIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", dismiss, tint = colors.onPhoto)
-                Column(Modifier.weight(1f).padding(start = Space.xxs)) {
-                    Text(dateLabel(video.taken), style = Selects.type.titleMedium, color = colors.onPhoto, maxLines = 1)
-                    Text("${quality(video)} · ${formatBytes(video.bytes)}", style = Selects.type.labelMedium, color = colors.onPhoto.copy(alpha = 0.7f), maxLines = 1)
-                }
-                actions()
-            }
+            PreviewHeader(video.taken, detail, dismiss, actions)
+        }
+    }
+}
+
+/** Over a photo or video shown large: back, when it was taken, [detail], and what can be done with it. */
+@Composable
+private fun PreviewHeader(taken: Long, detail: String, dismiss: () -> Unit, actions: @Composable RowScope.() -> Unit) {
+    val colors = Selects.colors
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = Space.xs, end = Space.m), verticalAlignment = Alignment.CenterVertically) {
+        SelectsIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", dismiss, tint = colors.onPhoto)
+        Column(Modifier.weight(1f).padding(start = Space.xxs)) {
+            Text(dateLabel(taken), style = Selects.type.titleMedium, color = colors.onPhoto, maxLines = 1)
+            Text(detail, style = Selects.type.labelMedium, color = colors.onPhoto.copy(alpha = 0.7f), maxLines = 1)
+        }
+        actions()
+    }
+}
+
+/** A cleared photo large, or a cleared video playing, with its date, size and days left. */
+@Composable
+private fun ClearedPreview(item: app.selects.mobile.ClearedItem, dismiss: () -> Unit, restore: () -> Unit) {
+    val left = app.selects.mobile.Cleared.daysLeft(item)
+    val days = "%,d day%s left".format(left, if (left == 1) "" else "s")
+    val actions: @Composable RowScope.() -> Unit = { SelectsButton("Restore", restore, size = ButtonSize.S) }
+    if (item.video) {
+        val video = item.asVideo()
+        return VideoPlayer(video, dismiss, "${duration(item.durationMs)} · ${formatBytes(item.bytes)} · $days", actions)
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = dismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim)) {
+            ZoomablePhoto(item.asPhoto(), active = true, shared = false, onZoom = {}, onTap = dismiss, modifier = Modifier.fillMaxSize())
+            PreviewHeader(item.taken, "${formatBytes(item.bytes)} · $days", dismiss, actions)
         }
     }
 }
@@ -530,8 +559,15 @@ fun RawScreen(
 @Composable
 fun ClearedScreen(items: List<app.selects.mobile.ClearedItem>, contentPadding: PaddingValues, back: () -> Unit, restore: (List<app.selects.mobile.ClearedItem>) -> Unit) {
     var picked by remember { mutableStateOf(emptySet<Long>()) }
+    var shown by remember { mutableStateOf<app.selects.mobile.ClearedItem?>(null) }
     val chosen = items.filter { it.id in picked }
     val cleared = items
+    shown?.let { item ->
+        ClearedPreview(item, { shown = null }) {
+            shown = null
+            restore(listOf(item))
+        }
+    }
     PushedPage(
         "Recently cleared",
         contentPadding,
@@ -542,7 +578,7 @@ fun ClearedScreen(items: List<app.selects.mobile.ClearedItem>, contentPadding: P
                 {
                     SummaryActionBar(
                         title = if (chosen.isEmpty()) "Nothing chosen" else "Bring back %,d · %s".format(chosen.size, formatBytes(chosen.sumOf { it.bytes })),
-                        detail = if (chosen.isEmpty()) "Tap photos to bring them back" else "Back where they were",
+                        detail = if (chosen.isEmpty()) "Tap to choose, hold to look" else "Back where they were",
                         button = "Restore",
                         enabled = chosen.isNotEmpty(),
                     ) {
@@ -552,7 +588,7 @@ fun ClearedScreen(items: List<app.selects.mobile.ClearedItem>, contentPadding: P
                 }
             },
     ) {
-        intro("Restore anything within 30 days.")
+        intro("What Selects put in your phone's trash.")
         if (cleared.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.RestoreFromTrash, "Nothing in the trash", "What Selects clears waits here for 30 days.") }
             return@PushedPage
@@ -566,7 +602,16 @@ fun ClearedScreen(items: List<app.selects.mobile.ClearedItem>, contentPadding: P
                 size = 320,
                 selected = on,
                 onClick = { picked = if (on) picked - item.id else picked + item.id },
+                onLongClick = { shown = item },
                 badge = { Badge("%,dd left".format(app.selects.mobile.Cleared.daysLeft(item))) },
+                overlay = {
+                    // The tick of a chosen one takes this corner.
+                    if (item.video && !on)
+                        Box(Modifier.align(Alignment.TopEnd).padding(Space.xs).size(20.dp).clip(Corners.Pill).background(Selects.colors.photoScrim), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = "Video", tint = Selects.colors.onPhoto, modifier = Modifier.size(14.dp))
+                        }
+                    if (item.taken > 0) Badge(dateLabel(item.taken), Modifier.align(Alignment.BottomStart).padding(Space.xs))
+                },
             )
         }
     }

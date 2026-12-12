@@ -328,4 +328,25 @@ class OldAndroidTest {
             assertTrue(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)!!.startsWith("2025:03"))
         }
     }
+
+    /** Recently cleared shows the phone's own trash: dates, lengths, and the files themselves can still be opened. */
+    @Test
+    fun whatIsInTheTrashCanBeLookedAt() {
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 30)
+        val image = photo(2)
+        val video = insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "cleared-${System.nanoTime()}.mp4", "video/mp4", "DCIM/Camera/", 1_741_770_930_000, instrumentation.context.assets.open("wide.mp4").use { it.readBytes() })
+        eventually("the video in the gallery") { Videos.list(context).any { it.uri.toUri().lastPathSegment == video.lastPathSegment && it.durationMs > 0 } }
+        for (uri in listOf(image, video)) context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null)
+        ClearedLog.record(context, listOf(image.toString(), video.toString()))
+        val items = Cleared.list(context).filter { it.uri.toUri().lastPathSegment in listOf(image.lastPathSegment, video.lastPathSegment) }
+        assertEquals(2, items.size)
+        for (item in items) {
+            assertTrue("$item", item.bytes > 0 && item.taken in 1_741_000_000_000..1_742_000_000_000 && Cleared.daysLeft(item) in 28..30)
+            context.contentResolver.openInputStream(item.uri.toUri())!!.use { assertTrue(it.read() >= 0) }
+        }
+        assertTrue(items.first { it.video }.durationMs > 0)
+        assertNotNull(runBlocking { Images.full(context, items.first { !it.video }.asPhoto(), 800) })
+        // Not in the gallery any more: it is the real trash.
+        assertTrue(Videos.list(context).none { it.uri.toUri().lastPathSegment == video.lastPathSegment })
+    }
 }

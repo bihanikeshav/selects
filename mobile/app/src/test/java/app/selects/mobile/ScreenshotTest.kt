@@ -752,7 +752,7 @@ class ScreenshotTest {
                 Replacements.Done(at(37).id, at(37).uri, "c4", 21_000_000, Replacements.RAW, originalBytes = 27_000_000, copyBytes = 6_000_000),
             )
         val videos = (1..6).map { i -> Video(9000L + i, at(i * 3).uri, "VID_$i.mp4", (400L + i * 90) * 1024 * 1024, (40L + i * 70) * 1000, 3840, 2160, at(i * 3).taken, if (i % 2 == 0) "Camera" else "Leh trip", "DCIM/Camera/") }
-        val cleared = (0 until 9).map { at(it) }.mapIndexed { i, x -> ClearedItem(x.id, x.uri, x.name, 3_000_000, System.currentTimeMillis() + (i * 3 + 2) * 86_400_000L, false) }
+        val cleared = (0 until 9).map { at(it) }.mapIndexed { i, x -> ClearedItem(x.id, x.uri, x.name, 3_000_000, System.currentTimeMillis() + (i * 3 + 2) * 86_400_000L, i % 4 == 1, taken = 1_741_600_000_000 - i * 9_000_000_000, durationMs = if (i % 4 == 1) 83_000 else 0) }
         return state.copy(
             albumCleanup = groups,
             space = Space(loaded = true, bigVideos = videos, longVideos = videos.take(4), rawCopies = (20 until 32).map { at(it) }, replaced = replaced, protectedPhotos = (38 until 50).map { at(it) }, cleared = cleared),

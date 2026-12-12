@@ -7,8 +7,12 @@ import android.os.Bundle
 import android.provider.MediaStore
 
 /** A photo or video in the phone's trash: Android deletes it for good at [expires]. */
-data class ClearedItem(val id: Long, val uri: String, val name: String, val bytes: Long, val expires: Long, val video: Boolean) {
-    fun asPhoto() = Photo(id, uri, name, "ready", null, null, null, "unreviewed", null, bytes = bytes, source = "gallery")
+data class ClearedItem(val id: Long, val uri: String, val name: String, val bytes: Long, val expires: Long, val video: Boolean,
+    /** When it was photographed or filmed, not when it was cleared. */
+    val taken: Long = 0, val durationMs: Long = 0, val width: Int = 0, val height: Int = 0) {
+    fun asPhoto() = Photo(id, uri, name, "ready", null, null, null, "unreviewed", null, bytes = bytes, taken = taken, source = "gallery")
+
+    fun asVideo() = Video(id, uri, name, bytes, durationMs, width, height, taken, "", "")
 }
 
 /**
@@ -37,13 +41,17 @@ object Cleared {
             runCatching {
                 context.contentResolver.query(
                     collection,
-                    arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_EXPIRES),
+                    arrayOf(
+                        MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_EXPIRES,
+                        MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT,
+                    ),
                     args,
                     null,
                 )?.use { c ->
                     while (c.moveToNext()) {
                         val id = c.getLong(0)
-                        out += ClearedItem(id, ContentUris.withAppendedId(collection, id).toString(), c.getString(1).orEmpty(), c.getLong(2), c.getLong(3) * 1000, video)
+                        out += ClearedItem(id, ContentUris.withAppendedId(collection, id).toString(), c.getString(1).orEmpty(), c.getLong(2), c.getLong(3) * 1000, video,
+                            taken = c.getLong(4).takeIf { it > 0 } ?: (c.getLong(5) * 1000), durationMs = c.getLong(6), width = c.getInt(7), height = c.getInt(8))
                     }
                 }
             }
