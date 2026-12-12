@@ -5,10 +5,11 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import androidx.exifinterface.media.ExifInterface
 
 /** A photo or video in the phone's trash: Android deletes it for good at [expires]. */
 data class ClearedItem(val id: Long, val uri: String, val name: String, val bytes: Long, val expires: Long, val video: Boolean,
-    /** When it was photographed or filmed, not when it was cleared. */
+    /** When it was photographed or filmed, not when it was cleared; 0 when nobody knows. */
     val taken: Long = 0, val durationMs: Long = 0, val width: Int = 0, val height: Int = 0) {
     fun asPhoto() = Photo(id, uri, name, "ready", null, null, null, "unreviewed", null, bytes = bytes, taken = taken, source = "gallery")
 
@@ -24,7 +25,19 @@ object Cleared {
     /** How long Android keeps trashed items. */
     const val TRASH_DAYS = 30
 
-    fun list(context: Context): List<ClearedItem> = ours(everything(context), ClearedLog.keys(context))
+    fun list(context: Context): List<ClearedItem> = ours(everything(context), ClearedLog.keys(context)).map { if (it.taken > 0 || it.video) it else it.copy(taken = written(context, it)) }
+
+    /**
+     * The date inside the photo, for one Android has no date for (no time zone in it, say). 0 when
+     * there is none: the file's own date may only be when it was copied, so it is not shown as this.
+     */
+    private fun written(context: Context, item: ClearedItem): Long =
+        runCatching {
+            context.contentResolver.openInputStream(android.net.Uri.parse(item.uri))?.use {
+                val exif = ExifInterface(it)
+                MediaAccess.exifTime(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL), exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL))
+            }
+        }.getOrNull() ?: 0
 
     /** Of the phone's trash, only what Selects put there. */
     fun ours(items: List<ClearedItem>, keys: Set<String>): List<ClearedItem> = items.filter { ClearedLog.key(it.uri) in keys }
@@ -43,7 +56,7 @@ object Cleared {
                     collection,
                     arrayOf(
                         MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_EXPIRES,
-                        MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT,
+                        MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT,
                     ),
                     args,
                     null,
@@ -51,7 +64,7 @@ object Cleared {
                     while (c.moveToNext()) {
                         val id = c.getLong(0)
                         out += ClearedItem(id, ContentUris.withAppendedId(collection, id).toString(), c.getString(1).orEmpty(), c.getLong(2), c.getLong(3) * 1000, video,
-                            taken = c.getLong(4).takeIf { it > 0 } ?: (c.getLong(5) * 1000), durationMs = c.getLong(6), width = c.getInt(7), height = c.getInt(8))
+                            taken = c.getLong(4).coerceAtLeast(0), durationMs = c.getLong(5), width = c.getInt(6), height = c.getInt(7))
                     }
                 }
             }
