@@ -2,9 +2,8 @@ package app.selects.mobile
 
 import android.content.Context
 import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.cosh
 import kotlin.math.floor
-import kotlin.math.sin
 
 /** A country, or one of its states. [country] is its two-letter code, or its name where it has none. */
 data class PlaceId(val country: String, val state: String? = null) {
@@ -24,6 +23,9 @@ data class PlaceId(val country: String, val state: String? = null) {
 object Visited {
     /** Fewer photos than this in a place is a stray GPS fix, or a glimpse from a window. */
     private const val ENOUGH = 3
+
+    private const val OFF_KM = 30.0
+    private const val EARTH_KM = 40_075.0
 
     private fun prefs(context: Context) = context.getSharedPreferences("visited", Context.MODE_PRIVATE)
 
@@ -72,14 +74,20 @@ object Visited {
         return counts.filterValues { it >= ENOUGH }.keys.toSet()
     }
 
-    /** The outline at a point. The outlines are simplified, so a beach may be just off one: look up to about 10 km around. */
+    /**
+     * The outline at a point, or the nearest one within [OFF_KM]: the outlines are simplified, and
+     * leave out islands as big as Abu Dhabi's.
+     */
     fun find(shapes: List<WorldMap.Shape>, x: Float, y: Float): WorldMap.Shape? {
         shapes.firstOrNull { it.contains(x, y) }?.let { return it }
-        for (far in listOf(0.08f, 0.25f)) for (turn in 0 until 8) {
-            val angle = turn * PI / 4
-            shapes.firstOrNull { it.contains(x + far * cos(angle).toFloat(), y + far * sin(angle).toFloat()) }?.let { return it }
-        }
-        return null
+        // On this map a kilometre grows towards the poles.
+        val reach = (OFF_KM / (EARTH_KM / WorldMap.SIZE) * cosh(PI * (1 - 2 * y / WorldMap.SIZE))).toFloat()
+        return shapes
+            .filter { x > it.left - reach && x < it.right + reach && y > it.top - reach && y < it.bottom + reach }
+            .map { it to it.distance(x, y) }
+            .filter { it.second <= reach }
+            .minByOrNull { it.second }
+            ?.first
     }
 
     /** "3 countries · 14 states" */

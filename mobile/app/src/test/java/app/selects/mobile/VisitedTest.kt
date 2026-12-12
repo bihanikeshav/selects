@@ -49,6 +49,8 @@ class VisitedTest {
         assertEquals("Kerala", Visited.find(map.states, WorldMap.x(76.70), WorldMap.y(8.73))?.name)
         assertEquals("Kerala", Visited.find(map.states, WorldMap.x(76.66), WorldMap.y(8.73))?.name)
         assertNull(Visited.find(map.countries, WorldMap.x(65.0), WorldMap.y(10.0)))
+        // Islands the outlines leave out: Abu Dhabi's, and Phi Phi.
+        assertEquals(setOf("AE", "TH"), Visited.fromPhotos(map, listOf(album("Corniche", 24.47, 54.34, 5), album("Phi Phi", 7.74, 98.78, 5))).map { it.country }.toSet())
     }
 
     @Test

@@ -5,6 +5,7 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.tan
 
@@ -40,6 +41,23 @@ class WorldMap private constructor(
                 }
             }
             return inside
+        }
+
+        /** How far a point outside is from the nearest edge, in map units. */
+        fun distance(x: Float, y: Float): Float {
+            var best = Float.MAX_VALUE
+            for (r in rings) {
+                var j = r.size - 2
+                for (i in r.indices step 2) {
+                    val dx = r[i] - r[j]
+                    val dy = r[i + 1] - r[j + 1]
+                    val long = dx * dx + dy * dy
+                    val u = if (long == 0f) 0f else (((x - r[j]) * dx + (y - r[j + 1]) * dy) / long).coerceIn(0f, 1f)
+                    best = minOf(best, hypot(x - r[j] - u * dx, y - r[j + 1] - u * dy))
+                    j = i
+                }
+            }
+            return best
         }
     }
 
