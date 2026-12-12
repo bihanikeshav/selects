@@ -82,7 +82,7 @@ import app.selects.mobile.ui.design.pressScale
 import app.selects.mobile.ui.design.scrolledUnder
 
 /** A single trip's photo slot. Every trip is the same size, the latest one too. */
-private const val TripAspect = 2f
+internal const val TripAspect = 2f
 
 /** One entry on the home list, with the label the fast scroller shows while it is under the thumb. */
 private class HomeItem(val key: String, val label: String?, val content: @Composable () -> Unit)
@@ -105,7 +105,6 @@ fun AlbumsScreen(
     resume: () -> Unit,
     openHomeTowns: () -> Unit = openSettings,
     openEveryday: () -> Unit = {},
-    openVisited: () -> Unit = {},
     /** An update waiting, or downloading; nothing otherwise. */
     notice: (@Composable () -> Unit)? = null,
     startOnMap: Boolean = false,
@@ -174,25 +173,20 @@ fun AlbumsScreen(
                         val open = album.key !in folded
                         add(
                             HomeItem("journey:${album.key}", "$year") {
-                                val flip = {
-                                    folded = if (open) folded + album.key else folded - album.key
-                                    AppSettings.setFoldedJourneys(context, folded)
-                                }
-                                if (open) JourneyHeader(album, flip)
-                                else
-                                    FoldedJourney(
-                                        album,
-                                        journeyCovers(album.group.chapters.mapNotNull(byKey::get).map { it to glance(it, state) }).ifEmpty { album.covers.take(1) },
-                                        flip,
-                                    )
+                                val cities = album.group.chapters.mapNotNull(byKey::get).map { it to glance(it, state) }
+                                JourneyFold(
+                                    album,
+                                    cities,
+                                    journeyCovers(cities).ifEmpty { album.covers.take(1) },
+                                    open,
+                                    flip = {
+                                        folded = if (open) folded + album.key else folded - album.key
+                                        AppSettings.setFoldedJourneys(context, folded)
+                                    },
+                                    openAlbum,
+                                )
                             }
                         )
-                        if (open) {
-                            album.group.chapters.mapNotNull(byKey::get).forEach { city ->
-                                add(HomeItem("city:${city.key}", "$year") { CityRow(city, glance(city, state)) { openAlbum(city) } })
-                            }
-                            add(HomeItem("whole:${album.key}", "$year") { WholeTripRow { openAlbum(album) } })
-                        }
                     }
                 }
                 if (everyday.isNotEmpty())
@@ -208,7 +202,6 @@ fun AlbumsScreen(
                             )
                         }
                     )
-                add(HomeItem("visited", null) { ListRow("Places you've been", subtitle = "Your travel record", leading = { RowIcon(Icons.Outlined.Place) }, onClick = openVisited) })
             }
         }
     }
@@ -232,7 +225,6 @@ fun AlbumsScreen(
             TripMapView(
                 trips = remember(state.albums) { state.albums.filter { it.group.kind == GroupKind.TRIP } },
                 albums = state.albums,
-                openVisited = openVisited,
                 journeys = remember(state.albums) { state.albums.filter { it.group.kind == GroupKind.JOURNEY } },
                 coverOf = { album -> glance(album, state).picks.firstOrNull() ?: album.covers.firstOrNull() },
                 contentPadding = inner,
@@ -244,8 +236,8 @@ fun AlbumsScreen(
             Box(Modifier.fillMaxSize()) {
                 LazyColumn(state = list, contentPadding = inner, modifier = Modifier.fillMaxSize()) {
                     items(entries.size, key = { entries[it].key }) { i ->
-                        // What is below slides into place when a journey folds or opens.
-                        Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { entries[i].content() }
+                        // A journey makes its own room as it opens: what is below must follow at once, not glide after it.
+                        Box { entries[i].content() }
                     }
                 }
                 FastScroller(
@@ -423,55 +415,9 @@ internal fun journeyCovers(places: List<Pair<Album, Glance>>): List<Photo> {
     return strongest.mapNotNull { (album, glance) -> glance.picks.firstOrNull() ?: album.covers.firstOrNull() }.distinctBy { it.id }.take(3)
 }
 
-/**
- * A journey's places in one frame: the strongest large, one or two more beside it, with the same thin
- * gap as every grid. Whole photos with clean edges, so it looks right whatever the photos are.
- */
-@Composable
-private fun Mosaic(photos: List<Photo>, modifier: Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.Grid)) {
-        Thumb(photos[0], Modifier.weight(if (photos.size == 2) 1.4f else 1.9f).fillMaxHeight(), size = 720, sharp = true)
-        if (photos.size > 1)
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.Grid)) {
-                photos.drop(1).forEach { Thumb(it, Modifier.weight(1f).fillMaxWidth(), size = 512, sharp = true) }
-            }
-    }
-}
-
-/** A journey folded up: one card like any trip's, with the best photo of up to three of its places. A tap shows the places. */
-@Composable
-private fun FoldedJourney(album: Album, photos: List<Photo>, unfold: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val scale = pressScale(source)
-    val colors = Selects.colors
-    Box(
-        Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xxs, bottom = Space.m)
-            .fillMaxWidth()
-            .aspectRatio(TripAspect)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(Corners.Card)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(interactionSource = source, indication = null, onClickLabel = "Show the cities", role = Role.Button, onClick = unfold)
-            .semantics { stateDescription = "Folded up" }
-    ) {
-        if (photos.isNotEmpty()) Mosaic(photos, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to colors.photoScrim)))
-        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(album.title, style = Selects.type.titleLarge, color = colors.onPhoto, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(album.subtitle, style = Selects.type.numeric(Selects.type.bodyMedium), color = colors.onPhoto, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = colors.onPhoto, modifier = Modifier.padding(start = Space.s).size(24.dp))
-        }
-    }
-}
-
 /** An open journey's big title. The whole line folds its cities away into one card. */
 @Composable
-private fun JourneyHeader(album: Album, fold: () -> Unit) {
+internal fun JourneyHeader(album: Album, fold: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .clickable(onClickLabel = "Fold up", role = Role.Button, onClick = fold)
@@ -498,8 +444,8 @@ private fun JourneyHeader(album: Album, fold: () -> Unit) {
     }
 }
 
-private val BranchHeight = 72.dp
-private val BranchIndent = 32.dp
+internal val BranchHeight = 72.dp
+internal val BranchIndent = 32.dp
 
 /** The line down from a journey's title and its curve into this row; [last] ends it there. */
 @Composable
@@ -525,13 +471,13 @@ private fun Modifier.branch(last: Boolean): Modifier {
 
 /** One city (or country) of a journey, on its branch: a smaller photo, its name and dates. */
 @Composable
-private fun CityRow(album: Album, glance: Glance, open: () -> Unit) {
+internal fun CityRow(album: Album, glance: Glance, /** False leaves its place empty, for a photo that is drawn over it. */ picture: Boolean = true, open: () -> Unit) {
     val cover = glance.picks.firstOrNull() ?: album.covers.firstOrNull()
     Row(
         Modifier.fillMaxWidth().height(BranchHeight).clickable(onClick = open).branch(last = false).padding(start = Space.Gutter + BranchIndent, end = Space.Gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(84.dp).height(60.dp).clip(Corners.Thumb).background(MaterialTheme.colorScheme.surfaceContainerHigh)) { cover?.let { Thumb(it, Modifier.fillMaxSize()) } }
+        Box(Modifier.width(84.dp).height(60.dp).clip(Corners.Thumb).then(if (picture) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh) else Modifier)) { if (picture) cover?.let { Thumb(it, Modifier.fillMaxSize()) } }
         Column(Modifier.weight(1f).padding(start = Space.s)) {
             Text(album.title, style = Selects.type.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -547,7 +493,7 @@ private fun CityRow(album: Album, glance: Glance, open: () -> Unit) {
 
 /** The end of the branch: the whole journey as one, with its Best and its story. */
 @Composable
-private fun WholeTripRow(open: () -> Unit) {
+internal fun WholeTripRow(open: () -> Unit) {
     Row(
         Modifier.padding(bottom = Space.m).fillMaxWidth().height(48.dp).clickable(onClick = open).branch(last = true).padding(start = Space.Gutter + BranchIndent, end = Space.Gutter),
         verticalAlignment = Alignment.CenterVertically,

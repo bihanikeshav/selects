@@ -118,7 +118,6 @@ private sealed interface Route {
     /** Months and folders: everything that is not a trip. */
     data object Everyday : Route
 
-    data object Visited : Route
 
     /** Google Photos, a batch at a time; [GoogleList] is one side of the sort: keep, remove or wait. */
     data object Google : Route
@@ -168,7 +167,6 @@ private fun encode(route: Route) =
         Route.Google -> "google"
         is Route.GoogleList -> "googlelist|${route.kind}"
         Route.Everyday -> "everyday"
-        Route.Visited -> "visited"
         Route.HomeTowns -> "hometowns"
         Route.Search -> "search"
         Route.People -> "people"
@@ -196,7 +194,6 @@ private fun decode(value: String): Route? {
         "burst" -> Route.Burst(parts[2], parts[1].toInt())
         "settings" -> Route.Settings
         "everyday" -> Route.Everyday
-        "visited" -> Route.Visited
         "hometowns" -> Route.HomeTowns
         "search" -> Route.Search
         "people" -> Route.People
@@ -495,7 +492,6 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                         )
                     is Route.GoogleList ->
                         app.selects.mobile.ui.GoogleListScreen(current.kind, googleUi, google, insets, ::pop, loose = model::sortLoose, state = state) { photos, index -> openPhotos(photos, index) }
-                    Route.Visited -> app.selects.mobile.ui.VisitedScreen(state, insets, ::pop)
                     Route.Everyday -> EverydayScreen(state, insets, ::pop) { push(Route.Album(it.key)) }
                     Route.Settings ->
                         SettingsScreen(
@@ -736,7 +732,6 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 openSettings = { push(Route.Settings) },
                                 openHomeTowns = { push(Route.HomeTowns) },
                                 openEveryday = { push(Route.Everyday) },
-                                openVisited = { push(Route.Visited) },
                                 notice =
                                     if (update.release != null || googleUi.saved.batch != null)
                                         ({

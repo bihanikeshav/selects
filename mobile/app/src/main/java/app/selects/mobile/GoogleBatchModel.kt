@@ -121,12 +121,19 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
             if (query != null) openGooglePhotos(query)
         }
 
-    /** Opens Google Photos, with [query] ready to paste in its search. */
+    /**
+     * Opens Google Photos with [query] already searched for, by the link its own website uses for a
+     * search. Its app takes that link once someone is signed in; when it does not, it opens as usual.
+     * The words are copied as well, to paste if the search comes up empty.
+     */
     fun openGooglePhotos(query: String?) {
         if (query != null) runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Search", query)) }
         val intent = context.packageManager.getLaunchIntentForPackage(GoogleBatches.PACKAGE)
         if (intent == null) mutable.update { it.copy(message = "Google Photos is not on this phone.") }
-        else runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        else {
+            val search = query?.let { android.content.Intent(android.content.Intent.ACTION_VIEW, GoogleBatches.searchLink(it)).setPackage(GoogleBatches.PACKAGE) }
+            listOfNotNull(search, intent).any { runCatching { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+        }
     }
 
     /**

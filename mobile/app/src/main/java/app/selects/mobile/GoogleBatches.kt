@@ -22,6 +22,9 @@ import org.json.JSONObject
  */
 object GoogleBatches {
     const val PACKAGE = "com.google.android.apps.photos"
+
+    /** Google Photos' own address for a search. */
+    fun searchLink(query: String): android.net.Uri = android.net.Uri.parse("https://photos.google.com/search").buildUpon().appendPath(query).build()
     /** Where the chosen photos go. Not Pictures/Selects, which holds stories and other things Selects made. */
     const val KEPT_FOLDER = "DCIM/Selects/"
     /** A trip may have this many quiet days, so one that ends this close to the batch's edge may go on. */
