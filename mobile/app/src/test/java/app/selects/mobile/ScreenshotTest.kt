@@ -1454,6 +1454,14 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "+night") fun siteTrips() = siteHome("site-trips", false)
 
+    /** Every journey folded into one card, with photos of very different places. */
+    @Test @Config(qualifiers = "+night")
+    fun siteFolded() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        AppSettings.setFoldedJourneys(context, site().state.albums.filter { it.group.kind == GroupKind.JOURNEY }.map { it.key }.toSet())
+        siteHome("site-folded", false)
+    }
+
     @Test @Config(qualifiers = "+night") fun siteMap() = siteHome("site-map", true)
 
     @Test @Config(qualifiers = "+night") fun siteTrip() {
