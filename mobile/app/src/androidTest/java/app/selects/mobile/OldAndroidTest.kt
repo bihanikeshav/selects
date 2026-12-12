@@ -118,34 +118,46 @@ class OldAndroidTest {
         assertTrue(Videos.list(context).any { it.id == id })
     }
 
+    /** Petra, however the numbers are padded. */
+    private fun assertPlace(text: String?) {
+        val (lat, lon) = Regex("[+-][0-9.]+").findAll(text.orEmpty()).map { it.value.toDouble() }.toList().also { assertTrue("place: $text", it.size >= 2) }
+        assertEquals(30.3285, lat, 0.001)
+        assertEquals(35.4444, lon, 0.001)
+    }
+
     /** The smaller copy stands where the original stood: same folder, same moment, same place. */
     @Test
     fun aSmallerCopyKeepsTheDateAndPlace() {
         val bytes = instrumentation.context.assets.open("dated.mp4").use { it.readBytes() }
         val taken = 1_741_770_930_000 // As in the file: 12 March 2025, 09:15:30.
-        val uri = insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "dated-${System.nanoTime()}.mp4", "video/mp4", "DCIM/Camera/", taken, bytes)
-        val id = uri.lastPathSegment!!.toLong()
-        eventually("the video in the gallery") { Videos.list(context).any { it.id == id && it.durationMs > 0 && it.width > 0 } }
-        val original = Videos.list(context).first { it.id == id }
+        // Put there by someone else, like the camera's: Android hides the place of such a file.
+        val file0 = "dated-${System.nanoTime()}.mp4"
+        val here = File(context.getExternalFilesDir(null), file0).apply { writeBytes(bytes) }
+        fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+        shell("mkdir -p /sdcard/DCIM/Camera")
+        shell("cp ${here.path} /sdcard/DCIM/Camera/$file0")
+        android.media.MediaScannerConnection.scanFile(context, arrayOf("/storage/emulated/0/DCIM/Camera/$file0"), null, null)
+        eventually("the video in the gallery") { Videos.list(context).any { it.name == file0 && it.durationMs > 0 && it.width > 0 } }
+        val original = Videos.list(context).first { it.name == file0 }
+        val id = original.id
         assertEquals(taken, original.taken)
         // What the encoder does by itself, for the record.
         val raw = File(context.cacheDir, "raw.mp4")
         runBlocking { assertTrue(VideoShrinkWorker.export(context, original, raw, null, ShrinkTo.P480, ShrinkTo.P480.bitrate)) }
-        android.util.Log.i("VIDEOPLACE", "Android ${Build.VERSION.SDK_INT}, encoder alone: ${VideoPlace.read(context, "file://$raw")}")
+        android.util.Log.i("VIDEOPLACE", "Android ${Build.VERSION.SDK_INT}, encoder alone: ${VideoPlace.read(context, "file://$raw")}, original: ${VideoPlace.read(context, original.uri)}")
         VideoShrinkWorker.shrink(context, listOf(id), ShrinkTo.P480)
         val name = Videos.copyName(original.name, ShrinkTo.P480)
         eventually("the copy in the gallery", 180) { Videos.list(context).any { it.name == name && it.bytes > 0 && it.width > 0 } }
         val copy = Videos.list(context).first { it.name == name }
         assertEquals("DCIM/Camera/", copy.relativePath)
         assertEquals("the moment in the gallery", taken, copy.taken)
-        assertEquals("the original's place", "+30.3285+035.4444/", VideoPlace.read(context, original.uri))
+        assertPlace(VideoPlace.read(context, original.uri))
         val file = File(context.cacheDir, "copy.mp4")
         val whole = if (Build.VERSION.SDK_INT >= 29) MediaStore.setRequireOriginal(copy.uri.toUri()) else copy.uri.toUri()
         context.contentResolver.openInputStream(whole)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
         val info = android.media.MediaMetadataRetriever().apply { setDataSource(file.path) }
         assertEquals("20250312T091530.000Z", info.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DATE))
-        val place = info.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION)
-        assertTrue("place: $place", place.orEmpty().startsWith("+30.32") && "+035.44" in place.orEmpty())
+        assertPlace(info.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION))
         info.release()
     }
 
@@ -159,7 +171,7 @@ class OldAndroidTest {
         assertEquals(null, VideoPlace.read(context, copy.toString()))
         Replacements.record(context, original.lastPathSegment!!.toLong(), original.toString(), copy, 0, Replacements.VIDEO)
         VideoPlace.repair(context)
-        assertEquals("+30.3285+035.4444/", VideoPlace.read(context, copy.toString()))
+        assertPlace(VideoPlace.read(context, copy.toString()))
         assertTrue(VideoCheck.info(context, copy.toString())!!.durationUs > 0)
     }
 
