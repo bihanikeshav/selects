@@ -34,11 +34,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.selects.mobile.Album
@@ -47,8 +49,10 @@ import app.selects.mobile.ui.design.pressScale
 import app.selects.mobile.ui.design.rememberReducedMotion
 import app.selects.mobile.ui.design.rememberTick
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.launch
 
 /**
  * The arithmetic of a journey folding up. One clock runs from 0 (one card) to 1 (its cities below
@@ -74,6 +78,21 @@ internal object FoldMath {
     fun swing(x: Float) = sin(PI * x).toFloat()
 
     fun smooth(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+
+    /**
+     * A photo at [x] of its way from [from] to [to]. However far it came, it goes past its place by
+     * less than [most], so a long journey's last photos stay off the trip below.
+     */
+    fun travel(from: Rect, to: Rect, x: Float, most: Float): Rect {
+        val b = burst(x)
+        val r = lerp(from, to, b)
+        if (b <= 1f) return r
+        val past = r.top - to.top
+        return r.translate(0f, past / (1 + abs(past) / most) - past)
+    }
+
+    /** The page makes room a little ahead of the photos, so none flies over the next trip. */
+    fun height(folded: Float, opened: Float, t: Float) = lerp(folded, opened, smooth(t * 1.35f))
 
     /** The places in the card, of [count] photos in a frame [w] by [h] with [gap] between them. */
     fun slots(count: Int, w: Float, h: Float, gap: Float): List<Rect> =
@@ -113,6 +132,8 @@ internal fun JourneyFold(
     val tick = rememberTick()
     LaunchedEffect(open) {
         val end = if (open) 1f else 0f
+        // Flipped again while the card was still giving: let it come back to its size.
+        launch { if (reduced) give.snapTo(1f) else give.animateTo(1f) }
         if (clock.value == end) return@LaunchedEffect
         if (reduced) clock.snapTo(end)
         else {
@@ -141,6 +162,7 @@ internal fun JourneyFold(
     val scheme = MaterialTheme.colorScheme
     val colors = Selects.colors
     val n = cities.size
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     Layout(
         modifier =
@@ -150,19 +172,23 @@ internal fun JourneyFold(
                 scaleY = s
             },
         content = {
-            // 0: the card's ground, which takes the tap that opens it.
+            // 0: the card's ground.
             Box(
                 Modifier.graphicsLayer { alpha = 1 - FoldMath.smooth(time() * 3) }
                     .clip(Corners.Card)
                     .background(scheme.surfaceContainerHigh)
+            )
+            // 1: what is written on the card. It takes the tap that opens it, so a screen reader says the name with it.
+            Box(
+                Modifier.graphicsLayer { alpha = 1 - FoldMath.smooth(time() * 4) }
+                    .clip(Corners.Card)
+                    .background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to colors.photoScrim))
                     .then(
                         if (shut)
                             Modifier.clickable(interactionSource = source, indication = null, onClickLabel = "Show the cities", role = Role.Button, onClick = flip).semantics { stateDescription = "Folded up" }
                         else Modifier
                     )
-            )
-            // 1: what is written on the card.
-            Box(Modifier.graphicsLayer { alpha = 1 - FoldMath.smooth(time() * 4) }.clip(Corners.Card).background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to colors.photoScrim))) {
+            ) {
                 if (!spread)
                     Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -183,7 +209,7 @@ internal fun JourneyFold(
                             rotationZ = swing * if (f.row % 2 == 0) 7f else -5f
                             scaleX = 1 + 0.07f * swing
                             scaleY = scaleX
-                            translationX = swing * (if (f.row % 2 == 0) 44.dp else 22.dp).toPx()
+                            translationX = swing * (if (f.row % 2 == 0) 44.dp else 22.dp).toPx() * if (rtl) -1 else 1
                             shadowElevation = swing * 14.dp.toPx()
                             alpha = if (f.row < 0) 1 - FoldMath.smooth(t * 3) else if (f.slot < 0) FoldMath.smooth(x * 5) else 1f
                             // In the card only its outer corners are round; in a row all four.
@@ -251,12 +277,11 @@ internal fun JourneyFold(
                 else {
                     val x = side + BranchIndent.toPx()
                     val y = head + f.row * rowH + (rowH - 60.dp.toPx()) / 2
-                    lerp(from, Rect(x, y, x + 84.dp.toPx(), y + 60.dp.toPx()), FoldMath.burst(FoldMath.own(t, f.row, n)))
+                    FoldMath.travel(from, Rect(x, y, x + 84.dp.toPx(), y + 60.dp.toPx()), FoldMath.own(t, f.row, n), 20.dp.toPx())
                 }
             }
         val photos = present.indices.map { i -> all[2 + i].measure(Constraints.fixed(places[i].width.roundToInt().coerceAtLeast(1), places[i].height.roundToInt().coerceAtLeast(1))) }
-        // The page makes room a little ahead of the photos, so none flies over the next trip.
-        val height = if (rest.isEmpty()) folded else lerp(folded, opened, FoldMath.smooth(t * 1.35f))
+        val height = if (rest.isEmpty()) folded else FoldMath.height(folded, opened, t)
         layout(w, height.roundToInt()) {
             if (t < 1f) ground.place(side.roundToInt(), top.roundToInt())
             var y = 0
@@ -267,7 +292,7 @@ internal fun JourneyFold(
             // The card's own photos on top, the others come out from behind them.
             photos.forEachIndexed { i, p ->
                 val f = present[i]
-                p.place(places[i].left.roundToInt(), places[i].top.roundToInt(), zIndex = if (f.slot >= 0) 20f - f.slot else 10f - f.row / 100f)
+                p.placeRelative(places[i].left.roundToInt(), places[i].top.roundToInt(), zIndex = if (f.slot >= 0) 20f - f.slot else 10f - f.row / 100f)
             }
             if (t < 1f) words.place(side.roundToInt(), top.roundToInt(), zIndex = 30f)
         }
