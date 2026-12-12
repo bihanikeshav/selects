@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Selects for Android</title>
+<meta name="description" content="Download Selects for Android. It sorts your trip photos on the phone.">
+<link rel="icon" href="../assets/logo.svg">
+<style>
+@font-face { font-family: "Funnel Display"; font-weight: 700; font-display: swap; src: url("../assets/fonts/funneldisplay-700.woff2") format("woff2"); }
+@font-face { font-family: "Bricolage Grotesque"; font-weight: 200 800; font-display: swap; src: url("../assets/fonts/bricolagegrotesque.woff2") format("woff2"); }
+:root { color-scheme: light dark; --page: #fff; --ink: #131315; --muted: #5f5f66; --on: #fff; }
+@media (prefers-color-scheme: dark) { :root { --page: #0b0b0c; --ink: #f4f4f5; --muted: #a1a1aa; --on: #131315; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-content: center; padding: 32px 20px; background: var(--page); color: var(--ink); font: 400 17px/1.5 "Bricolage Grotesque", system-ui, sans-serif; }
+main { width: min(100%, 420px); }
+img { width: 56px; height: 56px; }
+h1 { margin: 20px 0 8px; font: 700 40px/1.1 "Funnel Display", system-ui, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
+p { margin: 0 0 28px; color: var(--muted); }
+.get { display: block; padding: 16px 24px; border-radius: 999px; background: var(--ink); color: var(--on); font-weight: 600; text-align: center; text-decoration: none; }
+.get:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+ol { margin: 28px 0; padding-left: 22px; }
+li { margin: 8px 0; padding-left: 4px; }
+small { font-size: 15px; color: var(--muted); }
+small a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <img src="../assets/logo.svg" alt="">
+  <h1>Selects for Android</h1>
+  <p>Sorts your trip photos on the phone. They never leave it.</p>
+  <a class="get" href="https://github.com/bihanikeshav/selects/releases/download/android/selects.apk">Download the app (131 MB)</a>
+  <ol>
+    <li>Open the file once it has downloaded.</li>
+    <li>If Android asks, allow your browser to install apps.</li>
+    <li>Tap Install. New versions then show up inside the app.</li>
+  </ol>
+  <small>Android 9 or newer. On a computer? <a href="../">Get the desktop app</a>.</small>
+</main>
+</body>
+</html>
