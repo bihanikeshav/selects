@@ -12,6 +12,7 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
 adb shell am instrument -w -e class "$APP.OldAndroidTest" "$APP.test/androidx.test.runner.AndroidJUnitRunner" | tee "$OUT/tests.txt"
 adb pull "/sdcard/Android/data/$APP/files/home.png" "$OUT/home-debug.png" || true
+for i in 0 1 2; do adb pull "/sdcard/Android/data/$APP/files/reel-$i.png" "$OUT/" || true; done
 grep -q "^OK (" "$OUT/tests.txt"
 
 adb uninstall "$APP.test"
