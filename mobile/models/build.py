@@ -114,7 +114,8 @@ def friendly(net):
 
 
 def unit(x):
-    return x / torch.sqrt((x * x).sum(-1, keepdim=True))
+    """Length 1, by way of the mean: the converter would turn the plain form into a step graphics chips lack."""
+    return x * torch.rsqrt((x * x).mean(-1, keepdim=True)) * x.shape[-1] ** -0.5
 
 
 def same(new, old, xs, limit):
@@ -269,6 +270,28 @@ def face_attrib():
 MODELS = {"siglip2-image": siglip2_image, "siglip2-text": siglip2_text, "topiq-quality": topiq_quality, "face-detect": face_detect, "face-embed": face_embed, "face-attrib": face_attrib}
 
 
+def keep_dimensions(model):
+    """The converter lets a dense layer drop the leading 1 of [1, tokens, width] when what follows
+    would stretch it back. Graphics chips cannot stretch, so the 1 stays."""
+    from ai_edge_litert import schema_py_generated as schema
+
+    count = 0
+    for graph in model.subgraphs:
+        for op in graph.operators:
+            code = model.operatorCodes[op.opcodeIndex]
+            if max(code.builtinCode, code.deprecatedBuiltinCode) != schema.BuiltinOperator.FULLY_CONNECTED or op.builtinOptions.keepNumDims:
+                continue
+            given, made = graph.tensors[op.inputs[0]], graph.tensors[op.outputs[0]]
+            if len(made.shape) >= len(given.shape):
+                continue
+            made.shape = np.array([*given.shape[:-1], made.shape[-1]], np.int32)
+            made.shapeSignature = None
+            op.builtinOptions.keepNumDims = True
+            code.version = max(code.version, 2)
+            count += 1
+    print(f"  {count} dense layers keep their dimensions", flush=True)
+
+
 def half(path, out):
     """Weights as 16-bit floats: half the download, and what phone graphics chips compute in anyway."""
     import copy
@@ -277,6 +300,7 @@ def half(path, out):
     from ai_edge_litert.tools import flatbuffer_utils
 
     model = flatbuffer_utils.read_model(str(path))
+    keep_dimensions(model)
     code = schema.OperatorCodeT()
     code.builtinCode = code.deprecatedBuiltinCode = schema.BuiltinOperator.DEQUANTIZE
     code.version = 3  # The first version that reads 16-bit floats.
