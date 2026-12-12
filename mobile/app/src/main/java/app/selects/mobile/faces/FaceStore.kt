@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import app.selects.mobile.ml.Float16
 
 /**
@@ -116,7 +115,7 @@ data class Person(
  *   face count, and never reused, so "P2" stays the same person.
  * - done: which photos were read, with which pipeline version, and the file's modified time.
  */
-class FaceStore(context: Context, name: String = DB_NAME) : SQLiteOpenHelper(context, name, null, 1), java.io.Closeable {
+class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.Store(context, name, 1) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.enableWriteAheadLogging()
     }

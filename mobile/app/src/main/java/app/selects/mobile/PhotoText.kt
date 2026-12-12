@@ -3,7 +3,6 @@ package app.selects.mobile
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import android.os.Build
 import android.util.Log
 import android.util.Size
@@ -23,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Text read from photos of information (screens, tickets, receipts, documents), by photo id. */
-class TextStore(context: Context) : SQLiteOpenHelper(context, "texts.db", null, 1), java.io.Closeable {
+class TextStore(context: Context) : Store(context, "texts.db", 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE texts (photo_id INTEGER PRIMARY KEY, text TEXT NOT NULL, read_at INTEGER NOT NULL)")
     }

@@ -5,7 +5,6 @@ import android.content.Context
 import android.database.Cursor
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import java.io.File
 
 data class Photo(
@@ -70,7 +69,7 @@ data class JobProgress(
 }
 
 // Closeable by name: Android 9's SQLiteOpenHelper has close() but is not AutoCloseable, so `use` would crash there.
-class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", null, 6), java.io.Closeable {
+class PhotoStore(context: Context) : Store(context, "selects.db", 6) {
     init {
         setWriteAheadLoggingEnabled(true)
     }

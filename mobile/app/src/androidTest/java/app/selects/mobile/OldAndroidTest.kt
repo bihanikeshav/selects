@@ -121,7 +121,7 @@ class OldAndroidTest {
     /** A photo, a clip and another photo in one video, with coloured bars around the wide clip. */
     @Test
     fun makesAReel() = runBlocking<Unit> {
-        val bytes = instrumentation.context.assets.open("small.mp4").use { it.readBytes() }
+        val bytes = instrumentation.context.assets.open("wide.mp4").use { it.readBytes() }
         val uri = insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "reel-${System.nanoTime()}.mp4", "video/mp4", "DCIM/Camera/", 1_741_600_000_000, bytes)
         val id = uri.lastPathSegment!!.toLong()
         eventually("the video in the gallery") { Videos.list(context).any { it.id == id && it.durationMs > 0 && it.width > 0 } }
@@ -145,6 +145,12 @@ class OldAndroidTest {
         listOf(500L, 1_000 + clip.lengthMs / 2, 1_500 + clip.lengthMs).forEachIndexed { i, ms ->
             val frame = retriever.getFrameAtTime(ms * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
             assertNotNull("frame $i", frame)
+            // The wide clip sits whole in the middle: one colour above it, many in it.
+            if (i == 1) {
+                fun colours(y: Int) = (20 until 1060 step 20).map { x -> frame!!.getPixel(x, y).let { c -> Triple(Color.red(c) / 32, Color.green(c) / 32, Color.blue(c) / 32) } }.toSet().size
+                assertTrue("bars", colours(200) <= 2)
+                assertTrue("the clip itself", colours(960) >= 4)
+            }
             File(context.getExternalFilesDir(null), "reel-$i.png").outputStream().use { frame!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         retriever.release()
