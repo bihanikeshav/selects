@@ -73,11 +73,27 @@ internal object Selection {
     }
 
     /** Raw technical value before ranking: TOPIQ quality, else sharpness from the detail heuristic. */
-    private fun rawTechnical(p: Photo, s: PhotoSignals?): Double {
+    internal fun rawTechnical(p: Photo, s: PhotoSignals?): Double {
         s?.quality?.toDouble()?.takeIf { it.isFinite() }?.let { return it.coerceIn(0.0, 1.0) }
         p.detail?.takeIf { it.isFinite() }?.let { d -> return (ln(1 + d.coerceAtLeast(0.0) * 1000) / ln(101.0)).coerceIn(0.0, 1.0) }
         return p.score?.let { it / 100.0 } ?: 0.5
     }
+
+    /**
+     * Measurably out of focus or shaken, whatever the picture is of. A "bokeh" or "panning" tag
+     * only says what a photo looks like, and a plain miss looks the same; [PhotoSignals.subjectSharp]
+     * is the one proof that the part that matters is sharp.
+     */
+    internal fun soft(p: Photo, s: PhotoSignals?, below: Double = SOFT): Boolean {
+        if (s?.subjectSharp == true) return false
+        s?.quality?.toDouble()?.takeIf { it.isFinite() }?.let { return it < below }
+        return p.detail?.let { it.isFinite() && it < Strictness.BALANCED.blurDetail } ?: false
+    }
+
+    /** Technical quality under which a photo gets no artistic credit and never leads a trip. */
+    private const val SOFT = 0.30
+    /** What is left of a blurred photo's goodness: it is picked only where there is nothing else. */
+    private const val BLURRED = 0.35
 
     /** NaN or infinite (a broken model output) reads as missing. */
     private fun Float?.finite(): Double = this?.toDouble()?.takeIf { it.isFinite() } ?: Double.NaN
@@ -120,7 +136,7 @@ internal object Selection {
             val ht = taste[i]
             k[i] =
                 when {
-                    !ht.isNaN() && !hc.isNaN() -> 0.45 * ht + 0.25 * hc + 0.3 * m
+                    !ht.isNaN() && !hc.isNaN() -> 0.4 * ht + 0.35 * hc + 0.25 * m
                     !ha.isNaN() && !hc.isNaN() -> 0.35 * ha + 0.35 * hc + 0.3 * m
                     else -> 0.6 * a + 0.4 * m
                 }
@@ -129,10 +145,10 @@ internal object Selection {
             val lt = learned?.get(i)
             if (lt != null && !lt.isNaN()) k[i] = (1 - learnedWeight) * k[i] + learnedWeight * lt
             val people = Roles.hasFaces(s)
-            // Artistic exceptions: a strong frame with no people that is soft, dark or at night
-            // on purpose (panning, silhouettes, low key) keeps a decent technical score.
+            // Artistic exceptions: a strong frame with no people that is dark or at night on purpose
+            // (silhouettes, low key) keeps a decent technical score. Softness is never excused.
             val artistic =
-                !people && k[i] >= 0.6 &&
+                !people && k[i] >= 0.6 && !soft(sorted[i], s) &&
                     (s?.has("night") == true || s?.subjectSharp == true || clipped[i] >= 0.4 || (s != null && Roles.art(s) >= 0.5))
             // People with soft focus: a strong memory of someone is worth more than its sharpness, so
             // softness is a smaller penalty there (it ranks lower, it is never removed).
@@ -145,7 +161,10 @@ internal object Selection {
             u[i] = Roles.utility(s).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0
             val p = if (people) Roles.people(s, eyes = false).takeIf { it.isFinite() } ?: 0.5 else 0.0
             val logit = (k[i] - 0.5) * Z + 0.5 * (t[i] - 0.5) * Z + 0.8 * p + Roles.bias(role[i], s)
-            val value = 1 / (1 + exp(-logit)) * (1 - u[i]).pow(2)
+            // People keep more leeway: a strong memory of someone may be a little soft, not a smear.
+            val limit = Strictness.BALANCED.blurQuality * (if (people) 0.6 else 1.0)
+            val blurred = if (soft(sorted[i], s, limit)) BLURRED else 1.0
+            val value = 1 / (1 + exp(-logit)) * (1 - u[i]).pow(2) * blurred
             g[i] = if (value.isFinite()) value else 0.0
         }
         return Model(sorted, sig, role, k, t, g, u)

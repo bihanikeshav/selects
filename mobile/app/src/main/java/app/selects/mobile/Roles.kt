@@ -167,13 +167,14 @@ internal object Roles {
             PhotoRole.OWNER -> 0.6
             PhotoRole.OWNER_GROUP -> 0.7
             PhotoRole.GROUP -> 0.5
-            PhotoRole.SCENE -> 0.0
-            PhotoRole.FOOD -> -0.2
+            // A trip is remembered by its views and its people, not by objects (owner feedback).
+            PhotoRole.SCENE -> if (s != null && (on(s, "landscape") || on(s, "city"))) 0.3 else 0.0
+            PhotoRole.FOOD -> -0.5
             PhotoRole.FRIEND -> -0.3
-            PhotoRole.DETAIL -> -0.6
+            PhotoRole.DETAIL -> -0.9
             PhotoRole.UTILITY -> -0.6
             // Someone, identity unknown: most travel people photos are the owner or their party.
-            PhotoRole.UNKNOWN -> if (hasFaces(s)) 0.4 else if (s != null && s.tags.isNotEmpty()) -0.3 else 0.0
+            PhotoRole.UNKNOWN -> if (hasFaces(s)) 0.4 else if (s != null && s.tags.isNotEmpty()) -0.6 else 0.0
         }
 
     /** Person ids in the photo (clustered faces, plus the people list). Strangers are ignored. */

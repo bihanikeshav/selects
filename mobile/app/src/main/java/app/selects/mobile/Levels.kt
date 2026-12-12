@@ -1,0 +1,49 @@
+package app.selects.mobile
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import android.util.Size
+import androidx.core.net.toUri
+import java.io.File
+
+/** How far the photos that may lead a trip lean. Read from thumbnails, once per photo, and kept in a small file. */
+object Levels {
+    private const val SIDE = 256
+    private val known = HashMap<Long, Double>()
+    private var loaded = false
+
+    private fun file(context: Context) = File(context.filesDir, "levels.tsv")
+
+    /** Degrees for the [photos] that have a clear horizon. Reads only what was never read before. */
+    @Synchronized
+    fun of(context: Context, photos: List<Photo>): Map<Long, Double> {
+        if (!loaded) {
+            runCatching {
+                file(context).takeIf { it.isFile }?.forEachLine { line -> line.split('\t').let { p -> p[0].toLongOrNull()?.let { id -> known[id] = p.getOrNull(1)?.toDoubleOrNull() ?: Double.NaN } } }
+            }
+            loaded = true
+        }
+        val fresh = photos.filter { it.id !in known }
+        if (fresh.isNotEmpty()) {
+            val lines = StringBuilder()
+            for (p in fresh) {
+                // A photo that cannot be read now is tried again another day.
+                val lean = runCatching { read(context, p) }.getOrElse { continue } ?: Double.NaN
+                known[p.id] = lean
+                lines.append(p.id).append('\t').append(lean).append('\n')
+            }
+            runCatching { file(context).appendText(lines.toString()) }
+        }
+        return photos.mapNotNull { p -> known[p.id]?.takeUnless { it.isNaN() }?.let { p.id to it } }.toMap()
+    }
+
+    private fun read(context: Context, photo: Photo): Double? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        val thumb = context.contentResolver.loadThumbnail(photo.uri.toUri(), Size(SIDE, SIDE), null)
+        val bitmap = if (thumb.config == Bitmap.Config.HARDWARE) thumb.copy(Bitmap.Config.ARGB_8888, false) else thumb
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return Horizon.degrees(bitmap.width, bitmap.height, pixels)
+    }
+}

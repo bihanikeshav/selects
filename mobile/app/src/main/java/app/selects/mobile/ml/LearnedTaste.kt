@@ -10,8 +10,8 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * The owner's own taste, learned on the phone from "Which do you like more?" answers and, more
- * weakly, from their keep / reject / Add to Best / Remove from Best decisions.
+ * The owner's own taste, learned on the phone from the photos they tap as liked and, more
+ * weakly, from their reject / Add to Best / Remove from Best decisions.
  *
  * A Bradley-Terry (logistic) preference over the features the app already has for every photo:
  * the SigLIP image embedding plus a few scalars (consumer aesthetics, composition, technical
@@ -174,6 +174,11 @@ object LearnedTaste {
         if (labels.isEmpty()) return
         file.parentFile?.mkdirs()
         file.appendText(labels.joinToString("") { "${it.winner}\t${it.loser}\t${if (it.tie) 1 else 0}\t${it.weight}\n" })
+    }
+
+    fun writeAnswers(file: File, labels: List<Label>) {
+        file.delete()
+        appendAnswers(file, labels)
     }
 
     fun readAnswers(file: File): List<Label> =

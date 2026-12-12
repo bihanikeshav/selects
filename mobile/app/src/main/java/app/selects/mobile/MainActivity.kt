@@ -134,8 +134,11 @@ private sealed interface Route {
 
     data class Space(val kind: String) : Route
 
-    /** "Which do you like more?" for one trip, or (empty key) the latest trips. */
+    /** "Tap the ones you like" for one trip, or (empty key) the latest trips. */
     data class Taste(val key: String) : Route
+
+    /** The photos the owner's taste is learned from. */
+    data object Liked : Route
 
     data class Carousel(val key: String) : Route
 
@@ -156,6 +159,7 @@ private fun encode(route: Route) =
         is Route.Rejected -> "rejected|${route.key}"
         is Route.Burst -> "burst|${route.index}|${route.key}"
         Route.Settings -> "settings"
+        Route.Liked -> "liked"
         Route.Everyday -> "everyday"
         Route.Visited -> "visited"
         Route.HomeTowns -> "hometowns"
@@ -193,6 +197,7 @@ private fun decode(value: String): Route? {
         "only" -> parts[1].toLongOrNull()?.let { Route.OnlyThem(it) }
         "clean" -> Route.CleanKind(parts[2], parts[1] == "1")
         "space" -> Route.Space(parts[1])
+        "liked" -> Route.Liked
         "taste" -> Route.Taste(parts.getOrElse(1) { "" })
         "carousel" -> Route.Carousel(parts[1])
         "friends" -> Route.Friends(parts[1])
@@ -439,15 +444,43 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openAdvanced = { push(Route.Models) },
                             changed = model::settingsChanged,
                             teach = { push(Route.Taste("")) },
+                            liked = { push(Route.Liked) },
+                            clearTaste = {
+                                scope.launch {
+                                    model.clearTaste()
+                                    model.message("Your taste is cleared")
+                                }
+                            },
                         )
                     is Route.Taste ->
                         TasteSession(
                             insets,
                             ::pop,
-                            load = { model.tastePairs(current.key.ifEmpty { null }) },
+                            load = { model.tasteRounds(current.key.ifEmpty { null }) },
                             finish = { answers -> model.teach(current.key.ifEmpty { null }, answers) },
+                            keep = { answers -> model.teachLater(current.key.ifEmpty { null }, answers) },
                             open = { photos, index -> openPhotos(photos, index) },
                         )
+                    Route.Liked -> {
+                        var liked by remember { mutableStateOf<List<app.selects.mobile.Photo>?>(null) }
+                        LaunchedEffect(Unit) { liked = model.likedPhotos() }
+                        fun change(what: suspend () -> Unit) {
+                            scope.launch {
+                                what()
+                                liked = model.likedPhotos()
+                            }
+                        }
+                        app.selects.mobile.ui.LikedScreen(
+                            liked,
+                            insets,
+                            ::pop,
+                            open = { photos, index -> openPhotos(photos, index) },
+                            remove = { ids -> change { model.unlike(ids) } },
+                            undo = if (liked != null && model.canUndoTaste) ({ change { model.undoTaste() } }) else null,
+                            clear = { change { model.clearTaste() } },
+                            teach = { push(Route.Taste("")) },
+                        )
+                    }
                     is Route.Carousel -> {
                         val album = state.albums.firstOrNull { it.key == current.key }
                         if (album == null) LaunchedEffect(Unit) { pop() }

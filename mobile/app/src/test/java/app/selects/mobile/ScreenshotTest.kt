@@ -468,7 +468,7 @@ class ScreenshotTest {
         val (album, _) = selectionTrip()
         val all = album.photos
         reprime(listOf(all[3], all[9]))
-        shot("wave2-taste-pair") { TastePairScreen(TastePair(album.key, all[3], all[9]), 6, 20, insets, {}, {}, {}, {}, {}) }
+        shot("wave2-taste-pair") { TasteRoundScreen(TasteRound(album.key, all.take(6)), setOf(all[1].id, all[4].id), 2, 8, insets, {}, {}, {}, {}) }
     }
 
     @Test
@@ -519,13 +519,13 @@ class ScreenshotTest {
     private fun journeyHome(name: String, scrollDp: Float = 0f) {
         val state = journeyState()
         // Only what the list shows: each card's first Best photo, and row thumbnails.
-        reprime(state.albums.mapNotNull { state.culls[it.key]?.best?.firstOrNull()?.photo } + state.albums.flatMap { it.covers.take(1) })
+        reprime(state.albums.mapNotNull { state.culls[it.key]?.covers?.firstOrNull() } + state.albums.flatMap { it.covers.take(1) })
         shellShot(name, 0, scrollDp) { pad -> AlbumsScreen(state, pad, {}, {}, {}, {}, {}, {}) }
     }
 
     private fun mapShot(name: String) {
         val state = journeyState()
-        reprime(state.albums.mapNotNull { state.culls[it.key]?.best?.firstOrNull()?.photo })
+        reprime(state.albums.mapNotNull { state.culls[it.key]?.covers?.firstOrNull() })
         val map = WorldMap.read(java.util.zip.GZIPInputStream(File("src/main/assets/map.bin").inputStream()))
         shellShot(name, 0) { pad -> AlbumsScreen(state, pad, {}, {}, {}, {}, {}, {}, startOnMap = true, worldMap = map) }
     }
@@ -536,7 +536,7 @@ class ScreenshotTest {
         val state = journeyState()
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         AppSettings.setFoldedJourneys(context, setOf("journey:2025-03-16"))
-        reprime(state.albums.mapNotNull { state.culls[it.key]?.best?.firstOrNull()?.photo } + state.albums.flatMap { it.covers.take(1) })
+        reprime(state.albums.mapNotNull { state.culls[it.key]?.covers?.firstOrNull() } + state.albums.flatMap { it.covers.take(1) })
         shellShot(name, 0) { pad -> AlbumsScreen(state, pad, {}, {}, {}, {}, {}, {}) }
     }
 
@@ -614,7 +614,7 @@ class ScreenshotTest {
         val state = journeyState()
         val journey = state.albums.first { it.group.kind == GroupKind.JOURNEY }
         val chapters = journey.group.chapters.map { k -> state.albums.first { it.key == k } }
-        reprime(chapters.mapNotNull { state.culls[it.key]?.best?.firstOrNull()?.photo } + state.culls[journey.key]!!.best.take(4).map { it.photo })
+        reprime(chapters.mapNotNull { state.culls[it.key]?.covers?.firstOrNull() } + state.culls[journey.key]!!.best.take(4).map { it.photo })
         shellShot(name, 0, scrollDp) { pad ->
             JourneyScreen(journey, state.culls[journey.key], chapters, state, pad, { p -> if (p.latitude!! < 30.0 && p.longitude!! < 33.0) "Luxor" else if (p.longitude!! > 34.0) "Petra" else "Cairo" }, {}, { _, _ -> }, {}, {}, {})
         }
@@ -1022,13 +1022,20 @@ class ScreenshotTest {
     private fun glassTastePair(name: String) {
         val (album, _) = selectionTrip()
         val all = album.photos
-        reprime(listOf(all[3], all[9]))
-        pushedShot(name) { pad -> TastePairScreen(TastePair(album.key, all[3], all[9]), 6, 20, pad, {}, {}, {}, {}, {}) }
+        reprime(all.take(6))
+        pushedShot(name) { pad -> TasteRoundScreen(TasteRound(album.key, all.take(6)), setOf(all[1].id, all[4].id), 2, 8, pad, {}, {}, {}, {}) }
     }
 
     @Test fun glassTastePairLight() = glassTastePair("taste-pair-light")
 
     @Test @Config(qualifiers = "+night") fun glassTastePairDark() = glassTastePair("taste-pair-dark")
+
+    @Test
+    fun likedPhotos() {
+        val all = selectionTrip().first.photos
+        reprime(all)
+        pushedShot("liked") { pad -> LikedScreen(all, pad, {}, { _, _ -> }, {}, null, {}, {}) }
+    }
 
     private fun glassTasteDone(name: String) {
         val (album, _) = selectionTrip()

@@ -366,7 +366,7 @@ data class Glance(val known: Boolean, val best: Int, val review: Int, val picks:
 }
 
 fun glance(album: Album, state: UiState): Glance {
-    state.culls[album.key]?.let { c -> return Glance(true, c.best.size, c.toReview, c.best.map { it.photo }) }
+    state.culls[album.key]?.let { c -> return Glance(true, c.best.size, c.toReview, c.covers) }
     val saved = state.glances[album.key] ?: return Glance(false, 0, 0, emptyList())
     val byId = album.photos.associateBy { it.id }
     return Glance(true, saved.best, saved.review, saved.picks.mapNotNull(byId::get))

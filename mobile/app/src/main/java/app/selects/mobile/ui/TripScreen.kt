@@ -165,7 +165,7 @@ fun TripScreen(
             else -> place = null
         }
     }
-    val cover = cull?.best?.firstOrNull()?.photo ?: album.covers.firstOrNull()
+    val cover = cull?.covers?.firstOrNull() ?: album.covers.firstOrNull()
     var columns by rememberSaveable { mutableIntStateOf(4) }
     val pinch = rememberPinchFeedback()
     val weakIds = remember(cull) { rejected.map { it.photo.id }.toHashSet() }
@@ -304,7 +304,7 @@ fun TripScreen(
                         ListRow(
                             "Teach it your taste",
                             subtitle = "20 quick pairs. Best follows you.",
-                            leading = { RowThumb(best.firstOrNull()?.photo) },
+                            leading = { RowThumb(cover) },
                             value = "20",
                             link = true,
                             onClick = teach,
