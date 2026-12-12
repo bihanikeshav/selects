@@ -5,6 +5,7 @@ as LiteRT files with half-precision weights. Each is compared with its PyTorch o
 """
 import hashlib
 import json
+import math
 import sys
 import traceback
 from pathlib import Path
@@ -56,13 +57,63 @@ class Gelu(nn.Module):
 
 
 class Norm(nn.Module):
+    """A graphics chip counts in half precision, which ends at 65504. The squares in here went up to
+    985000, and the answers were nonsense. [tame] finds how much smaller they must be made first."""
+
     def __init__(self, old):
         super().__init__()
-        self.weight, self.bias, self.eps = old.weight, old.bias, old.eps
+        self.weight, self.bias, self.eps, self.scale = old.weight, old.bias, old.eps, 1.0
 
     def forward(self, x):
-        d = x - x.mean(-1, keepdim=True)
-        return d * torch.rsqrt((d * d).mean(-1, keepdim=True) + self.eps) * self.weight + self.bias
+        d = (x - x.mean(-1, keepdim=True)) * self.scale
+        return d * torch.rsqrt((d * d).mean(-1, keepdim=True) + self.eps * self.scale**2) * self.weight + self.bias
+
+
+class Pool(nn.Module):
+    """ResNet's 3 x 3 pooling. The edges are filled with 0 and not minus infinity, which half precision
+    and some drivers do not take; after a ReLU nothing is below 0, so it comes to the same."""
+
+    def forward(self, x):
+        return F.max_pool2d(F.pad(x, (1, 1, 1, 1)), 3, 2)
+
+
+def tame(model, xs):
+    """Sets each [Norm]'s scale, a power of two, so the sum of its squares stays below 4096 on [xs]."""
+    most = {}
+
+    def look(m, given, _):
+        d = given[0] - given[0].mean(-1, keepdim=True)
+        most[m] = max(most.get(m, 0.0), float((d * d).sum(-1).max()))
+
+    hooks = [m.register_forward_hook(look) for m in model.modules() if isinstance(m, Norm)]
+    with torch.no_grad():
+        for x in xs:
+            model(x)
+    for h in hooks:
+        h.remove()
+    for m, top in most.items():
+        m.scale = min(1.0, 2.0 ** math.floor(math.log2(math.sqrt(4096 / top))))
+    return model
+
+
+def plain(side):
+    """All black and all white: the photos that leave a model the least to work with."""
+    return [torch.full((1, 3, side, side), v) for v in (0.0, 1.0)]
+
+
+def survives_half(model, xs, limit):
+    """The whole model in half precision, as a graphics chip runs it, against itself in full."""
+    import copy
+
+    small = copy.deepcopy(model).half()
+    for m in small.modules():
+        for k, v in vars(m).items():
+            if isinstance(v, torch.Tensor) and v.is_floating_point():
+                setattr(m, k, v.half())
+    with torch.no_grad():
+        worst = max(float((small(x.half()).float() - model(x)).abs().max()) for x in xs)
+    print("  in half precision, largest difference", worst, flush=True)
+    assert worst < limit, f"Half precision changes the answers by {worst}"
 
 
 class Heads(nn.Module):
@@ -166,8 +217,9 @@ def siglip2_image():
     m = SiglipVisionModel.from_pretrained(SIGLIP, attn_implementation="eager").eval()
     xs = [image(p, 224, "crop") for p in photos()]
     old = Wrap(copy.deepcopy(m), lambda m, x: F.normalize(m(pixel_values=x * 2 - 1).pooler_output, dim=-1))
-    new = SiglipImage(friendly(m)).eval()
+    new = tame(SiglipImage(friendly(m)).eval(), xs + plain(224))
     same(new, old, xs, 1e-4)
+    survives_half(new, xs + plain(224), 0.01)
     return new, xs
 
 
@@ -244,8 +296,10 @@ def topiq_quality():
     old = Wrap(copy.deepcopy(net), lambda m, x: m(x).reshape(1, 1))
     with torch.no_grad():
         levels = net.semantic_model(xs[0])
-    new = Topiq(friendly(net), levels).eval()
+    net.semantic_model.maxpool = Pool()
+    new = tame(Topiq(friendly(net), levels).eval(), xs + plain(448))
     same(new, old, xs, 1e-3)
+    survives_half(new, xs + plain(448), 0.01)
     return new, xs
 
 
@@ -385,6 +439,9 @@ def graphics_rules(path):
             trouble.append(f"{name} {shapes}")
         if name in ("ADD", "SUB", "MUL") and min(map(len, shapes)) >= 2 and len(set(map(len, shapes))) > 1:
             trouble.append(f"{name} {shapes}")
+    for op in graph.operators:
+        if kind(op) == "PADV2":
+            trouble.append("PADV2")
     assert not trouble, f"{len(trouble)} steps graphics chips turn down: {trouble[:4]}"
     print("  follows the graphics chips' rules", flush=True)
 
