@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ADJUSTMENTS, defaultParams, isDefault, type EditParams } from "./adjustments";
 import { EditorEngine } from "./engine";
 import "./editor.css";
+import { previewUrl, thumbUrl } from "../api/images";
 
 interface Props {
   /** One or more photos to edit; a filmstrip switches between them. */
@@ -67,7 +68,7 @@ export default function PhotoEditor({ shas, onClose }: Props) {
       setReady(true);
     };
     img.onerror = () => !cancelled && setErr("could not load the photo preview");
-    img.src = `/api/preview/${sha}`;
+    img.src = previewUrl(sha);
 
     if (!(sha in allParams)) {
       fetch(`/api/editor/params/${sha}`)
@@ -188,7 +189,7 @@ export default function PhotoEditor({ shas, onClose }: Props) {
               onClick={() => setCur(i)}
               title={saved.has(s) ? "Saved" : "Edit this one"}
             >
-              <img src={`/api/thumb/${s}`} alt="" loading="lazy" />
+              <img src={thumbUrl(s)} alt="" loading="lazy" />
               {saved.has(s) && <span className="editor-film-saved">✓</span>}
             </button>
           ))}

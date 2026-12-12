@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Query
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import Photo, PhotoCategory, PhotoPerson, Visit
+from selects.util import preview_url, thumb_url
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ def register_map_routes(app: FastAPI, cfg: FolderConfig) -> None:
                 "lon": lon,
                 "count": n,
                 "cover_sha256": cover_sha,
-                "cover_url": f"/api/thumb/{cover_sha}",
+                "cover_url": thumb_url(cover_sha),
                 "place": nearest_visit(lat, lon),
             })
 
@@ -189,8 +190,8 @@ def register_map_routes(app: FastAPI, cfg: FolderConfig) -> None:
                         "photo_id": c.photo_id,
                         "sha256": c.sha256,
                         "taken_at": c.taken_at,
-                        "thumb_url": f"/api/thumb/{c.sha256}",
-                        "preview_url": f"/api/preview/{c.sha256}",
+                        "thumb_url": thumb_url(c.sha256),
+                        "preview_url": preview_url(c.sha256),
                         "combined": c.combined,
                         "iqa": c.iqa,
                         "ap25": c.ap25,

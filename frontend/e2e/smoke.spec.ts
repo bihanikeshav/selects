@@ -43,6 +43,26 @@ test("review header shell stays within its height budget", async ({ page, consol
   expect(box!.height).toBeLessThanOrEqual(150);
 });
 
+test("review opens in time order and remembers another choice", async ({ page, consoleErrors }) => {
+  expect(consoleErrors).toEqual([]);
+  const listed = (sort: string) =>
+    page.waitForRequest((r) => r.url().includes("/api/photos?") && r.url().includes(`sort=${sort}`));
+
+  const first = listed("taken_at");
+  await page.goto("/cull");
+  await first;
+  const order = page.getByRole("group", { name: "Sort order" });
+  await expect(order.getByRole("button", { name: "Time" })).toHaveAttribute("aria-pressed", "true");
+
+  const best = listed("aesthetic");
+  await order.getByRole("button", { name: "Best" }).click();
+  await best;
+  const again = listed("aesthetic");
+  await page.reload();
+  await again;
+  await expect(order.getByRole("button", { name: "Best" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("pressing x rejects the photo and the summary counts it", async ({ page, consoleErrors }) => {
   expect(consoleErrors).toEqual([]);
   await page.goto("/cull");

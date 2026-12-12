@@ -27,6 +27,7 @@ import numpy as np
 from selects.config import get_folder_config
 from selects.db import init_db, session_scope
 from selects.db.models import Embedding, Photo
+from selects.util import thumb_url
 
 # Cosine-similarity floor above which two SigLIP embeddings within the same
 # library are considered near-duplicates (e.g. burst shots, minor edits).
@@ -79,7 +80,7 @@ class PhotoRef:
             # Only the active library's photos resolve through /api/thumb;
             # everything else degrades to a file-path label on the frontend.
             "thumb_url": (
-                f"/api/thumb/{self.sha256}"
+                thumb_url(self.sha256)
                 if self.in_active_library and self.sha256
                 else None
             ),

@@ -32,7 +32,7 @@ from selects.db.models import (
     Photo,
     Visit,
 )
-from selects.util import chunked
+from selects.util import chunked, preview_url, thumb_url
 
 
 TIME_OF_DAY = {
@@ -229,8 +229,8 @@ def compose_story(cfg: FolderConfig, query: str) -> NLStory:
         NLStoryPhoto(
             photo_id=r.id,
             sha256=r.sha256,
-            thumb_url=f"/api/thumb/{r.sha256}",
-            preview_url=f"/api/preview/{r.sha256}",
+            thumb_url=thumb_url(r.sha256),
+            preview_url=preview_url(r.sha256),
             taken_at=r.taken_at.isoformat() if r.taken_at else None,
             score=float(score),
         )

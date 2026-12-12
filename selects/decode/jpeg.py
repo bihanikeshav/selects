@@ -25,11 +25,6 @@ def _rgb_exif_transposed(im) -> np.ndarray:
     """HWC uint8 RGB with EXIF orientation applied. Does not write the file."""
     from PIL import ImageOps
 
-    # pillow-heif (and similar plugins) may reset the EXIF tag to 1 and stash
-    # the real value on Image.info; restore it so ImageOps.exif_transpose sees it.
-    original = im.info.get("original_orientation")
-    if original and original != 1:
-        im.getexif()[0x0112] = int(original)
     out = ImageOps.exif_transpose(im)
     if out is None:
         out = im
@@ -42,9 +37,6 @@ def _apply_file_exif_transpose(arr: np.ndarray, path: Path) -> np.ndarray:
 
     with Image.open(path) as src:
         orientation = src.getexif().get(0x0112, 1)
-        original = src.info.get("original_orientation")
-        if original and original != 1:
-            orientation = int(original)
     if not orientation or orientation == 1:
         return arr.astype(np.uint8, copy=False)
     im = Image.fromarray(arr.astype(np.uint8, copy=False))
@@ -67,7 +59,10 @@ def decode_jpeg(path: Path) -> np.ndarray:
         try:
             with path.open("rb") as f:
                 data = f.read()
-            img = dec.decode(data)
+            from nvidia import nvimgcodec
+
+            # It turns the picture itself by default, and so does the line below.
+            img = dec.decode(data, params=nvimgcodec.DecodeParams(apply_exif_orientation=False))
             arr = np.asarray(img.cpu()) if hasattr(img, "cpu") else np.asarray(img)
             if arr.shape[-1] == 3:
                 return _apply_file_exif_transpose(arr, path)

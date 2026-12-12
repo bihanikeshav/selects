@@ -12,6 +12,7 @@ import type { StoryEntry, VisitEntry } from "../api/types";
 import { useKeepStatus, useToggleKeep } from "../hooks/useKeep";
 import { stripPlaceSuffix } from "../lib/placeName";
 import SkeletonGrid from "../components/SkeletonGrid";
+import { enhanceUrl, previewUrl } from "../api/images";
 
 // Google Material accent quartet — rotated by day hash
 const ACCENT_COLORS = [
@@ -465,8 +466,8 @@ function StoryPlayer({
   const displayedSha = activeSha ?? item.sha256;
   const imageUrl =
     enhancedOn || straightenOn
-      ? `/api/enhance/${displayedSha}?preset=film&grade=${enhancedOn ? "true" : "false"}&straighten=${straightenOn ? "true" : "false"}`
-      : `/api/preview/${displayedSha}`;
+      ? enhanceUrl(displayedSha, enhancedOn, straightenOn)
+      : previewUrl(displayedSha);
   const isBurst = !!(item.moment_id && item.moment_size && item.moment_size > 1);
 
   return (

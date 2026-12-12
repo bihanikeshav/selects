@@ -26,3 +26,10 @@ a warning and can be retried on the next index. Video dates come from container
 creation tags, with a direct MP4/MOV movie-header fallback when ffprobe is unavailable.
 Timezone-aware video timestamps are stored as UTC. Files without embedded dates
 remain undated; filesystem modification times are not used as capture dates.
+
+## Photos shown sideways
+
+Versions before 0.1.22 could show portrait HEIC photos, and RAW photos from some
+cameras, rotated. **Re-index** also corrects these: affected previews are drawn again,
+and only those photos are scored again. Your keep and reject decisions stay. Edits saved
+on a sideways photo are kept as they were, so reset those edits in the editor.

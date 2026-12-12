@@ -11,7 +11,7 @@ from sqlalchemy import func
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import Embedding, Photo, PhotoTag, Story, StoryItem, Visit
-from selects.util import KEEP_DECISIONS, chunked
+from selects.util import KEEP_DECISIONS, chunked, preview_url, thumb_url
 from selects.server.schemas import (
     StoryItemOut, StoryList, StoryOut, VisitOut,
 )
@@ -30,7 +30,7 @@ def _build_visit_out(v: Visit, cover_sha: Optional[str]) -> VisitOut:
         arrived_at=v.arrived_at.isoformat(),
         departed_at=v.departed_at.isoformat(),
         photo_count=v.photo_count,
-        cover_thumb_url=f"/api/thumb/{cover_sha}" if cover_sha else None,
+        cover_thumb_url=thumb_url(cover_sha) if cover_sha else None,
     )
 
 
@@ -66,8 +66,8 @@ def _story_to_out(
             rank=(it.rank if it is not None else i),
             photo_id=pid,
             sha256=p.sha256,
-            thumb_url=f"/api/thumb/{p.sha256}",
-            preview_url=f"/api/preview/{p.sha256}",
+            thumb_url=thumb_url(p.sha256),
+            preview_url=preview_url(p.sha256),
             scene_label=(it.scene_label if it is not None else None),
             taken_at=p.taken_at.isoformat() if p.taken_at else None,
             tag=primary_tag_by_photo.get(pid),

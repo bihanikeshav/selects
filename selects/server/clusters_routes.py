@@ -14,7 +14,7 @@ from selects.db.models import AestheticScore, ClassicalScore, Embedding, Photo, 
 from selects.server.schemas import (
     ClusterEntry, ClusterList, PhotoList, TagEntry, TagList, photo_out,
 )
-from selects.util import chunked
+from selects.util import chunked, thumb_url
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +97,7 @@ def register_clusters_routes(app: FastAPI, cfg: FolderConfig) -> None:
                 )
                 cover_sha = score_by_id.get(ranked[0], ("",))[0] if ranked else ""
                 samples = [
-                    f"/api/thumb/{score_by_id[pid][0]}"
+                    thumb_url(score_by_id[pid][0])
                     for pid in ranked[:4]
                     if pid in score_by_id and score_by_id[pid][0]
                 ]
@@ -107,7 +107,7 @@ def register_clusters_routes(app: FastAPI, cfg: FolderConfig) -> None:
                     tag=tag,
                     count=len(pids),
                     cover_sha256=cover_sha,
-                    cover_url=f"/api/thumb/{cover_sha}",
+                    cover_url=thumb_url(cover_sha),
                     sample_thumbs=samples,
                 ))
 

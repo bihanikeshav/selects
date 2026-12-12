@@ -16,7 +16,7 @@ from sqlalchemy import and_, or_, select, text
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import AestheticScore, Embedding, Photo, PhotoPerson, PhotoTag, Video, VideoTag
-from selects.util import chunked
+from selects.util import chunked, preview_url, thumb_url
 
 _TAG_MATCH_BONUS = 10.0
 _TAG_MATCH_BONUS_STEP = 1.0
@@ -212,8 +212,8 @@ def build_router(cfg: FolderConfig) -> APIRouter:
                 "score": semantic + bonus,
                 "semantic_score": semantic,
                 "tag_hits": tag_hits,
-                "thumb_url": f"/api/thumb/{sha}",
-                "preview_url": f"/api/preview/{sha}",
+                "thumb_url": thumb_url(sha),
+                "preview_url": preview_url(sha),
             })
 
         if not q:
@@ -286,8 +286,8 @@ def _video_result(video_id: int, sha: str, score: float, semantic: float, start:
         "score": score,
         "semantic_score": semantic,
         "tag_hits": 0,
-        "thumb_url": f"/api/thumb/{sha}",
-        "preview_url": f"/api/preview/{sha}",
+        "thumb_url": thumb_url(sha),
+        "preview_url": preview_url(sha),
         "match_start_sec": start,
         "match_end_sec": end,
         "match_kind": kind,

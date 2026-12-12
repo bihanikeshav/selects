@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getPhotoMoment, setMomentPrimary } from "../api/client";
 import type { Moment } from "../api/types";
 import { useToggleKeep } from "../hooks/useKeep";
+import { thumbUrl as thumbUrlOf } from "../api/images";
 
 /**
  * A thumbnail that knows about burst-stacks.
@@ -118,7 +119,7 @@ export default function StackPhoto({
       setStackIdx(next);
       const mem = m.members[next];
       setActiveSha(mem.sha256);
-      setActiveThumb(`/api/thumb/${mem.sha256}`);
+      setActiveThumb(thumbUrlOf(mem.sha256));
       onActiveChange?.(mem.sha256);
 
       // Persist new primary after a short debounce

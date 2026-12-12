@@ -1,5 +1,6 @@
 import { useCallback, useEffect } from "react";
 import "./Viewer.css";
+import { previewUrl, resultUrl, thumbUrl } from "../api/images";
 
 export interface ViewerItem {
   sha256: string;
@@ -68,12 +69,12 @@ export default function Viewer({
         <img
           className="viewer-img"
           key={cur.sha256}
-          src={`/api/editor/result/${cur.sha256}`}
+          src={resultUrl(cur.sha256)}
           alt={cur.caption ?? ""}
           onError={(e) => {
             const img = e.currentTarget;
             if (img.src.includes("/api/preview/")) return;
-            img.src = `/api/preview/${cur.sha256}`;
+            img.src = previewUrl(cur.sha256);
           }}
         />
         {n > 1 && (
@@ -96,7 +97,7 @@ export default function Viewer({
               onClick={() => onIndex(i)}
               title={it.caption ?? ""}
             >
-              <img src={`/api/thumb/${it.sha256}`} alt="" loading="lazy" />
+              <img src={thumbUrl(it.sha256)} alt="" loading="lazy" />
               {isMarked?.(i) && <span className="viewer-thumb-mark">{markLabel ?? "✓"}</span>}
             </button>
           ))}
