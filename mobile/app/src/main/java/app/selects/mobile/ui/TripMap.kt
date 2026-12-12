@@ -65,10 +65,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.Album
 import app.selects.mobile.Photo
+import app.selects.mobile.PlaceId
+import app.selects.mobile.Visited
 import app.selects.mobile.WorldMap
+import app.selects.mobile.ui.design.ButtonKind
+import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.Chip
 import app.selects.mobile.ui.design.ChipRow
 import app.selects.mobile.ui.design.RowChevron
+import app.selects.mobile.ui.design.SelectsButton
 import app.selects.mobile.ui.design.glass
 import app.selects.mobile.ui.design.rememberReducedMotion
 import kotlin.math.abs
@@ -155,14 +160,19 @@ private val PinWidth = 96.dp
 private const val MAX_SCALE = 240f
 /** Closest a set of trips is framed: a state, not a street. */
 private const val FRAME_SCALE = 28f
+/** Times the whole-world zoom from which states are drawn, and can be tapped. */
+private const val STATES_FROM = 7
 
 /**
- * Every trip on a map drawn on the phone: countries and states visited are lit, each trip is its
+ * Every trip on a map drawn on the phone: countries and states visited are lit, and a tap
+ * on any other marks it as visited. Each trip is its
  * photo, and the trips of one journey are joined by a line. A year chip shows only that year.
  */
 @Composable
 fun TripMapView(
     trips: List<Album>,
+    /** Every album, trips and everyday life: their photos say which places the owner has been to. */
+    albums: List<Album>,
     journeys: List<Album>,
     coverOf: (Album) -> Photo?,
     contentPadding: PaddingValues,
@@ -171,6 +181,8 @@ fun TripMapView(
     head: @Composable () -> Unit,
     /** The outlines, when already at hand (tests); otherwise read in the background. */
     preloaded: WorldMap? = null,
+    /** The whole travel record, as a list. */
+    openVisited: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -189,15 +201,25 @@ fun TripMapView(
             val at = pins.associateBy { it.album.key }
             journeys.mapNotNull { j -> j.group.chapters.mapNotNull(at::get).takeIf { it.size >= 2 } }
         }
-    // The country and state each trip's middle falls in: these are lit, and name grouped pins.
+    // The country and state each trip's middle falls in: these name grouped pins.
     val spots by
         produceState(emptyMap<String, Spot>(), paths, pins) {
             val map = paths?.map ?: return@produceState
             fun find() = pins.associate { p -> p.album.key to Spot(map.countries.firstOrNull { it.contains(p.x, p.y) }, map.states.firstOrNull { it.contains(p.x, p.y) }) }
             value = if (preloaded != null) find() else withContext(Dispatchers.Default) { find() }
         }
-    val codes = remember(spots) { spots.values.mapNotNullTo(HashSet()) { it.country?.code } }
-    val litStates = remember(spots) { spots.values.mapNotNullTo(HashSet()) { it.state } }
+    // Places added by hand have no year, so they show with all years.
+    var marked by remember { mutableStateOf(Visited.marked(context)) }
+    val fromPhotos by
+        produceState(emptySet<PlaceId>(), paths, albums, year) {
+            val map = paths?.map ?: return@produceState
+            val mine = albums.filter { year == null || it.year == year }
+            value = if (preloaded != null) Visited.fromPhotos(map, mine) else withContext(Dispatchers.Default) { Visited.fromPhotos(map, mine) }
+        }
+    val been = remember(fromPhotos, marked, year) { Visited.withCountries(if (year == null) fromPhotos + marked else fromPhotos) }
+    val litStates = remember(been, paths) { paths?.map?.states.orEmpty().filter { PlaceId.ofState(it) in been } }
+    /** The country or state tapped on the map. */
+    var touched by remember(year) { mutableStateOf<Pair<PlaceId, WorldMap.Shape>?>(null) }
     var picked by remember(shown) { mutableStateOf(emptyList<Album>()) }
     val camera = remember { Camera() }
     val move = remember { Move() }
@@ -251,8 +273,9 @@ fun TripMapView(
         val scheme = MaterialTheme.colorScheme
         val dark = Selects.dark
         val land = if (dark) Color(0xFF1C1C20) else Color(0xFFEDEDF0)
-        val been = if (dark) Color(0xFF303036) else Color(0xFFDADADF)
-        val beenState = if (dark) Color(0xFF55555E) else Color(0xFFB2B2BB)
+        val lit = if (dark) Color(0xFF45454E) else Color(0xFFCBCBD3)
+        val litState = if (dark) Color(0xFF73737F) else Color(0xFFA0A0AC)
+        val outline = scheme.onSurface
         val border = if (dark) Color(0xFF4A4A52) else Color(0xFFFFFFFF)
         val route = scheme.onSurface.copy(alpha = 0.5f)
         val spot = Selects.colors.spot
@@ -270,9 +293,21 @@ fun TripMapView(
                         camera.set(px - (at.x + pan.x - size.width / 2f) / next, py - (at.y + pan.y - size.height / 2f) / next, next)
                     }
                 }
-                .pointerInput(minScale) {
+                .pointerInput(minScale, paths) {
                     detectTapGestures(
-                        onTap = { picked = emptyList() },
+                        onTap = { at ->
+                            val map = paths?.map
+                            if (picked.isNotEmpty() || touched != null || map == null) {
+                                picked = emptyList()
+                                touched = null
+                            } else {
+                                val x = camera.x + (at.x - size.width / 2f) / camera.scale
+                                val y = camera.y + (at.y - size.height / 2f) / camera.scale
+                                // Close enough to tell states apart, the state is meant; otherwise the country.
+                                val state = if (camera.scale >= minScale * STATES_FROM) map.states.firstOrNull { it.name.isNotBlank() && it.contains(x, y) } else null
+                                touched = state?.let { PlaceId.ofState(it) to it } ?: map.countries.firstOrNull { it.contains(x, y) }?.let { PlaceId.of(it) to it }
+                            }
+                        },
                         onDoubleTap = { at ->
                             val next = (camera.scale * 2.5f).coerceAtMost(MAX_SCALE)
                             val dx = at.x - size.width / 2f
@@ -297,12 +332,13 @@ fun TripMapView(
                 // Width 0 is a hairline: one pixel at any zoom.
                 val hairline = Stroke(0f)
                 val countries = (if (close) p.map.countries else p.map.coarse).filter(::seen)
-                countries.forEach { c -> drawPath(p.of(c), if (c.code.isNotEmpty() && c.code in codes) been else land) }
+                countries.forEach { c -> drawPath(p.of(c), if (PlaceId.of(c) in been) lit else land) }
                 if (close) {
-                    litStates.filter(::seen).forEach { drawPath(p.of(it), beenState) }
-                    if (s >= minScale * 7) p.map.states.forEach { if (it.code in codes && seen(it)) drawPath(p.of(it), border.copy(alpha = 0.5f), style = hairline) }
+                    litStates.filter(::seen).forEach { drawPath(p.of(it), litState) }
+                    if (s >= minScale * STATES_FROM) p.map.states.forEach { if (PlaceId.of(it) in been && seen(it)) drawPath(p.of(it), border.copy(alpha = 0.5f), style = hairline) }
                 }
                 countries.forEach { drawPath(p.of(it), border, style = hairline) }
+                touched?.let { (_, shape) -> drawPath(p.of(shape), outline, style = Stroke(2.dp.toPx() / s, join = StrokeJoin.Round)) }
             }
             val (bright, quiet) = routes.partition { stops -> stops.any { it.album.key in chosen } }
             quiet.forEach { drawRoute(it, camera, route, 1.5.dp.toPx(), dashed = true) }
@@ -332,6 +368,7 @@ fun TripMapView(
                 ) {
                     val spread = maxOf(c.pins.maxOf { it.x } - c.pins.minOf { it.x }, c.pins.maxOf { it.y } - c.pins.minOf { it.y })
                     // Far enough apart to separate by looking closer (about 40 km); otherwise list them.
+                    touched = null
                     if (spread > 1f && camera.scale < FRAME_SCALE * 0.95f) {
                         picked = emptyList()
                         frame(c.pins, true)
@@ -354,14 +391,41 @@ fun TripMapView(
         }
 
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = contentPadding.calculateBottomPadding() - Space.s)) {
-            if (picked.isEmpty()) {
-                val countries = codes.size
-                Text(
-                    "%,d trip%s".format(shown.size, if (shown.size == 1) "" else "s") + if (countries > 0) " · %,d countr%s".format(countries, if (countries == 1) "y" else "ies") else "",
-                    style = Selects.type.labelLarge,
-                    color = scheme.onSurface,
-                    modifier = Modifier.align(Alignment.BottomCenter).glass(Corners.Pill).padding(horizontal = Space.m, vertical = Space.xs),
-                )
+            val place = touched
+            if (place != null) {
+                val (id, shape) = place
+                val photos = id in fromPhotos
+                val on = id in been
+                PlaceCard(
+                    shape.name,
+                    when {
+                        photos -> "You have photos from here"
+                        on -> "On your travel record"
+                        id.state != null -> paths?.map?.countries?.firstOrNull { PlaceId.of(it).country == id.country }?.name.orEmpty()
+                        else -> "Been here?"
+                    },
+                    action = if (photos || year != null) null else if (on) "Remove" else "Mark as visited",
+                    Modifier.padding(horizontal = Space.Gutter),
+                ) {
+                    marked = Visited.flip(marked, id)
+                    Visited.save(context, marked)
+                }
+            } else if (picked.isEmpty()) {
+                Row(
+                    Modifier.align(Alignment.BottomCenter)
+                        .glass(Corners.Pill)
+                        .clickable(role = Role.Button, onClickLabel = "Places you've been", onClick = openVisited)
+                        .padding(start = Space.m, end = Space.xs, top = Space.xs, bottom = Space.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "%,d trip%s".format(shown.size, if (shown.size == 1) "" else "s") + if (been.isNotEmpty()) " · " + Visited.line(been) else "",
+                        style = Selects.type.labelLarge,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                    )
+                    RowChevron()
+                }
             } else
                 LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                     items(picked, key = { it.key }) { a -> PickedCard(a, coverOf(a), Modifier.width(if (picked.size == 1) full - Space.Gutter * 2 else 272.dp)) { open(a) } }
@@ -408,6 +472,21 @@ private fun PinMark(cluster: Cluster, name: String, cover: Photo?, on: Boolean, 
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 2.dp).clip(Corners.Pill).background(scheme.background.copy(alpha = 0.72f)).padding(horizontal = 6.dp),
         )
+    }
+}
+
+/** A tapped country or state: whether the owner has been there, and the way to say so. */
+@Composable
+private fun PlaceCard(name: String, line: String, action: String?, modifier: Modifier, onAction: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().height(76.dp).clip(Corners.Card).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(start = Space.m, end = Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = Selects.type.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, style = Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (action != null) SelectsButton(action, onAction, kind = if (action == "Remove") ButtonKind.Tertiary else ButtonKind.Primary, size = ButtonSize.S)
     }
 }
 

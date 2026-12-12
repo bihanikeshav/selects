@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import app.selects.mobile.LastCrash
 import app.selects.mobile.ANALYSIS_WORK
 import app.selects.mobile.Folders
 import app.selects.mobile.MediaAccess
@@ -234,6 +235,7 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
                     listOf(
                         HealthRow("Chip", store.catalog()?.chip ?: Engines.chip()),
                         HealthRow("Memory", "${Device.current(app).ramGb} GB"),
+                        HealthRow("Last crash", LastCrash.line(app) ?: "None"),
                         HealthRow("Qualcomm NPU", npu, speeds.any { it.accelerator == "NPU" }.takeIf { speeds.isNotEmpty() }),
                     ) +
                     unsafe.sorted().map { id ->

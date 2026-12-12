@@ -1,12 +1,11 @@
 package app.selects.mobile.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,9 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -80,7 +83,6 @@ import app.selects.mobile.ui.design.SegmentedControl
 import app.selects.mobile.ui.design.SelectsButton
 import app.selects.mobile.ui.design.SkeletonBlock
 import app.selects.mobile.ui.design.TopBarAction
-import app.selects.mobile.ui.design.motion
 import app.selects.mobile.ui.design.pressScale
 import app.selects.mobile.ui.design.scrolledUnder
 
@@ -93,7 +95,7 @@ private class HomeItem(val key: String, val label: String?, val content: @Compos
 /**
  * Home: every trip, newest first, under its year. A trip to one place is one photo card. Several
  * trips back to back are a big title with its cities branching off it, each one opening that trip;
- * a tap on the title folds them away. The same trips can be seen on a map. Months and folders are
+ * a tap on the title folds them into one card that mixes their best photos. The same trips can be seen on a map. Months and folders are
  * one row at the end, on their own page.
  */
 @Composable
@@ -108,6 +110,7 @@ fun AlbumsScreen(
     resume: () -> Unit,
     openHomeTowns: () -> Unit = openSettings,
     openEveryday: () -> Unit = {},
+    openVisited: () -> Unit = {},
     /** An update waiting, or downloading; nothing otherwise. */
     notice: (@Composable () -> Unit)? = null,
     startOnMap: Boolean = false,
@@ -176,10 +179,17 @@ fun AlbumsScreen(
                         val open = album.key !in folded
                         add(
                             HomeItem("journey:${album.key}", "$year") {
-                                JourneyHeader(album, open) {
+                                val flip = {
                                     folded = if (open) folded + album.key else folded - album.key
                                     AppSettings.setFoldedJourneys(context, folded)
                                 }
+                                if (open) JourneyHeader(album, flip)
+                                else
+                                    FoldedJourney(
+                                        album,
+                                        journeyCovers(album.group.chapters.mapNotNull(byKey::get).map { it to glance(it, state) }).ifEmpty { album.covers.take(1) },
+                                        flip,
+                                    )
                             }
                         )
                         if (open) {
@@ -225,6 +235,8 @@ fun AlbumsScreen(
         if (showMap)
             TripMapView(
                 trips = remember(state.albums) { state.albums.filter { it.group.kind == GroupKind.TRIP } },
+                albums = state.albums,
+                openVisited = openVisited,
                 journeys = remember(state.albums) { state.albums.filter { it.group.kind == GroupKind.JOURNEY } },
                 coverOf = { album -> glance(album, state).picks.firstOrNull() ?: album.covers.firstOrNull() },
                 contentPadding = inner,
@@ -409,14 +421,77 @@ private fun TripCard(album: Album, glance: Glance, open: () -> Unit) {
 private fun datesAndPhotos(album: Album): String =
     listOfNotNull(album.group.dateLabel.takeIf { it != album.title }, "%,d photo%s".format(album.photos.size, if (album.photos.size == 1) "" else "s")).joinToString(" · ")
 
-/** A journey's big title. The whole line folds its cities away and brings them back. */
+/** The best photo of up to three of a journey's places: those with the most good photos, in the order they were visited. */
+internal fun journeyCovers(places: List<Pair<Album, Glance>>): List<Photo> {
+    val strongest = places.sortedByDescending { (album, glance) -> if (glance.known) glance.best else album.photos.size / 4 }.distinctBy { it.first.title }.take(3)
+    return places.filter { it in strongest }.mapNotNull { (album, glance) -> glance.picks.firstOrNull() ?: album.covers.firstOrNull() }.distinctBy { it.id }
+}
+
+/** Photos side by side in one frame, each melting into the next. */
 @Composable
-private fun JourneyHeader(album: Album, open: Boolean, flip: () -> Unit) {
-    val turn by animateFloatAsState(if (open) 180f else 0f, motion(tween(Motion.StandardMs, easing = Motion.Standard)), label = "fold")
+private fun MeltedPhotos(photos: List<Photo>, modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        val share = maxWidth / photos.size
+        val melt = if (photos.size == 1) 0.dp else share * 0.36f
+        photos.forEachIndexed { i, photo ->
+            Thumb(
+                photo,
+                Modifier.offset(x = if (i == 0) 0.dp else share * i - melt / 2)
+                    .width(share + if (i == 0 || i == photos.lastIndex) melt / 2 else melt)
+                    .fillMaxHeight()
+                    .then(
+                        if (i == 0) Modifier
+                        else
+                        // Its own layer, so only this photo's edge fades, over the one before it.
+                        Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+                                drawContent()
+                                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), endX = melt.toPx()), blendMode = BlendMode.DstIn)
+                            }
+                    ),
+                size = if (photos.size == 1) 720 else 512,
+            )
+        }
+    }
+}
+
+/** A journey folded up: one card like any trip's, its best places melting into each other. A tap shows the places. */
+@Composable
+private fun FoldedJourney(album: Album, photos: List<Photo>, unfold: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val scale = pressScale(source)
+    val colors = Selects.colors
+    Box(
+        Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xxs, bottom = Space.m)
+            .fillMaxWidth()
+            .aspectRatio(TripAspect)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(Corners.Card)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(interactionSource = source, indication = null, onClickLabel = "Show the cities", role = Role.Button, onClick = unfold)
+            .semantics { stateDescription = "Folded up" }
+    ) {
+        if (photos.isNotEmpty()) MeltedPhotos(photos, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to colors.photoScrim)))
+        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(album.title, style = Selects.type.titleLarge, color = colors.onPhoto, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(album.subtitle, style = Selects.type.numeric(Selects.type.bodyMedium), color = colors.onPhoto, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = colors.onPhoto, modifier = Modifier.padding(start = Space.s).size(24.dp))
+        }
+    }
+}
+
+/** An open journey's big title. The whole line folds its cities away into one card. */
+@Composable
+private fun JourneyHeader(album: Album, fold: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .clickable(onClickLabel = if (open) "Fold up" else "Show the cities", role = Role.Button, onClick = flip)
-            .semantics { stateDescription = if (open) "Open" else "Folded up" }
+            .clickable(onClickLabel = "Fold up", role = Role.Button, onClick = fold)
+            .semantics { stateDescription = "Open" }
             .padding(start = Space.Gutter, end = Space.Gutter, top = Space.s, bottom = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -434,7 +509,7 @@ private fun JourneyHeader(album: Album, open: Boolean, flip: () -> Unit) {
             Icons.Outlined.KeyboardArrowDown,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = Space.s).size(24.dp).graphicsLayer { rotationZ = turn },
+            modifier = Modifier.padding(start = Space.s).size(24.dp).graphicsLayer { rotationZ = 180f },
         )
     }
 }
