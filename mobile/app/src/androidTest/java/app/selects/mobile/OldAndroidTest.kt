@@ -118,6 +118,32 @@ class OldAndroidTest {
         assertTrue(Videos.list(context).any { it.id == id })
     }
 
+    /** The smaller copy stands where the original stood: same folder, same moment, same place. */
+    @Test
+    fun aSmallerCopyKeepsTheDateAndPlace() {
+        val bytes = instrumentation.context.assets.open("dated.mp4").use { it.readBytes() }
+        val taken = 1_741_770_930_000 // As in the file: 12 March 2025, 09:15:30.
+        val uri = insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "dated-${System.nanoTime()}.mp4", "video/mp4", "DCIM/Camera/", taken, bytes)
+        val id = uri.lastPathSegment!!.toLong()
+        eventually("the video in the gallery") { Videos.list(context).any { it.id == id && it.durationMs > 0 && it.width > 0 } }
+        val original = Videos.list(context).first { it.id == id }
+        assertEquals(taken, original.taken)
+        VideoShrinkWorker.shrink(context, listOf(id), ShrinkTo.P480)
+        val name = Videos.copyName(original.name, ShrinkTo.P480)
+        eventually("the copy in the gallery", 180) { Videos.list(context).any { it.name == name && it.bytes > 0 && it.width > 0 } }
+        val copy = Videos.list(context).first { it.name == name }
+        assertEquals("DCIM/Camera/", copy.relativePath)
+        assertEquals("the moment in the gallery", taken, copy.taken)
+        val file = File(context.cacheDir, "copy.mp4")
+        val whole = if (Build.VERSION.SDK_INT >= 29) MediaStore.setRequireOriginal(copy.uri.toUri()) else copy.uri.toUri()
+        context.contentResolver.openInputStream(whole)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
+        val info = android.media.MediaMetadataRetriever().apply { setDataSource(file.path) }
+        assertEquals("20250312T091530.000Z", info.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DATE))
+        val place = info.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION)
+        assertTrue("place: $place", place.orEmpty().startsWith("+30.32") && "+035.44" in place.orEmpty())
+        info.release()
+    }
+
     /** A photo, a clip and another photo in one video, with coloured bars around the wide clip. */
     @Test
     fun makesAReel() = runBlocking<Unit> {
