@@ -52,6 +52,12 @@ class VisitedTest {
     }
 
     @Test
+    fun aDisputedBorderLightsOnlyTheCountryThePhotosAreIn() {
+        // Near Pangong: India on the country map, inside a neighbour's province on the state map.
+        assertEquals(setOf("IN"), Visited.fromPhotos(map, listOf(album("Pangong", 34.3384, 78.9638, 5))).map { it.country }.toSet())
+    }
+
+    @Test
     fun markingByHandIsKeptAndCanBeUndone() {
         var marked = Visited.flip(emptySet(), kerala)
         assertTrue(india in Visited.withCountries(marked))

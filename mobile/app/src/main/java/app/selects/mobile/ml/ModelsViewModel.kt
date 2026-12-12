@@ -221,7 +221,7 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
                             Triple(catalog.size, catalog.count { it.status == "ready" }, catalog.count { it.status == "queued" })
                         }
                     val infos = work.getWorkInfosForUniqueWork(SCAN_WORK).get() + work.getWorkInfosForUniqueWork(ANALYSIS_WORK).get()
-                    val busy = infos.any { !it.state.isFinished }
+                    val busy = infos.any { !it.state.isFinished } || analysing()
                     val speeds = store.catalog()?.models.orEmpty().mapNotNull { store.speed(it.id) }
                     val unsafe = NpuGuard.unsafeModels(app)
                     val names = store.catalog()?.models.orEmpty().associate { it.id to it.name }

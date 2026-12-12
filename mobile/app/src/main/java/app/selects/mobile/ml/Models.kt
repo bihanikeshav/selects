@@ -80,6 +80,7 @@ object ModelCatalog {
 
     fun parse(json: String, source: String, device: Device): Catalog {
         val root = JSONObject(json)
+        root.getJSONArray("models") // Anything else a server may answer with is not a list.
         val base = URL(source)
         val chip = root.objects("chips").firstOrNull { c -> c.strings("match").any { m -> device.names.any { same(it, m) } } }?.let { Chip(it.getString("id"), it.getString("name"), it.getString("tier"), it.text("like")) }
         val tiers = root.objects("tiers")
@@ -167,7 +168,7 @@ class ModelStore(private val context: Context) {
     fun catalog(): Catalog? =
         prefs.getString("catalog", null)?.let { json ->
             // Its file names are relative to where the list itself came from.
-            runCatching { ModelCatalog.parse(json, prefs.getString("catalog_source", null) ?: ModelCatalog.OLD_SOURCE, Device.current(context)) }.getOrNull()
+            runCatching { ModelCatalog.parse(json, prefs.getString("catalog_source", null) ?: prefs.getString("source", null)?.takeIf { it.isNotBlank() } ?: ModelCatalog.OLD_SOURCE, Device.current(context)) }.getOrNull()
         }
 
     /** No list yet, one from another address, or one more than a day old. */

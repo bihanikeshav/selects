@@ -59,12 +59,15 @@ object Visited {
                 at.putIfAbsent(square, p)
             }
         val counts = HashMap<PlaceId, Int>()
+        val states = map.states.filter { it.name.isNotBlank() }.groupBy { PlaceId.of(it).country }
         squares.forEach { (square, n) ->
             val p = at.getValue(square)
             val x = WorldMap.x(p.longitude!!)
             val y = WorldMap.y(p.latitude!!)
-            find(map.countries, x, y)?.let { counts.merge(PlaceId.of(it), n, Int::plus) }
-            find(map.states, x, y)?.takeIf { it.name.isNotBlank() }?.let { counts.merge(PlaceId.ofState(it), n, Int::plus) }
+            val country = find(map.countries, x, y)?.let(PlaceId::of) ?: return@forEach
+            counts.merge(country, n, Int::plus)
+            // Only that country's own states: where a border is disputed, the two layers overlap.
+            states[country.country]?.let { find(it, x, y) }?.let { counts.merge(PlaceId.ofState(it), n, Int::plus) }
         }
         return counts.filterValues { it >= ENOUGH }.keys.toSet()
     }

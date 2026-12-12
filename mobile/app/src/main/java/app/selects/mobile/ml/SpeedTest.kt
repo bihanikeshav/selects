@@ -64,7 +64,7 @@ object SpeedTest {
         Engines.open(context, spec, file).use { engine ->
             val inputs: List<FloatArray> =
                 if (spec.input.kind == "image")
-                    photos.shuffled().take(kept(spec.input, count)).mapNotNull { photo ->
+                    photos.shuffled().asSequence().mapNotNull { photo ->
                         runCatching {
                             val uri = Uri.parse(photo.uri)
                             val thumb =
@@ -76,7 +76,7 @@ object SpeedTest {
                                     }
                             ImageInput.pixels(thumb, spec.input).also { thumb.recycle() }
                         }.getOrNull()
-                    }
+                    }.take(kept(spec.input, count)).toList()
                 else emptyList()
             val ids = IntArray(spec.input.length.coerceAtLeast(1)) { if (it < 6) 100 + it * 37 else 0 }
             val runs = count
@@ -85,7 +85,7 @@ object SpeedTest {
             val started = System.nanoTime()
             repeat(runs) { if (spec.input.kind == "image") engine.run(inputs[it % inputs.size]) else engine.runTokens(ids) }
             val ms = (System.nanoTime() - started) / 1e6 / runs
-            return SpeedResult(engine.accelerator.name, ms, engine.loadMs, runs, System.currentTimeMillis())
+            return SpeedResult(engine.accelerator.name, ms, engine.loadMs, if (spec.input.kind == "image") inputs.size else runs, System.currentTimeMillis())
         }
     }
 }

@@ -213,6 +213,7 @@ fun AlbumsScreen(
                             )
                         }
                     )
+                add(HomeItem("visited", null) { ListRow("Places you've been", subtitle = "Your travel record", leading = { RowIcon(Icons.Outlined.Place) }, onClick = openVisited) })
             }
         }
     }

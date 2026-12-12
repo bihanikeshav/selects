@@ -293,7 +293,7 @@ fun TripMapView(
                         camera.set(px - (at.x + pan.x - size.width / 2f) / next, py - (at.y + pan.y - size.height / 2f) / next, next)
                     }
                 }
-                .pointerInput(minScale, paths) {
+                .pointerInput(minScale, paths, shown, year) {
                     detectTapGestures(
                         onTap = { at ->
                             val map = paths?.map

@@ -143,7 +143,12 @@ class OldAndroidTest {
         val retriever = android.media.MediaMetadataRetriever()
         retriever.setDataSource(file.path)
         listOf(500L, 1_000 + clip.lengthMs / 2, 1_500 + clip.lengthMs).forEachIndexed { i, ms ->
-            val frame = retriever.getFrameAtTime(ms * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+            // A busy emulator's decoder can time out; a broken video fails every time.
+            val frame =
+                (0 until 4).firstNotNullOfOrNull { tries ->
+                    Thread.sleep(tries * 3_000L)
+                    retriever.getFrameAtTime(ms * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+                }
             assertNotNull("frame $i", frame)
             // The wide clip sits whole in the middle: one colour above it, many in it.
             if (i == 1) {

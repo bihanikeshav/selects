@@ -17,6 +17,9 @@ object LastCrash {
     private val format = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
     @Volatile private var watching = false
 
+    /** One ending Android noted. [ourError]: an error in the app's own code, which [note] has too. */
+    private class Exit(val at: Long, val text: String, val ourError: Boolean)
+
     private fun prefs(context: Context) = context.getSharedPreferences("last_crash", Context.MODE_PRIVATE)
 
     /** Notes an error nobody caught on its way to ending the app. */
@@ -50,13 +53,14 @@ object LastCrash {
         val noted = prefs(context).getLong("at", 0)
         val what = prefs(context).getString("what", null)
         val system = if (Build.VERSION.SDK_INT >= 30) runCatching { system(context) }.getOrNull() else null
-        // Android's record and ours are of the same crash when they are seconds apart: ours says more.
-        val (at, text) = if (what != null && (system == null || noted > system.first - 10_000)) noted to what else system ?: return null
+        // When both are of the same crash, ours says more; otherwise the newer one counts.
+        val ours = what != null && (system == null || noted > system.at || (system.ourError && system.at - noted < 10_000))
+        val (at, text) = if (ours) noted to what else (system ?: return null).let { it.at to it.text }
         return "${Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(format)}: $text"
     }
 
     @androidx.annotation.RequiresApi(30)
-    private fun system(context: Context): Pair<Long, String>? =
+    private fun system(context: Context): Exit? =
         context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10).firstNotNullOfOrNull { e ->
             val why =
                 when (e.reason) {
@@ -67,6 +71,6 @@ object LastCrash {
                     ApplicationExitInfo.REASON_LOW_MEMORY -> if (e.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) "The phone ran out of memory" else null
                     else -> null
                 }
-            why?.let { e.timestamp to listOfNotNull(it, e.description?.take(160), if (e.rss > 0) "${e.rss / 1024} MB in use" else null).joinToString(", ") }
+            why?.let { Exit(e.timestamp, listOfNotNull(it, e.description?.take(160), if (e.rss > 0) "${e.rss / 1024} MB in use" else null).joinToString(", "), e.reason == ApplicationExitInfo.REASON_CRASH) }
         }
 }

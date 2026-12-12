@@ -50,6 +50,19 @@ class MapTouchTest {
         compose.onNodeWithText("2 trips · 2 countries · 2 states").performClick()
         assertTrue(listed)
 
+        // A tap, then one year and back, must not leave the map deaf to the next tap.
+        fun tap(down: Float) {
+            compose.onNodeWithContentDescription("Map of 2 trips").performTouchInput { click(Offset(width * 0.5f, height * down)) }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+        }
+        tap(0.4f)
+        tap(0.4f)
+        compose.onNodeWithText("2025").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("All years").performClick()
+        compose.waitForIdle()
+
         // Down the line between Egypt and India: Kazakhstan, Uzbekistan, Turkmenistan, Iran, Saudi Arabia, Oman.
         val canvas = compose.onNodeWithContentDescription("Map of 2 trips")
         for (down in listOf(0.40f, 0.45f, 0.5f, 0.55f, 0.6f)) {

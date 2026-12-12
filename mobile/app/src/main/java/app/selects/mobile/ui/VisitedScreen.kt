@@ -27,13 +27,20 @@ import app.selects.mobile.ui.design.PushedPage
 import app.selects.mobile.ui.design.SearchField
 import app.selects.mobile.ui.design.SectionHeader
 import app.selects.mobile.ui.design.SelectsButton
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Every country and state by name, ready to search. */
 private class Atlas(map: WorldMap) {
     val countries: Map<PlaceId, String> =
-        map.countries.filter { it.name.isNotBlank() }.associate { PlaceId.of(it) to it.name }.toList().sortedBy { it.second }.toMap()
+        // A few places have states on the map but no outline of their own (Kosovo): the phone knows their names.
+        (map.states.map { PlaceId(PlaceId.of(it).country) }.distinct().associateWith { Locale("", it.country).getDisplayCountry(Locale.ENGLISH) } +
+                map.countries.filter { it.name.isNotBlank() }.associate { PlaceId.of(it) to it.name })
+            .filterValues { it.isNotBlank() }
+            .toList()
+            .sortedBy { it.second }
+            .toMap()
     val states: Map<String, List<PlaceId>> =
         map.states.filter { it.name.isNotBlank() }.map(PlaceId::ofState).distinct().groupBy { it.country }.mapValues { (_, l) -> l.sortedBy { it.state } }
 
