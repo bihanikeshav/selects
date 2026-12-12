@@ -48,15 +48,15 @@ class GoogleBatchesTest {
         val plan = GoogleBatches.Plan(keep = listOf(photos[5]), remove = photos, waiting = listOf(photos[6]))
         val present =
             mapOf(
-                photos[0].uri to ("DCIM/Restored/" to photos[0].bytes),
+                photos[0].uri to GoogleBatches.Seen("DCIM/Restored/", photos[0].bytes, 0),
                 // Moved by the owner meanwhile.
-                photos[1].uri to ("DCIM/Camera/" to photos[1].bytes),
+                photos[1].uri to GoogleBatches.Seen("DCIM/Camera/", photos[1].bytes, 0),
                 // Edited meanwhile: not the same file.
-                photos[2].uri to ("DCIM/Restored/" to 5L),
+                photos[2].uri to GoogleBatches.Seen("DCIM/Restored/", 5L, 0),
                 // photos[3] is gone already.
-                photos[4].uri to ("DCIM/Restored/" to photos[4].bytes),
-                photos[5].uri to ("DCIM/Restored/" to photos[5].bytes),
-                photos[6].uri to ("DCIM/Restored/" to photos[6].bytes),
+                photos[4].uri to GoogleBatches.Seen("DCIM/Restored/", photos[4].bytes, 0),
+                photos[5].uri to GoogleBatches.Seen("DCIM/Restored/", photos[5].bytes, 0),
+                photos[6].uri to GoogleBatches.Seen("DCIM/Restored/", photos[6].bytes, 0),
             )
         val b = batch.copy(before = setOf(photos[4].uri))
         assertEquals(listOf(photos[0]), GoogleBatches.removable(b, plan, present))
@@ -170,7 +170,7 @@ class GoogleBatchesTest {
         val plan = GoogleBatches.plan(b.copy(choices = mapOf(films[1].uri to true)), films, emptyMap(), emptySet())
         assertEquals(listOf(films[0]), plan.remove)
         assertEquals(listOf(films[1]), plan.keep)
-        val present = videos.associate { it.uri to (it.relativePath to it.bytes) }
+        val present = videos.associate { it.uri to GoogleBatches.Seen(it.relativePath, it.bytes, it.modified) }
         assertEquals(listOf(films[0]), GoogleBatches.removable(b, plan, present))
     }
 
@@ -233,5 +233,42 @@ class GoogleBatchesTest {
         GoogleBatches.write(context, GoogleBatches.Saved(batch))
         repeat(2) { assertEquals(setOf("1", "2"), GoogleBatches.track(context, entries, setOf("1"))) }
         GoogleBatches.write(context, GoogleBatches.Saved())
+    }
+
+    @Test
+    fun anEditThatKeepsTheSizeIsNoticed() {
+        val p = shot(1, "2025-03-10").copy(modified = 100)
+        val plan = GoogleBatches.Plan(remove = listOf(p))
+        assertEquals(listOf(p), GoogleBatches.removable(batch, plan, mapOf(p.uri to GoogleBatches.Seen("DCIM/Restored/", p.bytes, 100))))
+        assertTrue(GoogleBatches.removable(batch, plan, mapOf(p.uri to GoogleBatches.Seen("DCIM/Restored/", p.bytes, 101))).isEmpty())
+    }
+
+    @Test
+    fun aPlanMadeBeforeTheLastChoiceIsNotCarriedOut() {
+        val ui = GoogleUi(GoogleBatches.Saved(batch), plan = GoogleBatches.Plan(), sorted = batch)
+        assertTrue(ui.settled)
+        assertFalse(ui.copy(saved = GoogleBatches.Saved(batch.copy(onlyBest = false))).settled)
+        assertFalse(ui.copy(plan = null).settled)
+    }
+
+    @Test
+    fun restoredIsReadDuringABatchWithoutChangingTheChosenFolders() {
+        val entries = listOf(MediaEntry("content://media/external/images/media/1", "a.jpg", 1, "Restored", "2", 1, 1, relativePath = "DCIM/Restored/"))
+        context.getSharedPreferences("google", 0).edit().clear().commit()
+        Folders.setTracked(context, setOf("1"))
+        GoogleBatches.write(context, GoogleBatches.Saved(batch))
+        assertEquals(setOf("1", "2"), GoogleBatches.track(context, entries, setOf("1")))
+        assertEquals(setOf("1", "2"), Folders.tracked(context))
+        assertEquals(setOf("1"), Folders.chosen(context))
+        GoogleBatches.write(context, GoogleBatches.Saved())
+        assertEquals(setOf("1"), Folders.tracked(context))
+    }
+
+    @Test
+    fun twoPhotosWithOneNameAndTimeAreTwoPhotos() {
+        val a = shot(1, "2025-03-10").copy(name = "IMG_0001.jpg", taken = 5, bytes = 10)
+        GoogleBatches.ledger(context).delete()
+        GoogleBatches.record(context, batch, listOf(a, a.copy(id = 2, bytes = 11)), true, emptyMap())
+        assertEquals(mapOf("picked" to 2), GoogleBatches.marks(context))
     }
 }

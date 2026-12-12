@@ -295,6 +295,15 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
             googleAnswer.launch(it)
         }
     }
+    // Opening, stopping or ending a batch changes which photos are in the trips.
+    val visible = googleUi.saved.waiting to googleUi.saved.batch?.id
+    var shownFor by remember { mutableStateOf(visible) }
+    LaunchedEffect(visible) {
+        if (shownFor != visible) {
+            shownFor = visible
+            model.refresh(force = true)
+        }
+    }
     LaunchedEffect(googleUi.message) {
         googleUi.message?.let {
             model.message(it)
@@ -474,6 +483,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             insets,
                             ::pop,
                             scan = model::readNew,
+                            poll = { if (!state.paused) model.readNew() },
                             loose = model::sortLoose,
                             openList = { push(Route.GoogleList(it)) },
                             pause = model::pause,
@@ -498,8 +508,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             liked = { push(Route.Liked) },
                             clearTaste = {
                                 scope.launch {
-                                    model.clearTaste()
-                                    model.message("Your taste is cleared")
+                                    if (model.clearTaste()) model.message("Your taste is cleared")
                                 }
                             },
                         )

@@ -19,6 +19,8 @@ data class Video(
     val taken: Long,
     val album: String,
     val relativePath: String,
+    /** When the file last changed, in seconds, as Android has it. */
+    val modified: Long = 0,
 ) {
     /** The shorter side: 2160 for 4K, 1080 for Full HD, 720 for HD, whichever way it was held. */
     val shortSide: Int
@@ -133,6 +135,7 @@ object Videos {
                             taken = taken,
                             album = c.getString(8).orEmpty(),
                             relativePath = if (Build.VERSION.SDK_INT >= 29) c.getString(9).orEmpty() else GallerySave.folderOf(c.getString(9)),
+                            modified = c.getLong(7),
                         )
                 }
             }

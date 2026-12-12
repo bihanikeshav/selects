@@ -111,4 +111,25 @@ class TasteRoundsTest {
         TasteTeacher.unlike(context, setOf(1L))
         assertNull(TasteTeacher.refit(context, emptyList(), features))
     }
+
+    @Test
+    fun aScreenWithNothingLikedIsStillAnswered() {
+        TasteTeacher.learn(context, listOf(TasteAnswer(round(1, 2, 4), emptySet())), emptyList()) { features }
+        assertEquals(setOf(1L, 2L, 4L), TasteTeacher.seen(context))
+        assertTrue(TasteTeacher.liked(context).isEmpty())
+        TasteTeacher.clear(context)
+        assertTrue(TasteTeacher.seen(context).isEmpty())
+    }
+
+    @Test
+    fun whatIsLeftAfterARemovalTeachesOrNothingDoes() {
+        // 900 has no reading, so alone it cannot teach.
+        val pairs = (0 until 12).map { LearnedTaste.Label(1, 2, 1.0) } + LearnedTaste.Label(900, 901, 1.0)
+        LearnedTaste.writeAnswers(TasteTeacher.answersFile(context), pairs)
+        assertTrue(TasteTeacher.refit(context, emptyList(), features) != null)
+        TasteTeacher.unlike(context, setOf(1L))
+        TasteTeacher.refit(context, emptyList(), features, forget = true)
+        assertEquals("the old model still knew the removed photo", null, TasteTeacher.model(context))
+        assertEquals(listOf(900L), TasteTeacher.liked(context))
+    }
 }

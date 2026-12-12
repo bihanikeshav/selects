@@ -66,7 +66,7 @@ object GoogleBatches {
         else
             videos
                 .filter { restored(it.relativePath) && it.uri !in batch.before }
-                .map { v -> Photo(id = -v.id, uri = v.uri, name = v.name, status = "ready", preview = null, score = null, reason = null, decision = "unreviewed", error = null, taken = v.taken, source = VIDEO, relativePath = v.relativePath, bytes = v.bytes) }
+                .map { v -> Photo(id = -v.id, uri = v.uri, name = v.name, status = "ready", preview = null, score = null, reason = null, decision = "unreviewed", error = null, taken = v.taken, source = VIDEO, relativePath = v.relativePath, bytes = v.bytes, modified = v.modified) }
 
     const val VIDEO = "video"
 
@@ -140,16 +140,20 @@ object GoogleBatches {
         return Plan(keep, remove, wait)
     }
 
+    /** A file as it is in the gallery right now. */
+    data class Seen(val folder: String, val bytes: Long, val modified: Long)
+
     /**
      * The last check before anything leaves the phone, against the files as they are right now
-     * ([present]: uri to folder and size): still in Restored, the same file, not there before the
+     * ([present], by uri): still in Restored, the same file, not there before the
      * batch, and not one to keep or to wait.
      */
-    fun removable(batch: Batch, plan: Plan, present: Map<String, Pair<String, Long>>): List<Photo> {
+    fun removable(batch: Batch, plan: Plan, present: Map<String, Seen>): List<Photo> {
         val stay = (plan.keep + plan.waiting).mapTo(HashSet()) { it.uri }
         return plan.remove.filter { p ->
-            val (folder, bytes) = present[p.uri] ?: return@filter false
-            restored(folder) && bytes == p.bytes && p.uri !in batch.before && p.uri !in stay
+            val now = present[p.uri] ?: return@filter false
+            // An edit can keep the size: the time it was changed must match as well.
+            restored(now.folder) && now.bytes == p.bytes && now.modified == p.modified && p.uri !in batch.before && p.uri !in stay
         }
     }
 
@@ -190,12 +194,7 @@ object GoogleBatches {
     @Synchronized
     fun write(context: Context, saved: Saved) {
         val file = file(context)
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(encode(saved).toString())
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
-        }
+        JobLog.writeWhole(file, encode(saved).toString())
         cached = file.path to saved
     }
 
@@ -215,7 +214,7 @@ object GoogleBatches {
     fun marks(context: Context): Map<String, Int> =
         runCatching {
             val last = HashMap<String, String>()
-            ledger(context).takeIf { it.isFile }?.forEachLine { l -> l.split('\t').let { if (it.size >= 5) last[it[1] + "|" + it[2]] = it[4] } }
+            ledger(context).takeIf { it.isFile }?.forEachLine { l -> l.split('\t').let { if (it.size >= 5) last[it[1] + "|" + it[2] + "|" + it[3]] = it[4] } }
             last.values.groupingBy { it }.eachCount()
         }.getOrDefault(emptyMap())
 
@@ -266,16 +265,22 @@ object GoogleBatches {
 
     // ---- Folders -------------------------------------------------------------------------------
 
-    /** Restored joins the albums while a batch is open. DCIM/Selects joins once: turning it off in Folders lasts. */
-    fun track(context: Context, entries: List<MediaEntry>, tracked: Set<String>): Set<String> {
-        val open = read(context).batch != null
-        val prefs = context.getSharedPreferences("google", Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.getSharedPreferences("google", Context.MODE_PRIVATE)
+
+    /** The Restored folders, while a batch is open: read like the folders the owner chose, without changing that choice. */
+    fun lent(context: Context): Set<String> = if (read(context).batch == null) emptySet() else prefs(context).getStringSet("restored", emptySet()).orEmpty()
+
+    /**
+     * The folders to read: the [chosen] ones and, while a batch is open, Restored. DCIM/Selects joins
+     * the chosen ones once: turning it off in Folders lasts.
+     */
+    fun track(context: Context, entries: List<MediaEntry>, chosen: Set<String>): Set<String> {
+        val prefs = prefs(context)
         val known = prefs.getStringSet("folders", emptySet()).orEmpty()
-        val selects = entries.filter { kept(it.relativePath) }.mapTo(HashSet()) { it.albumId } - known
-        // An open batch cannot be sorted without Restored, whatever was chosen before.
-        val fresh = selects + (if (open) entries.filter { restored(it.relativePath) }.mapTo(HashSet()) { it.albumId } - tracked else emptySet())
-        if (fresh.isEmpty()) return tracked
-        prefs.edit().putStringSet("folders", known + selects).apply()
-        return (tracked + fresh).also { Folders.setTracked(context, it) }
+        val fresh = entries.filter { kept(it.relativePath) }.mapTo(HashSet()) { it.albumId } - known
+        prefs.edit().putStringSet("folders", known + fresh).putStringSet("restored", entries.filter { restored(it.relativePath) }.mapTo(HashSet()) { it.albumId }).apply()
+        // Read again: the owner may have changed the folders since.
+        if (fresh.isNotEmpty()) Folders.setTracked(context, (Folders.chosen(context) ?: chosen) + fresh)
+        return chosen + fresh + lent(context)
     }
 }

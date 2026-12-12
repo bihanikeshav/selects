@@ -22,13 +22,16 @@ object TasteTeacher {
     /** Photos taken off the list, so an "Add to Best" no longer counts as taste either. */
     private fun notFile(context: Context) = File(dir(context), "not.txt")
 
+    /** Photos shown on a screen that was answered, also when none of them was liked. */
+    private fun seenFile(context: Context) = File(dir(context), "seen.txt")
+
     private fun ids(file: File): List<Long> = if (file.isFile) file.readLines().mapNotNull { it.trim().toLongOrNull() }.distinct() else emptyList()
 
     private fun write(file: File, ids: Collection<Long>) {
         if (ids.isEmpty()) file.delete()
         else {
             file.parentFile?.mkdirs()
-            file.writeText(ids.joinToString("\n"))
+            JobLog.writeWhole(file, ids.joinToString("\n"))
         }
     }
 
@@ -42,7 +45,7 @@ object TasteTeacher {
     }
 
     /** Photos already answered about, liked or passed over. */
-    fun seen(context: Context): Set<Long> = (LearnedTaste.readAnswers(answersFile(context)).flatMap { listOf(it.winner, it.loser) } + ids(likedFile(context))).toSet()
+    fun seen(context: Context): Set<Long> = (LearnedTaste.readAnswers(answersFile(context)).flatMap { listOf(it.winner, it.loser) } + ids(likedFile(context)) + ids(seenFile(context))).toSet()
 
     /** Takes photos off the list. Call [refit] after. */
     fun unlike(context: Context, gone: Set<Long>) {
@@ -52,17 +55,17 @@ object TasteTeacher {
     }
 
     /** Puts everything back as it was, for an undo of [unlike]. */
-    fun snapshot(context: Context): Map<String, ByteArray> = listOf(answersFile(context), likedFile(context), notFile(context), modelFile(context)).filter { it.isFile }.associate { it.name to it.readBytes() }
+    fun snapshot(context: Context): Map<String, ByteArray> = listOf(answersFile(context), likedFile(context), notFile(context), seenFile(context), modelFile(context)).filter { it.isFile }.associate { it.name to it.readBytes() }
 
     fun restore(context: Context, files: Map<String, ByteArray>) {
         dir(context).mkdirs()
-        listOf(answersFile(context), likedFile(context), notFile(context), modelFile(context)).forEach { f -> files[f.name]?.let(f::writeBytes) ?: f.delete() }
+        listOf(answersFile(context), likedFile(context), notFile(context), seenFile(context), modelFile(context)).forEach { f -> files[f.name]?.let(f::writeBytes) ?: f.delete() }
         cached = null
     }
 
     /** Forgets everything. What is in Best stays there, but no longer teaches. */
     fun clear(context: Context) {
-        listOf(answersFile(context), likedFile(context), modelFile(context)).forEach { it.delete() }
+        listOf(answersFile(context), likedFile(context), seenFile(context), modelFile(context)).forEach { it.delete() }
         write(notFile(context), BestEdits.read(context).added)
         cached = null
     }
@@ -94,6 +97,7 @@ object TasteTeacher {
     fun learn(context: Context, answers: List<TasteAnswer>, weak: List<LearnedTaste.Label>, features: () -> (Long) -> FloatArray?): LearnedTaste.Model? {
         val liked = answers.flatMap { it.liked }
         LearnedTaste.appendAnswers(answersFile(context), TasteRounds.labels(answers))
+        write(seenFile(context), ids(seenFile(context)) + (answers.flatMap { a -> a.round.photos.map { it.id } } - ids(seenFile(context)).toSet()))
         if (liked.isNotEmpty()) {
             write(likedFile(context), (ids(likedFile(context)) - liked.toSet()) + liked)
             // Liked again: whatever was taken off before counts once more.
@@ -102,12 +106,15 @@ object TasteTeacher {
         return refit(context, weak, features())
     }
 
-    /** Learns again from what is on file. With nothing left to learn from, the taste is gone. */
-    fun refit(context: Context, weak: List<LearnedTaste.Label>, featuresOf: (Long) -> FloatArray?): LearnedTaste.Model? {
+    /**
+     * Learns again from what is on file. With nothing left to learn from, the taste is gone; so it is
+     * when photos were taken off ([forget]) and the rest cannot teach: the old model still knew them.
+     */
+    fun refit(context: Context, weak: List<LearnedTaste.Label>, featuresOf: (Long) -> FloatArray?, forget: Boolean = false): LearnedTaste.Model? {
         val strong = LearnedTaste.readAnswers(answersFile(context))
         val model = LearnedTaste.train(strong, weak, featuresOf)
         if (model == null) {
-            if (strong.isEmpty()) modelFile(context).delete()
+            if (strong.isEmpty() || forget) modelFile(context).delete()
             cached = null
             return model(context)
         }

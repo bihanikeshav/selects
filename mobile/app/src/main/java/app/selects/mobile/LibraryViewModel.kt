@@ -494,7 +494,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             withContext(Dispatchers.IO) {
                 runCatching {
                         val ids = TripsCache.firstIds(app) ?: return@runCatching null
-                        val photos = store.photosById(ids)
+                        val held = GoogleBatches.hidden(app)
+                        val photos = store.photosById(ids).filter { it.uri !in held }
                         val names = store.albumNames()
                         val saved = TripsCache.read(app, photos)
                         val trips = saved?.filter { g -> g.kind == GroupKind.TRIP }
@@ -865,9 +866,21 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 cached
                     ?: Culling.trip(photos, signals, strictness, blur, eyes, zone, tripMarks, taste = TasteTeacher.blend(learned, photos, signals))
                         .let { r -> TripCull.of(r.verdicts, signals, r.stacks, r.moments) }
-                        .let { c -> c.copy(tilt = Levels.of(app, c.covers.take(Covers.MEASURED))) }
+                        .let(::levelled)
             cullCache[album.key] = hash to cull
             album.key to cull
+        }
+    }
+
+    /** Measures how level the leading photos are until the one in front has been measured itself. */
+    private fun levelled(cull: TripCull): TripCull {
+        val measured = HashSet<Long>()
+        var c = cull
+        while (true) {
+            val lead = c.covers.take(Covers.MEASURED)
+            if (lead.isEmpty() || lead[0].id in measured) return c
+            measured += lead.map { it.id }
+            c = c.copy(tilt = c.tilt + Levels.of(app, lead))
         }
     }
 
@@ -912,7 +925,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     smartsTried.clear()
                 } else stale += smarts.changedSince(last.second - 1)
             }
-            val want = ids.filter { it !in smartsTried || it in stale }
+            // Also those nobody asks for now: the stamp moves on, so this is the only time they show as changed.
+            smartsTried -= stale
+            val want = ids.filter { it !in smartsTried }
             if (want.isNotEmpty()) {
                 val head = AesHead.load(app)
                 val taste = Taste.load(app)
@@ -1161,6 +1176,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     suspend fun teach(key: String?, answers: List<TasteAnswer>): TasteOutcome {
         val before = state.value.culls
         val model = lock.withLock { withContext(Dispatchers.Default) { runCatching { TasteTeacher.learn(app, answers, tasteDecisions()) { tasteFeatures() } }.getOrNull() } }
+        // Undo would put back files from before these answers.
+        if (answers.isNotEmpty()) tasteBefore = null
         refresh(force = true).join()
         val after = state.value.culls
         val keys = key?.let(::listOf) ?: answers.map { it.round.tripKey }.distinct()
@@ -1185,15 +1202,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val canUndoTaste: Boolean
         get() = tasteBefore != null
 
-    private suspend fun changeTaste(change: () -> Unit) {
-        lock.withLock { withContext(Dispatchers.Default) { runCatching(change) } }
+    private suspend fun changeTaste(change: () -> Unit): Boolean {
+        val ok = lock.withLock { withContext(Dispatchers.Default) { runCatching(change).isSuccess } }
+        if (!ok) message("Your taste could not be saved. Undo brings it back as it was.")
         refresh(force = true)
+        return ok
     }
 
     suspend fun unlike(ids: Set<Long>) = changeTaste {
         tasteBefore = TasteTeacher.snapshot(app)
         TasteTeacher.unlike(app, ids)
-        TasteTeacher.refit(app, tasteDecisions(), tasteFeatures())
+        TasteTeacher.refit(app, tasteDecisions(), tasteFeatures(), forget = true)
     }
 
     suspend fun clearTaste() = changeTaste {
@@ -1257,7 +1276,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun message(text: String?) = mutable.update { it.copy(message = text) }
 
     fun setTracked(folder: String, tracked: Boolean) {
-        val current = Folders.tracked(app) ?: Folders.defaults(catalog.filter { it.source == "gallery" })
+        val current = Folders.chosen(app) ?: Folders.defaults(catalog.filter { it.source == "gallery" })
         Folders.setTracked(app, if (tracked) current + folder else current - folder)
         refresh(force = true)
         // Newly added folders need their dates and locations read once.

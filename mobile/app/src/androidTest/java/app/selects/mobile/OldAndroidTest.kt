@@ -267,6 +267,7 @@ class OldAndroidTest {
         fun scan(vararg files: String) = android.media.MediaScannerConnection.scanFile(context, files.map { "/storage/emulated/0/DCIM/$it.jpg" }.toTypedArray(), null, null)
         fun folders() = MediaAccess.images(context).filter { it.name.startsWith(tag) }.associate { it.name.removePrefix("$tag-").removeSuffix(".jpg") to it.relativePath }
         GoogleBatches.write(context, GoogleBatches.Saved())
+        GoogleBatches.ledger(context).delete()
         context.getSharedPreferences("google", 0).edit().clear().commit()
         put("old", "Restored")
         put("mine", "Camera")
@@ -290,7 +291,7 @@ class OldAndroidTest {
 
             val photos =
                 MediaAccess.images(context).filter { GoogleBatches.restored(it.relativePath) }.mapIndexed { i, e ->
-                    Photo(id = 500L + i, uri = e.uri, name = e.name, status = "ready", preview = null, score = null, reason = null, decision = "unreviewed", error = null, taken = e.taken, source = "gallery", relativePath = e.relativePath, bytes = e.bytes)
+                    Photo(id = 500L + i, uri = e.uri, name = e.name, status = "ready", preview = null, score = null, reason = null, decision = "unreviewed", error = null, taken = e.taken, source = "gallery", relativePath = e.relativePath, bytes = e.bytes, modified = e.modified)
                 }
             // As if they were in one album, and only "keep" was good.
             val library = UiState(albums = listOf(Album(SmartGroup("month:x", GroupKind.MONTH, photos, "", ""), "", "", "", emptyList(), 2025, false)))

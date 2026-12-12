@@ -69,9 +69,11 @@ object TasteRounds {
             else Culling.likeness(sorted[a], sorted[b], signals[sorted[a].id], signals[sorted[b].id]) >= 0.75
         }
         val out = ArrayList<TasteRound>()
+        val served = IntArray(byKind.size)
         while (out.size < count) {
             // The kinds take turns, fullest first, so a trip of views still asks about its people.
-            val kind = byKind.filter { it.size >= MIN }.maxByOrNull { k -> k.size / (1.0 + out.count { r -> r.photos.any { p -> k.any { sorted[it].id == p.id } } }) } ?: break
+            val turn = byKind.indices.filter { byKind[it].size >= MIN }.maxByOrNull { byKind[it].size / (1.0 + served[it]) } ?: break
+            val kind = byKind[turn]
             val round = ArrayList<Int>()
             for (i in kind) if (round.size < size && round.none { alike(it, i) }) round += i
             kind.removeAll(round.toSet())
@@ -79,6 +81,7 @@ object TasteRounds {
                 kind.clear()
                 continue
             }
+            served[turn]++
             out += TasteRound(tripKey, round.sorted().map { sorted[it] })
         }
         return out

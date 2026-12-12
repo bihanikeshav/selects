@@ -3,6 +3,8 @@ package app.selects.mobile
 import android.content.Context
 import android.net.Uri
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -77,23 +79,23 @@ class JobLog(private val context: Context, name: String, private val job: String
         file.delete()
     }
 
-    private fun write() = writeWhole(file, JSONObject().put("job", job).put("done", JSONArray(done.toList())).put("item", item).put("tries", tries).put("copy", copy).toString())
+    /** Notes are a help, not a condition: a full phone must not stop the job itself. */
+    private fun write() {
+        runCatching { writeWhole(file, JSONObject().put("job", job).put("done", JSONArray(done.toList())).put("item", item).put("tries", tries).put("copy", copy).toString()) }
+    }
 
     companion object {
         const val TRIES = 4
         private const val NONE = -1L
 
-        /** Writes [text] beside [file] and swaps it in, so a stop half way leaves the old file, never half a new one. */
+        /** Writes [text] beside [file] and swaps it in, so a stop half way leaves the old file, never half a new one. Throws when it cannot. */
         fun writeWhole(file: File, text: String) {
             val tmp = File(file.path + ".tmp")
             tmp.outputStream().use {
                 it.write(text.toByteArray())
                 it.fd.sync()
             }
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }
     }
 }

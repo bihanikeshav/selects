@@ -1043,16 +1043,19 @@ class ScreenshotTest {
         reprime(all)
         val months = setOf(java.time.YearMonth.of(2026, 11), java.time.YearMonth.of(2026, 10))
         return if (!batch) GoogleUi(GoogleBatches.Saved(null, setOf("a", "b"), months), arrived = 2, bytes = 7_400_000, free = 48L shl 30, marks = mapOf("picked" to 214, "fine" to 1_630, "weak" to 388))
-        else
+        else {
+            val open = GoogleBatches.Batch(1, query = "Germany June 2024", videos = true)
             GoogleUi(
-                GoogleBatches.Saved(GoogleBatches.Batch(1, query = "Germany June 2024", videos = true), emptySet(), months),
+                GoogleBatches.Saved(open, emptySet(), months),
                 arrived = 1_204,
                 bytes = 9_200_000_000,
                 videos = 12,
                 videoBytes = 3_100_000_000,
                 free = 22L shl 30,
                 plan = GoogleBatches.Plan(all.take(4), all.drop(4).map { it.copy(bytes = 900_000_000) }, all.takeLast(2)),
+                sorted = open,
             )
+        }
     }
 
     private val googleDay = java.time.LocalDate.of(2026, 12, 12)

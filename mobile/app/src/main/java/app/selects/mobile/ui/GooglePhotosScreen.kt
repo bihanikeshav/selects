@@ -130,6 +130,8 @@ fun GooglePhotosScreen(
     contentPadding: PaddingValues,
     back: () -> Unit,
     scan: () -> Unit,
+    /** [scan], but not while the owner has reading paused. */
+    poll: () -> Unit,
     loose: suspend (List<Photo>) -> List<Verdict>,
     openList: (String) -> Unit,
     pause: () -> Unit,
@@ -144,7 +146,7 @@ fun GooglePhotosScreen(
     LaunchedEffect(ui.saved.batch?.id) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                model.look(now.first, now.second, scan)
+                model.look(now.first, now.second, poll)
                 delay(3_000)
             }
         }
@@ -162,6 +164,7 @@ fun GooglePhotosScreen(
         cancel = model::cancel,
         finish = finish,
         askVideos = askVideos,
+        paused = state.paused,
         progress = { ProgressStrip(state, pause, resume) },
     )
 }
@@ -180,6 +183,7 @@ internal fun GooglePhotosPage(
     finish: () -> Unit = {},
     askVideos: () -> Unit = {},
     today: LocalDate = LocalDate.now(),
+    paused: Boolean = false,
     progress: @Composable () -> Unit = {},
 ) {
     val batch = ui.saved.batch
@@ -197,7 +201,7 @@ internal fun GooglePhotosPage(
     val search = GoogleBatches.query(place.text, year.takeIf { span == YEAR }, month.takeIf { span == MONTH })
     val countries = remember(place.text) { countriesLike(place.text) }
     val plan = ui.plan
-    val ready = batch != null && plan != null && plan.photos > 0 && ui.unread == 0 && !working && !ui.finishing
+    val ready = batch != null && plan != null && plan.photos > 0 && ui.settled && ui.unread == 0 && !working && !ui.finishing
 
     PushedPage(
         "Google Photos",
@@ -214,7 +218,7 @@ internal fun GooglePhotosPage(
                         "Frees " + formatBytes(plan.freed),
                         when {
                             ui.finishing -> "Finishing"
-                            ui.unread > 0 || working -> "Still sorting"
+                            ui.unread > 0 || working || !ui.settled -> "Still sorting"
                             else -> "Then the next batch"
                         },
                         "Finish",
@@ -347,7 +351,7 @@ internal fun GooglePhotosPage(
                 if (ui.videos > 0) ListRow(videos(ui.videos), subtitle = formatBytes(ui.videoBytes) + " · removed unless you keep them")
             }
         }
-        if (working) item(key = "progress") { Box(Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.m)) { progress() } }
+        if (working || paused) item(key = "progress") { Box(Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.m)) { progress() } }
         if (plan != null && plan.photos > 0) {
             item(key = "sort-head") { SectionHeader("The sort") }
             item(key = "sort") {

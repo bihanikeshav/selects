@@ -173,13 +173,18 @@ object LearnedTaste {
     fun appendAnswers(file: File, labels: List<Label>) {
         if (labels.isEmpty()) return
         file.parentFile?.mkdirs()
-        file.appendText(labels.joinToString("") { "${it.winner}\t${it.loser}\t${if (it.tie) 1 else 0}\t${it.weight}\n" })
+        file.appendText(lines(labels))
     }
 
     fun writeAnswers(file: File, labels: List<Label>) {
-        file.delete()
-        appendAnswers(file, labels)
+        if (labels.isEmpty()) file.delete()
+        else {
+            file.parentFile?.mkdirs()
+            app.selects.mobile.JobLog.writeWhole(file, lines(labels))
+        }
     }
+
+    private fun lines(labels: List<Label>) = labels.joinToString("") { "${it.winner}\t${it.loser}\t${if (it.tie) 1 else 0}\t${it.weight}\n" }
 
     fun readAnswers(file: File): List<Label> =
         if (!file.isFile) emptyList()

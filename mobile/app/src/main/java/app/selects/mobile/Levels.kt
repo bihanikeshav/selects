@@ -7,11 +7,14 @@ import android.util.Size
 import androidx.core.net.toUri
 import java.io.File
 
-/** How far the photos that may lead a trip lean. Read from thumbnails, once per photo, and kept in a small file. */
+/** How far the photos that may lead a trip lean. Read from thumbnails, once per version of a photo, and kept in a small file. */
 object Levels {
     private const val SIDE = 256
-    private val known = HashMap<Long, Double>()
+    private val known = HashMap<String, Double>()
     private var loaded = false
+
+    /** Straightening a photo in place keeps its id, so its size and time of change are part of the key. */
+    private fun key(p: Photo) = "${p.id}:${p.bytes}:${p.modified}"
 
     private fun file(context: Context) = File(context.filesDir, "levels.tsv")
 
@@ -20,22 +23,22 @@ object Levels {
     fun of(context: Context, photos: List<Photo>): Map<Long, Double> {
         if (!loaded) {
             runCatching {
-                file(context).takeIf { it.isFile }?.forEachLine { line -> line.split('\t').let { p -> p[0].toLongOrNull()?.let { id -> known[id] = p.getOrNull(1)?.toDoubleOrNull() ?: Double.NaN } } }
+                file(context).takeIf { it.isFile }?.forEachLine { line -> line.split('\t').let { p -> known[p[0]] = p.getOrNull(1)?.toDoubleOrNull() ?: Double.NaN } }
             }
             loaded = true
         }
-        val fresh = photos.filter { it.id !in known }
+        val fresh = photos.filter { key(it) !in known }
         if (fresh.isNotEmpty()) {
             val lines = StringBuilder()
             for (p in fresh) {
                 // A photo that cannot be read now is tried again another day.
                 val lean = runCatching { read(context, p) }.getOrElse { continue } ?: Double.NaN
-                known[p.id] = lean
-                lines.append(p.id).append('\t').append(lean).append('\n')
+                known[key(p)] = lean
+                lines.append(key(p)).append('\t').append(lean).append('\n')
             }
             runCatching { file(context).appendText(lines.toString()) }
         }
-        return photos.mapNotNull { p -> known[p.id]?.takeUnless { it.isNaN() }?.let { p.id to it } }.toMap()
+        return photos.mapNotNull { p -> known[key(p)]?.takeUnless { it.isNaN() }?.let { p.id to it } }.toMap()
     }
 
     private fun read(context: Context, photo: Photo): Double? {

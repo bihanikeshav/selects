@@ -33,7 +33,7 @@ class GalleryScanWorker(context: Context, params: WorkerParameters) :
                     store.progress("scan", title, 0, 0)
                     val entries = MediaAccess.images(applicationContext)
                     val chosen =
-                        Folders.tracked(applicationContext)
+                        Folders.chosen(applicationContext)
                             ?: Folders.defaultsFor(entries).also {
                                 Folders.setTracked(applicationContext, it)
                             }
