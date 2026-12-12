@@ -3,7 +3,15 @@ name: CI
 on:
   push:
     branches: [main]
+    # The phone app has its own checks (android.yml).
+    paths-ignore: &phone ["mobile/app/**", "mobile/gradle/**", "mobile/*.kts", "mobile/gradle.properties", ".github/workflows/android.yml"]
   pull_request:
+    paths-ignore: *phone
+
+# A newer push makes the run before it pointless.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   test:
