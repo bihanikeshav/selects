@@ -105,8 +105,9 @@ object VideoPlace {
         fun size(at: Long, value: Long) = write(at, ByteBuffer.allocate(4).putInt(value.toInt()).array())
         if (spare != null) write(moov.end + add.size, ByteBuffer.allocate(8).putInt((spare.size - add.size).toInt()).putInt(type("free")).array())
         write(moov.end, add)
-        if (udta != null) size(udta.at, udta.size + add.size)
+        // The outer one first: cut off in between, the header is still whole.
         size(moov.at, moov.size + add.size)
+        if (udta != null) size(udta.at, udta.size + add.size)
         write.force(true)
         return true
     }

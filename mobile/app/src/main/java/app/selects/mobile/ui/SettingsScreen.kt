@@ -232,7 +232,7 @@ private fun PhotoSmarts(model: ModelsViewModel = viewModel()) {
             rows.isEmpty() -> Triple("Couldn't download models", "Check your connection", "Try again")
             downloading.isNotEmpty() -> Triple("Downloading AI photo picking", "${Formatter.formatShortFileSize(context, done)} of $size", null)
             rows.any { it.status == ModelStatus.FAILED } -> Triple("Download stopped", "Resumes where it stopped", "Try again")
-            rows.all { it.status == ModelStatus.READY } -> Triple("AI photo picking is on", "Runs on this phone · $size · updates itself", null)
+            rows.all { it.status == ModelStatus.READY } -> Triple("AI photo picking is on", "Runs on this phone · $size", null)
             rows.any { it.status == ModelStatus.UPDATE_AVAILABLE } -> Triple("Update ready", "Better picking · $size", "Update")
             else -> Triple("Turn on AI photo picking", "Finds your best shots, on this phone · $size", "Download")
         }

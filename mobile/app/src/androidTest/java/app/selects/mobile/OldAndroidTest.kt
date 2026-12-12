@@ -128,6 +128,10 @@ class OldAndroidTest {
         eventually("the video in the gallery") { Videos.list(context).any { it.id == id && it.durationMs > 0 && it.width > 0 } }
         val original = Videos.list(context).first { it.id == id }
         assertEquals(taken, original.taken)
+        // What the encoder does by itself, for the record.
+        val raw = File(context.cacheDir, "raw.mp4")
+        runBlocking { assertTrue(VideoShrinkWorker.export(context, original, raw, null, ShrinkTo.P480, ShrinkTo.P480.bitrate)) }
+        android.util.Log.i("VIDEOPLACE", "Android ${Build.VERSION.SDK_INT}, encoder alone: ${VideoPlace.read(context, "file://$raw")}")
         VideoShrinkWorker.shrink(context, listOf(id), ShrinkTo.P480)
         val name = Videos.copyName(original.name, ShrinkTo.P480)
         eventually("the copy in the gallery", 180) { Videos.list(context).any { it.name == name && it.bytes > 0 && it.width > 0 } }
