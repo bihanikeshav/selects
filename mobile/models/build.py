@@ -367,6 +367,80 @@ def keep_dimensions(model):
     print(f"  {count} dense layers keep their dimensions", flush=True)
 
 
+def keep_means(model):
+    """The converter turns "mean, kept as [1, tokens, 1]" into a mean that drops the last dimension and
+    a reshape that brings it back. Graphics chips lay the dropped one out differently: on real phones
+    the first number came out right and the rest were garbage. So the 1 stays throughout."""
+    from ai_edge_litert import schema_py_generated as schema
+
+    B = schema.BuiltinOperator
+    kind = [max(c.builtinCode, c.deprecatedBuiltinCode) for c in model.operatorCodes]
+    count = 0
+    for graph in model.subgraphs:
+        users = {}
+        for op in graph.operators:
+            for t in op.inputs:
+                users.setdefault(int(t), []).append(op)
+
+        def scalar(t):
+            return int(np.prod(graph.tensors[t].shape if graph.tensors[t].shape is not None else [])) == 1
+
+        for op in graph.operators:
+            if kind[op.opcodeIndex] not in (B.MEAN, B.SUM) or op.builtinOptions.keepDims:
+                continue
+            given, at = list(map(int, graph.tensors[op.inputs[0]].shape)), int(op.outputs[0])
+            kept = [*given[:-1], 1]
+            if len(given) != 3 or list(map(int, graph.tensors[at].shape)) != given[:-1]:
+                continue
+            # Through steps that go number by number, up to the reshape that restores the 1.
+            chain = [at]
+            while True:
+                after = users.get(chain[-1], [])
+                assert len(after) == 1, "A mean that loses a dimension is used in more than one place"
+                step = after[0]
+                if kind[step.opcodeIndex] == B.RESHAPE:
+                    assert list(map(int, graph.tensors[step.outputs[0]].shape)) == kept
+                    break
+                others = [int(t) for t in step.inputs if int(t) != chain[-1]]
+                assert kind[step.opcodeIndex] in (B.ADD, B.MUL, B.RSQRT, B.SQRT) and all(map(scalar, others))
+                chain.append(int(step.outputs[0]))
+            for t in chain:
+                graph.tensors[t].shape = np.array(kept, np.int32)
+                graph.tensors[t].shapeSignature = None
+            op.builtinOptions.keepDims = True
+            count += 1
+    print(f"  {count} means keep their dimensions", flush=True)
+
+
+def keep_products(model):
+    """Before a matrix product the converter drops the leading 1 of the second matrix, [1, tokens, width].
+    Graphics chips then take its rows for separate pictures: on real phones every attention head came
+    out wrong from there on. So the product takes the matrix as it was."""
+    from ai_edge_litert import schema_py_generated as schema
+
+    B = schema.BuiltinOperator
+    kind = [max(c.builtinCode, c.deprecatedBuiltinCode) for c in model.operatorCodes]
+    count = 0
+    for graph in model.subgraphs:
+        made = {int(t): op for op in graph.operators for t in op.outputs}
+        for op in graph.operators:
+            if kind[op.opcodeIndex] != B.BATCH_MATMUL:
+                continue
+            for side in (0, 1):
+                flat = int(op.inputs[side])
+                step = made.get(flat)
+                if step is None or kind[step.opcodeIndex] != B.RESHAPE:
+                    continue
+                whole = int(step.inputs[0])
+                if list(map(int, graph.tensors[whole].shape)) == [1, *map(int, graph.tensors[flat].shape)]:
+                    op.inputs[side] = whole
+                    count += 1
+        # Reshapes nothing reads any more.
+        read = {int(t) for op in graph.operators for t in op.inputs} | {int(t) for t in graph.outputs}
+        graph.operators = [op for op in graph.operators if kind[op.opcodeIndex] != B.RESHAPE or int(op.outputs[0]) in read]
+    print(f"  {count} matrix products take their input whole", flush=True)
+
+
 def half(path, out):
     """Weights as 16-bit floats: half the download, and what phone graphics chips compute in anyway."""
     import copy
@@ -376,6 +450,8 @@ def half(path, out):
 
     model = flatbuffer_utils.read_model(str(path))
     keep_dimensions(model)
+    keep_means(model)
+    keep_products(model)
     code = schema.OperatorCodeT()
     code.builtinCode = code.deprecatedBuiltinCode = schema.BuiltinOperator.DEQUANTIZE
     code.version = 3  # The first version that reads 16-bit floats.
@@ -435,8 +511,10 @@ def graphics_rules(path):
         name, shapes = kind(op), [list(map(int, graph.tensors[t].shape)) for t in op.inputs if t >= 0]
         if name == "L2_NORMALIZATION":
             trouble.append(name)
-        if name == "BATCH_MATMUL" and (not all(int(t) in live for t in op.inputs) or any(len(s) > 2 and s[0] != 1 for s in shapes)):
+        if name == "BATCH_MATMUL" and (not all(int(t) in live for t in op.inputs) or any(len(s) < 3 or s[0] != 1 for s in shapes)):
             trouble.append(f"{name} {shapes}")
+        if name in ("MEAN", "SUM") and not op.builtinOptions.keepDims and len(shapes[0]) == 3:
+            trouble.append(f"{name} {shapes[0]} that drops a dimension")
         if name in ("ADD", "SUB", "MUL") and min(map(len, shapes)) >= 2 and len(set(map(len, shapes))) > 1:
             trouble.append(f"{name} {shapes}")
     for op in graph.operators:
