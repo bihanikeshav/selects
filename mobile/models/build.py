@@ -276,13 +276,19 @@ def keep_dimensions(model):
     from ai_edge_litert import schema_py_generated as schema
 
     count = 0
+    kind = [max(c.builtinCode, c.deprecatedBuiltinCode) for c in model.operatorCodes]
     for graph in model.subgraphs:
+        users = {}
+        for op in graph.operators:
+            for t in op.inputs:
+                users.setdefault(int(t), []).append(kind[op.opcodeIndex])
         for op in graph.operators:
             code = model.operatorCodes[op.opcodeIndex]
             if max(code.builtinCode, code.deprecatedBuiltinCode) != schema.BuiltinOperator.FULLY_CONNECTED or op.builtinOptions.keepNumDims:
                 continue
             given, made = graph.tensors[op.inputs[0]], graph.tensors[op.outputs[0]]
-            if len(made.shape) >= len(given.shape):
+            # Only where the result is added to something: other steps count dimensions from the front.
+            if len(made.shape) >= len(given.shape) or set(users.get(int(op.outputs[0]), [])) != {schema.BuiltinOperator.ADD}:
                 continue
             made.shape = np.array([*given.shape[:-1], made.shape[-1]], np.int32)
             made.shapeSignature = None
@@ -379,6 +385,7 @@ def main():
             cos = min(float((g.ravel() * w.numpy().ravel()).sum() / np.linalg.norm(g) / np.linalg.norm(w.numpy())) for g, w in zip(got, want))
             report[name] = {"bytes": final.stat().st_size, "max_difference": diff, "min_cosine": cos, "sha256": hashlib.sha256(final.read_bytes()).hexdigest()}
             print("  ", report[name], "first values", [round(float(g.ravel()[0]), 4) for g in got], [round(float(w.numpy().ravel()[0]), 4) for w in want], flush=True)
+            assert cos > 0.9999, f"{name} does not match its original: {cos}"
             np.savez(out / f"{name}-check.npz", **{f"x{i}": x.numpy() for i, x in enumerate(xs)}, **{f"y{i}": w.numpy() for i, w in enumerate(want)})
             full.unlink()
         except Exception:
