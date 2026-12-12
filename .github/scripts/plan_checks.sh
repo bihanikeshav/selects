@@ -17,7 +17,10 @@ else
   # A merge whose files are exactly what its pull request passed with is not tested again.
   if [ "${GITHUB_EVENT_NAME:-}" = push ] && branch="$(git rev-parse -q --verify HEAD^2)" &&
     [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$branch^{tree}")" ]; then
-    passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$branch&event=pull_request&status=success" --jq .total_count || echo 0)"
+    # A pull request into another branch was tested together with that branch's files.
+    into="$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch/pulls" --jq '[.[].base.ref] | unique | join(" ")' || true)"
+    passed=0
+    [ "$into" = main ] && passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$branch&event=pull_request&status=success" --jq .total_count || echo 0)"
     if [ "$passed" -gt 0 ]; then
       echo "Passed in its pull request" >&2
       say no no no no "$LINUX" "$LINUX"
