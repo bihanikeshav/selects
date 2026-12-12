@@ -81,4 +81,41 @@ class BurstStackTest {
         val alone = listOf(frame(1, 0, "Z", look = 5), frame(2, 10 * MIN, null, look = 6))
         assertTrue(Culling.stacks(alone + background(), emptyMap(), utc).isEmpty())
     }
+
+    /** Two frames [gapMs] apart that a model finds [cosine] alike and whose colours moved by [color] of 255. */
+    private fun pair(gapMs: Long, cosine: Float, color: Int): Pair<List<Photo>, Map<Long, PhotoSignals>> {
+        val grid = { v: Int -> "%02x".format(v).repeat(192) }
+        val shots = listOf(frame(1, 0, null).copy(visual = grid(100), visualHash = "0"), frame(2, gapMs, null).copy(visual = grid(100 + color), visualHash = "ffffffff00000000"))
+        val away = kotlin.math.sqrt(1 - cosine * cosine)
+        return shots to mapOf(1L to PhotoSignals(embedding = floatArrayOf(1f, 0f)), 2L to PhotoSignals(embedding = floatArrayOf(cosine, away)))
+    }
+
+    @Test
+    fun aShotRetakenWithinSecondsIsOneBurstThoughTheCameraMoved() {
+        fun sets(gapMs: Long, cosine: Float, color: Int) = pair(gapMs, cosine, color).let { (shots, seen) -> Selection.groups(shots, seen).size }
+        assertEquals("the same shot again", 1, sets(3_000, 0.96f, 56))
+        assertEquals("another pose or view", 2, sets(3_000, 0.94f, 56))
+        assertEquals("another framing altogether", 2, sets(3_000, 0.96f, 70))
+        assertEquals("not seconds later", 2, sets(7_000, 0.96f, 56))
+    }
+
+    @Test
+    fun cleanUpFindsTheBurstsATripDoes() {
+        val (shots, seen) = pair(3_000, 0.97f, 50)
+        val camera = shots.map { it.copy(source = "gallery", album = "Camera", albumId = "c", relativePath = "DCIM/Camera/") }
+        assertTrue("by fingerprint alone it does not", Cleanup.suggestions(camera).none { it.kind == Cleanup.SIMILAR })
+        val set = Cleanup.withBursts(Cleanup.suggestions(camera), camera, seen).single { it.kind == Cleanup.SIMILAR }
+        assertEquals(setOf(1L, 2L), setOf(set.keeper!!.id) + set.candidates.map { it.id })
+        // What is protected stays, and is what the set keeps.
+        val guarded = Cleanup.withBursts(emptyList(), camera, seen, protected = setOf(2L)).single()
+        assertEquals(2L, guarded.keeper!!.id)
+        assertEquals(listOf(1L), guarded.candidates.map { it.id })
+        assertTrue(Cleanup.withBursts(emptyList(), camera, seen, protected = setOf(1L, 2L)).isEmpty())
+        // Pictures other people sent are no bursts of the owner's.
+        val chat = camera.map { it.copy(album = "WhatsApp Images", relativePath = "WhatsApp/Media/WhatsApp Images/") }
+        assertTrue(Cleanup.withBursts(emptyList(), chat, seen).isEmpty())
+        // A set found both ways is still one set.
+        val both = Cleanup.withBursts(listOf(CleanupGroup(Cleanup.SIMILAR, camera[0], listOf(camera[1].copy(id = 3)))), camera, seen).single()
+        assertEquals(setOf(1L, 2L, 3L), setOf(both.keeper!!.id) + both.candidates.map { it.id })
+    }
 }

@@ -560,7 +560,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val protected = favourites + best + CleanupSpared.protectedIn(spared, gallery).map { it.id }
         protectedIds = protected
         mutable.update { it.copy(storyPiles = withoutProtected(it.storyPiles, protected)) }
-        val key = ((((gallery.hashCode() * 31 + tracked.size) * 31 + tags.size) * 31 + spared.ids.size) * 31 + texts.size) * 31 + protected.hashCode()
+        // What each trip's photos show and who is in them: bursts are found by it.
+        val seen = HashMap<Long, PhotoSignals>().also { map -> mutable.value.culls.values.forEach { map += it.signals } }
+        val key = (((((gallery.hashCode() * 31 + tracked.size) * 31 + tags.size) * 31 + spared.ids.size) * 31 + texts.size) * 31 + protected.hashCode()) * 31 + seen.size
         if (key == cleanupKey) return
         if (!mutable.value.cleanupReady) {
             val cached = withContext(Dispatchers.IO) { CleanupCache.read(app, gallery) }
@@ -585,8 +587,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 // Junk from WhatsApp and downloads shows in both views: it is never in an album.
                 val notes = Cleanup.notes(gallery, texts, tagsOf, protected = protected)
                 // Notes, like junk, show in both views: tickets and IDs are rarely in an album.
-                val albums = Cleanup.withNotes(Cleanup.suggestions(tracked, tagsOf = tagsOf, protected = protected) + junk, notes)
-                val deep = Cleanup.withNotes(Cleanup.suggestions(gallery, tagsOf = tagsOf, protected = protected) + junk, notes)
+                val albums = Cleanup.withNotes(Cleanup.withBursts(Cleanup.suggestions(tracked, tagsOf = tagsOf, protected = protected), tracked, seen, protected) + junk, notes)
+                val deep = Cleanup.withNotes(Cleanup.withBursts(Cleanup.suggestions(gallery, tagsOf = tagsOf, protected = protected), gallery, seen, protected) + junk, notes)
                 // What the owner chose to keep ("photos like this") stays out.
                 if (spared.ids.isEmpty()) albums to deep
                 else {

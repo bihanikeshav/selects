@@ -184,6 +184,14 @@ internal object Selection {
      * carries composition: 0.025 is about the median for consecutive frames with cosine >= 0.95.
      */
     private const val BURST_COLOR = 0.025
+    /**
+     * A retake: the shutter pressed again within seconds, with the camera or the person a little
+     * moved. Read by eye on 1,002 of the owner's photos: above these, neighbours were nearly all
+     * the same shot; from 0.95 down they were mostly other poses and views.
+     */
+    private const val RETAKE_MS = 5_000L
+    private const val RETAKE_COSINE = 0.955
+    private const val RETAKE_COLOR = 0.06
     private const val BURST_RAPID_MS = 2_000L
     private const val BURST_RAPID_COSINE = 0.97
     private const val BURST_RAPID_COLOR = 0.04
@@ -216,8 +224,8 @@ internal object Selection {
 
     private fun knownPeople(s: PhotoSignals?): Boolean = s != null && (s.faceList != null || s.people != null) && Roles.hasFaces(s)
 
-    /** Face boxes matched (by identity, else nearest): mean centre shift <= 0.08, size ratio 0.75..1.33. */
-    private fun boxesMatch(a: List<FaceSig>, b: List<FaceSig>): Boolean {
+    /** Face boxes matched (by identity, else nearest): mean centre shift <= 0.08, size ratio 0.75..1.33; about double for a [retake]. */
+    private fun boxesMatch(a: List<FaceSig>, b: List<FaceSig>, retake: Boolean): Boolean {
         if (a.isEmpty() || b.isEmpty()) return true
         val left = b.toMutableList()
         var shift = 0.0
@@ -228,11 +236,11 @@ internal object Selection {
                 ?: break
             left.remove(g)
             val ratio = if (f.w > 0) g.w / f.w else 1f
-            if (ratio < 0.75f || ratio > 1.33f) return false
+            if (if (retake) ratio < 0.6f || ratio > 1.67f else ratio < 0.75f || ratio > 1.33f) return false
             shift += centreDistance(f, g)
             count++
         }
-        return count == 0 || shift / count <= 0.08
+        return count == 0 || shift / count <= if (retake) 0.2 else 0.08
     }
 
     private fun centreDistance(a: FaceSig, b: FaceSig): Double {
@@ -252,13 +260,14 @@ internal object Selection {
         if (ea != null && eb != null && ea.size == eb.size) {
             val cos = Culling.cosine(ea, eb)
             if (cos < BURST_COSINE) return false
+            val retake = a.taken > 0 && b.taken > 0 && abs(a.taken - b.taken) <= RETAKE_MS && cos >= RETAKE_COSINE && color != null && color < RETAKE_COLOR
             val fa = sa.faceList?.let { l -> l.filter { it.px >= Roles.COUNT_PX } }
             val fb = sb.faceList?.let { l -> l.filter { it.px >= Roles.COUNT_PX } }
             if (!fa.isNullOrEmpty() && !fb.isNullOrEmpty()) {
-                if (!boxesMatch(fa, fb)) return false
-                return color == null || color < BURST_COLOR
+                if (!boxesMatch(fa, fb, retake)) return false
+                return color == null || color < BURST_COLOR || retake
             }
-            if (hash == null && color == null) return true
+            if (retake || (hash == null && color == null)) return true
             if (hash != null && hash <= BURST_HASH) return true
             if (color != null && color < BURST_COLOR && cos >= BURST_COSINE_NO_HASH) return true
             // Rapid fire: two frames within 2 s that SigLIP sees as the same picture.
