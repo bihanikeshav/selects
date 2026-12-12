@@ -132,7 +132,7 @@ object Videos {
                             height = c.getInt(5),
                             taken = taken,
                             album = c.getString(8).orEmpty(),
-                            relativePath = c.getString(9).orEmpty(),
+                            relativePath = if (Build.VERSION.SDK_INT >= 29) c.getString(9).orEmpty() else GallerySave.folderOf(c.getString(9)),
                         )
                 }
             }

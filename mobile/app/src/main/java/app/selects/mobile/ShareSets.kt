@@ -141,10 +141,7 @@ object ShareSets {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "%s carousel %02d.jpg".format(dir, i + 1))
                     put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                     put(MediaStore.Images.Media.DATE_TAKEN, taken)
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Selects/$dir/carousel")
-                        put(MediaStore.Images.Media.IS_PENDING, 1)
-                    }
+                    GallerySave.place(this, "Pictures/Selects/$dir/carousel")
                 }
             val uri = runCatching { resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull()
             if (uri == null) {
@@ -155,7 +152,7 @@ object ShareSets {
                 runCatching {
                     resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it) } ?: error("no stream")
                     runCatching { copyDate(context, photo, uri, taken) }
-                    if (Build.VERSION.SDK_INT >= 29) resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                    GallerySave.finish(context, uri)
                     uri
                 }.getOrElse {
                     // Only our own, half-written copy is removed.

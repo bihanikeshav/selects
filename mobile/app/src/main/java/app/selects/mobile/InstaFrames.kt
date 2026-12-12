@@ -151,16 +151,13 @@ object InstaFrames {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "%s %02d.jpg".format(folder, i + 1))
                     put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                     put(MediaStore.Images.Media.DATE_TAKEN, stamp + i)
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Selects/Instagram/$folder")
-                        put(MediaStore.Images.Media.IS_PENDING, 1)
-                    }
+                    GallerySave.place(this, "Pictures/Selects/Instagram/$folder")
                 }
             val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@mapIndexedNotNull null
+            val uri = runCatching { resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull() ?: return@mapIndexedNotNull null
             runCatching {
                     resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-                    if (Build.VERSION.SDK_INT >= 29) resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                    GallerySave.finish(context, uri)
                     uri
                 }
                 .getOrElse {

@@ -27,3 +27,42 @@ jobs:
         with:
           name: selects-android-debug
           path: mobile/app/build/outputs/apk/debug/app-debug.apk
+  # Android 9 is the oldest the app installs on, and 11 the first with a gallery trash.
+  old-android:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 30]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;35.0.0
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
+      - run: bash gradlew assembleDebug assembleDebugAndroidTest assembleRelease
+        working-directory: mobile
+      - name: Let the emulator use the machine's virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          disk-size: 4G
+          working-directory: mobile
+          script: bash scripts/old_android_check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: old-android-${{ matrix.api }}
+          path: mobile/app/build/old-android

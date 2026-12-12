@@ -169,16 +169,13 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
                         put(MediaStore.Images.Media.DISPLAY_NAME, raw.name.substringBeforeLast('.') + ".jpg")
                         put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                         if (raw.taken > 0) put(MediaStore.Images.Media.DATE_TAKEN, raw.taken)
-                        if (Build.VERSION.SDK_INT >= 29) {
-                            put(MediaStore.Images.Media.RELATIVE_PATH, folder)
-                            put(MediaStore.Images.Media.IS_PENDING, 1)
-                        }
+                        GallerySave.place(this, folder)
                     }
                 val uri = runCatching { resolver.insert(collection, values) }.getOrNull() ?: continue
                 val ok =
                     runCatching {
                             resolver.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o) } } ?: error("no stream")
-                            if (Build.VERSION.SDK_INT >= 29) resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                            GallerySave.finish(context, uri)
                         }
                         .isSuccess
                 if (ok) return uri
