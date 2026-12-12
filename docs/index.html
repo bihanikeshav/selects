@@ -136,6 +136,26 @@
 html,body{margin:0;overflow-x:hidden;background:#161513;color:#ecebe5;font-family:"Bricolage Grotesque",system-ui,sans-serif;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 a{color:inherit;text-decoration:none}a:hover{color:#fff}
 *{box-sizing:border-box}
+.om-phone-note{display:none}
+/* ---- android section ---- */
+.an{max-width:1080px;margin:0 auto;padding:128px 24px 0}
+.an h2{margin:0;font-size:clamp(28px,3.4vw,40px);line-height:1.1;letter-spacing:-0.03em;font-weight:700;text-wrap:balance}
+.an h3{margin:0;font-size:16px;font-weight:600;letter-spacing:-0.02em}
+.an p{margin:6px 0 0;font-size:14px;line-height:1.5;color:#aaa89f;text-wrap:pretty}
+.an-lead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:64px;align-items:center}
+.an-lead>div:first-child>p{margin-top:14px;max-width:420px;font-size:16px;line-height:1.55}
+.an-cta{display:flex;align-items:center;gap:18px;margin-top:28px;flex-wrap:wrap;font-size:14px;color:#aaa89f}
+.an-cta a:last-child{text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,255,255,.3)}
+.an-btn{display:inline-flex;align-items:center;height:44px;padding:0 20px;border-radius:8px;background:#f5ead5;color:#161513;font-weight:500;font-size:15px;white-space:nowrap}
+.an-btn:hover{background:#fff6e6;color:#161513}
+.an-phone{display:block;width:100%;height:auto;border-radius:30px;border:5px solid #2a2926;background:#0b0b0c;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 30px 70px -24px rgba(0,0,0,.8)}
+.an-pair{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+.an-pair>img:last-child{margin-top:56px}
+.an-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;margin-top:72px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.08);border-radius:12px;overflow:hidden}
+.an-row>div{background:#161513;padding:28px 28px 0;display:flex;flex-direction:column;gap:28px}
+.an-row>div>div:first-child{min-height:92px}
+.an-crop{height:400px;overflow:hidden;margin:0 auto;width:100%;max-width:264px;padding:1px 1px 0}
+.an-crop .an-phone{border-radius:30px 30px 0 0;border-bottom:0;box-shadow:0 0 0 1px rgba(255,255,255,.14)}
 /* ---- phones ---- */
 @media (max-width:760px){
   .om-nav-text{display:none!important}
@@ -158,6 +178,20 @@ a{color:inherit;text-decoration:none}a:hover{color:#fff}
   .om-feat-grid>div>div:first-child{height:96px!important}
   .om-feat-grid h3{font-size:16px!important}
   .om-feat-grid p{font-size:14.5px!important}
+
+  .an{padding-top:88px}
+  .an h2{font-size:30px}
+  .an-lead{grid-template-columns:minmax(0,1fr);gap:40px}
+  .an-pair{gap:14px}
+  .an-pair>img:last-child{margin-top:32px}
+  .an-phone{border-width:3px;border-radius:22px}
+  .an-row{margin:48px -24px 0;padding:0 24px 8px;gap:12px;background:transparent;border:0;border-radius:0;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:80%;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scroll-padding:0 24px;scrollbar-width:none}
+  .an-row::-webkit-scrollbar{display:none}
+  .an-row>div{scroll-snap-align:start;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:#1b1a18;padding:20px 20px 0;gap:20px}
+  .an-row p{font-size:14.5px}
+  .an-crop{height:340px}
+  .an-crop .an-phone{border-radius:22px 22px 0 0}
+  .om-dl a.om-dl-android{order:-1}
 
   .om-local{padding-top:56px!important}
   .om-local-grid{background:transparent!important;border:0!important;border-radius:0!important;gap:22px 20px!important;grid-template-columns:1fr 1fr!important}
@@ -213,6 +247,7 @@ a{color:inherit;text-decoration:none}a:hover{color:#fff}
       <a href="#top" style="display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px;letter-spacing:-0.025em;"><img src="assets/logo.svg" alt="" width="34" height="34" style="display:block;">selects</a>
       <div class="om-nav-links" style="display:flex;align-items:center;gap:4px;font-size:14px;color:#aaa89f;">
         <a href="#features" style="padding:6px 10px;border-radius:6px;" class="hv0 om-nav-text">Features</a>
+        <a href="#android" style="padding:6px 10px;border-radius:6px;" class="hv0 om-nav-text">Android</a>
         <a href="#local" style="padding:6px 10px;border-radius:6px;" class="hv1 om-nav-text">Privacy</a>
         <a href="https://github.com/bihanikeshav/selects" style="padding:6px 10px;border-radius:6px;" class="hv2 om-nav-text">GitHub</a>
         <a href="#download" style="margin-left:8px;padding:7px 14px;border-radius:6px;white-space:nowrap;background:#f5ead5;color:#161513;font-weight:500;font-size:14px;" class="hv3 om-nav-dl">Download</a>
@@ -237,7 +272,7 @@ a{color:inherit;text-decoration:none}a:hover{color:#fff}
           <a href="#download" style="display:inline-flex;align-items:center;height:44px;padding:0 20px;border-radius:8px;white-space:nowrap;background:#f5ead5;color:#161513;font-weight:500;font-size:15px;" class="hv4 om-cta">Download for free</a>
           <a href="https://github.com/bihanikeshav/selects" style="display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:8px;white-space:nowrap;border:1px solid rgba(255,255,255,.14);color:#ecebe5;font-weight:500;font-size:15px;background:rgba(10,10,10,.5);" class="hv5">View on GitHub</a>
         </div>
-        <p style="margin:16px 0 0;font-size:13px;color:#7b796f;">macOS, Windows, Linux · MIT</p>
+        <p style="margin:16px 0 0;font-size:13px;color:#7b796f;">macOS, Windows, Linux, Android · MIT</p>
       </div>
 
       <!-- Small analysis card -->
@@ -340,6 +375,26 @@ a{color:inherit;text-decoration:none}a:hover{color:#fff}
     </div>
   </div>
 
+  <!-- Android -->
+  <div id="android" class="an">
+    <div class="an-lead">
+      <div>
+        <h2>Your phone's camera roll, sorted into trips.</h2>
+        <p>selects is on Android too. It reads where and when each photo was taken and turns years of camera roll into trips you can open. It all happens on the phone, with no account and no uploads.</p>
+        <div class="an-cta"><a class="an-btn" href="https://github.com/bihanikeshav/selects/releases/download/android/selects.apk">Download for Android</a><a href="/android/">How to install it</a></div>
+      </div>
+      <div class="an-pair">
+        <img class="an-phone" src="assets/android/trips.webp" width="640" height="1387" loading="lazy" alt="Trips screen: Japan, then a Middle East trip split into Jordan and Egypt">
+        <img class="an-phone" src="assets/android/trip.webp" width="640" height="1387" loading="lazy" alt="Jordan trip screen with its best photos and filters for Petra and Wadi Rum">
+      </div>
+    </div>
+    <div class="an-row">
+      <div><div><h3>Every trip on a map</h3><p>See where you've been, or just one year of it. The map is built in, so it works on a plane.</p></div><div class="an-crop"><img class="an-phone" src="assets/android/map.webp" width="640" height="1387" loading="lazy" alt="World map with a photo pin for each trip and a filter by year"></div></div>
+      <div><div><h3>Ready to post</h3><p>Pick the frames, swap the ones you don't like, and save them cropped for a post or a story.</p></div><div class="an-crop"><img class="an-phone" src="assets/android/story.webp" width="640" height="1387" loading="lazy" alt="Story screen with numbered frames from the Middle East trip"></div></div>
+      <div><div><h3>Space back on your phone</h3><p>Finds exact copies, old bursts and huge videos. You choose what goes.</p></div><div class="an-crop"><img class="an-phone" src="assets/android/cleanup.webp" width="640" height="1387" loading="lazy" alt="Clean up screen listing exact copies, bursts and big videos"></div></div>
+    </div>
+  </div>
+
   <!-- Local -->
   <div id="local" class="om-local" style="max-width:1080px;margin:0 auto;padding:80px 24px 0;">
     <div class="om-local-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.08);border-radius:12px;overflow:hidden;">
@@ -360,14 +415,16 @@ a{color:inherit;text-decoration:none}a:hover{color:#fff}
     <div class="om-dl-section" style="position:relative;z-index:1;max-width:1080px;margin:0 auto;padding:112px 24px 24px;">
     <div style="position:relative;max-width:560px;">
       <h2 style="margin:0;font-size:clamp(28px,3.4vw,40px);line-height:1.1;letter-spacing:-0.03em;font-weight:700;">Download <span style="font-weight:700;letter-spacing:-0.04em;padding:0 .1em .06em 0;margin-right:-.1em;color:#f5ead5;background:linear-gradient(100deg,#f5ead5 0%,#f5ead5 30%,#8fa7d1 40%,#8cc59a 47%,#e2c17a 53%,#e18779 60%,#f5ead5 70%,#f5ead5 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:textSheen 4s ease-in-out infinite;">selects</span></h2>
-      <p style="margin:14px 0 0;font-size:16px;line-height:1.55;color:#aaa89f;">Python is bundled in, so there's nothing else to install first.</p>
-      <p class="om-phone-note">selects is a desktop app. Open this page on your laptop to install it, or grab the zip now and move it over later.</p>
+      <p style="margin:14px 0 0;font-size:16px;line-height:1.55;color:#aaa89f;">For your computer and your Android phone. Nothing else to install first.</p>
     </div>
     <div class="om-dl" style="position:relative;display:flex;gap:10px;margin-top:32px;flex-wrap:wrap;">
       <a href="https://github.com/bihanikeshav/selects/releases/latest/download/selects-macos-arm64.zip" style="display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-width:200px;height:60px;padding:0 18px;border-radius:10px;background:#f5ead5;color:#161513;white-space:nowrap;" class="hv6"><span style="font-weight:600;font-size:15px;">Download for macOS</span><span style="font-size:12px;color:#5c5a53;">Apple Silicon · .zip</span></a>
       <a href="https://github.com/bihanikeshav/selects/releases/latest/download/selects-windows-x64.zip" style="display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-width:200px;height:60px;padding:0 18px;border-radius:10px;background:#f5ead5;color:#161513;white-space:nowrap;" class="hv7"><span style="font-weight:600;font-size:15px;">Download for Windows</span><span style="font-size:12px;color:#5c5a53;">x64 · .zip</span></a>
       <a href="https://github.com/bihanikeshav/selects/releases/latest/download/selects-linux-x64.zip" style="display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-width:200px;height:60px;padding:0 18px;border-radius:10px;background:#f5ead5;color:#161513;white-space:nowrap;" class="hv8"><span style="font-weight:600;font-size:15px;">Download for Linux</span><span style="font-size:12px;color:#5c5a53;">x64 · .zip</span></a>
+      <a href="https://github.com/bihanikeshav/selects/releases/download/android/selects.apk" style="display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-width:200px;height:60px;padding:0 18px;border-radius:10px;background:#f5ead5;color:#161513;white-space:nowrap;" class="hv8 om-dl-android"><span style="font-weight:600;font-size:15px;">Download for Android</span><span style="font-size:12px;color:#5c5a53;">Android 12 or later · .apk</span></a>
     </div>
+    <p class="om-phone-note">The other downloads are for a computer. Open this page on your laptop for those.</p>
+    <p style="position:relative;margin:16px 0 0;font-size:13px;color:#7b796f;">New to installing Android apps from a website? <a href="/android/" style="color:#aaa89f;text-decoration:underline;text-underline-offset:3px;">Here's how</a>.</p>
     <div class="om-term"><p style="position:relative;margin:40px 0 0;font-size:13px;color:#7b796f;">Rather use a terminal?</p>
     <div style="position:relative;max-width:720px;margin:12px 0 0;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:#1b1a18;overflow:hidden;">
       <div class="om-term-head" style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,.08);padding:0 6px;">
