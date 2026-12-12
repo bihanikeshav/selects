@@ -2,6 +2,7 @@ package app.selects.mobile
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.media.MediaCodecList
 import android.net.Uri
@@ -50,7 +51,7 @@ object PhotoShrink {
     fun worthwhile(photos: List<Photo>): List<Photo> =
         photos.filter { p ->
             val type = p.name.substringAfterLast('.', "").lowercase()
-            p.source == "gallery" && p.bytes >= MIN_BYTES && type in setOf("jpg", "jpeg", "heic", "heif")
+            p.source == "gallery" && p.decision != "reject" && p.bytes >= MIN_BYTES && type in setOf("jpg", "jpeg", "heic", "heif")
         }
 
     /** About what it saves: half, on the owner's own photos. */
@@ -103,6 +104,8 @@ object PhotoShrink {
         val bitmap =
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
                 check(info.size.width.toLong() * info.size.height <= MAX_PIXELS) { "Too large to hold in memory" }
+                // The writer takes the numbers as they are, for sRGB: wider colours are brought into it first.
+                decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
         val tmp = File(context.cacheDir, "photo-${photo.id}.heic")
@@ -145,6 +148,7 @@ object PhotoShrink {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(copy)) { decoder, info, _ ->
                 whole = info.size.width == size.first && info.size.height == size.second
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
                 decoder.setTargetSize(w, h)
             }
         val small = Bitmap.createScaledBitmap(original, w, h, true)

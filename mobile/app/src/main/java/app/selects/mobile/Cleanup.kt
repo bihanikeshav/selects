@@ -382,13 +382,12 @@ object Cleanup {
         val copies = groups.filter { it.kind == EXACT || it.kind == RESAVED }.flatMapTo(HashSet()) { g -> g.candidates.map { it.id } }
         val found =
             photos
-                .filter { it.source == "gallery" && it.status == "ready" && it.id !in copies && AlbumSources.camera(it) }
-                .map { if (it.id in protected) it.copy(decision = "keep") else it }
+                .filter { it.source == "gallery" && it.status == "ready" && it.id !in copies && it.decision != "reject" && AlbumSources.camera(it) }
                 .groupBy { it.albumId }
                 .values
                 .flatMap { folder -> Selection.groups(folder.sortedWith(Culling.ORDER), signals).filter { it.size >= 2 } }
         val (sets, others) = groups.partition { it.kind == SIMILAR && it.keeper != null }
-        val all = sets.map { listOf(it.keeper!!) + it.candidates } + found
+        val all = (sets.map { listOf(it.keeper!!) + it.candidates } + found).map { set -> set.map { if (it.id in protected) it.copy(decision = "keep") else it } }
         // Joined by the photos they share.
         val parent = IntArray(all.size) { it }
         fun root(i: Int): Int {
@@ -404,6 +403,8 @@ object Cleanup {
                 val keeper =
                     takes.sortedWith(
                         compareByDescending<Photo> { it.decision == "keep" }
+                            // What the owner rejected is never what a set keeps.
+                            .thenBy { it.decision == "reject" }
                             .thenByDescending { it.burstBest }
                             .thenByDescending { keeperLikeness(it, signals[it.id]) ?: Double.NEGATIVE_INFINITY }
                             .thenByDescending { it.detail ?: 0.0 }

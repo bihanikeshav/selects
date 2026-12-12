@@ -300,11 +300,18 @@ object Replacements {
         val toMs: Long = 0,
         val durationMs: Long = 0,
     ) {
+        /** Videos and photos are numbered apart, so the same number can be one of each. */
+        val key: String
+            get() = key(original, kind)
         val isCut: Boolean
             get() = kind == CUT
         val isVideo: Boolean
             get() = kind == VIDEO || kind == CUT
     }
+
+    private fun isVideo(kind: String) = kind == VIDEO || kind == CUT
+
+    private fun key(original: Long, kind: String) = if (isVideo(kind)) "$original" else "p$original"
 
     @Synchronized
     fun record(
@@ -322,7 +329,7 @@ object Replacements {
     ) {
         val json = read(context)
         json.put(
-            original.toString(),
+            key(original, kind),
             JSONObject().put("uri", originalUri).put("copy", copy.toString()).put("saved", saved).put("kind", kind)
                 .put("ob", originalBytes).put("cb", copyBytes).put("from", fromMs).put("to", toMs).put("dur", durationMs),
         )
@@ -335,7 +342,7 @@ object Replacements {
     internal fun parse(json: JSONObject): List<Done> =
         json.keys().asSequence().mapNotNull { k ->
             val o = json.optJSONObject(k) ?: return@mapNotNull null
-            k.toLongOrNull()?.let {
+            k.removePrefix("p").toLongOrNull()?.let {
                 Done(
                     it, o.optString("uri"), o.optString("copy"), o.optLong("saved"), o.optString("kind", VIDEO),
                     o.optLong("ob"), o.optLong("cb"), o.optLong("from"), o.optLong("to"), o.optLong("dur"),
@@ -345,10 +352,14 @@ object Replacements {
 
     /** Forgets originals that are no longer on the phone (trashed, or deleted elsewhere). */
     @Synchronized
-    fun forget(context: Context, originals: Collection<Long>) {
-        if (originals.isEmpty()) return
+    fun forget(context: Context, done: Collection<Done>) {
+        if (done.isEmpty()) return
         val json = read(context)
-        originals.forEach { json.remove(it.toString()) }
+        done.forEach { d ->
+            json.remove(d.key)
+            // RAW files noted before photos had keys of their own.
+            if (!d.isVideo && json.optJSONObject("${d.original}")?.let { !isVideo(it.optString("kind", VIDEO)) } == true) json.remove("${d.original}")
+        }
         JobLog.writeWhole(File(context.filesDir, FILE), json.toString())
     }
 
@@ -366,7 +377,7 @@ object Replacements {
         if (done.kind == VIDEO && copyName != null && copyName.endsWith(" cut.mp4", ignoreCase = true)) done.copy(kind = CUT) else done
 
     /** What can go in one confirmed batch: only the [chosen] originals, and only those whose copy was checked. */
-    fun confirmed(all: List<Done>, chosen: Set<Long>, copyOk: (Done) -> Boolean): List<Done> = all.filter { it.original in chosen && copyOk(it) }
+    fun confirmed(all: List<Done>, chosen: Set<String>, copyOk: (Done) -> Boolean): List<Done> = all.filter { it.key in chosen && copyOk(it) }
 
     fun encodeCut(id: Long, from: Long, to: Long) = "$id:$from:$to"
 
@@ -377,6 +388,8 @@ object Replacements {
     fun copyInfo(context: Context, copy: String): CopyInfo? {
         if (copy.isBlank()) return null
         val uri = Uri.parse(copy)
+        // A copy that is in the trash itself is about to be gone.
+        if (MediaAccess.isTrashed(context, uri)) return null
         val resolver = context.contentResolver
         return runCatching {
                 var name: String? = null

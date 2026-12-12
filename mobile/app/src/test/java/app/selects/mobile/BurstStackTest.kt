@@ -118,4 +118,17 @@ class BurstStackTest {
         val both = Cleanup.withBursts(listOf(CleanupGroup(Cleanup.SIMILAR, camera[0], listOf(camera[1].copy(id = 3)))), camera, seen).single()
         assertEquals(setOf(1L, 2L, 3L), setOf(both.keeper!!.id) + both.candidates.map { it.id })
     }
+
+    @Test
+    fun aRejectedTakeIsNeverTheBestAndAProtectedOneNeverGoes() {
+        val (shots, seen) = pair(3_000, 0.97f, 50)
+        val camera = shots.map { it.copy(source = "gallery", album = "Camera", albumId = "c", relativePath = "DCIM/Camera/") }
+        val rejected = camera[0].copy(decision = "reject", score = 99)
+        assertTrue("one left is no burst", Cleanup.withBursts(emptyList(), listOf(rejected, camera[1]), seen).isEmpty())
+        val set = Cleanup.withBursts(listOf(CleanupGroup(Cleanup.SIMILAR, rejected, listOf(camera[1]))), emptyList(), seen).single()
+        assertEquals(2L, set.keeper!!.id)
+        // Found by fingerprint only, and the lower score is the one in a trip's Best.
+        val favourite = CleanupGroup(Cleanup.SIMILAR, camera[0].copy(score = 10), listOf(camera[1].copy(score = 90)))
+        assertEquals(1L, Cleanup.withBursts(listOf(favourite), emptyList(), seen, protected = setOf(1L)).single().keeper!!.id)
+    }
 }

@@ -20,6 +20,8 @@ object CleanupCache {
         val rawCopies: List<Photo> = emptyList(),
         val oldRaws: List<Photo> = emptyList(),
         val protectedPhotos: List<Photo> = emptyList(),
+        /** Never to be cleared as of that count: favourites, photos in a Best, protected ones. */
+        val untouchable: Set<Long> = emptySet(),
     )
 
     fun write(context: Context, saved: Saved) {
@@ -27,6 +29,7 @@ object CleanupCache {
         val json =
             JSONObject().put("albums", encode(saved.albums)).put("deep", encode(saved.deep)).put("story", encode(saved.story))
                 .put("rawCopies", ids(saved.rawCopies)).put("oldRaws", ids(saved.oldRaws)).put("protected", ids(saved.protectedPhotos))
+                .put("untouchable", JSONArray(saved.untouchable.toList()))
         val file = File(context.filesDir, FILE)
         val tmp = File(file.path + ".tmp")
         tmp.writeText(json.toString())
@@ -59,6 +62,7 @@ object CleanupCache {
                 Saved(
                     decode(groups.getValue("albums"), byId), decode(groups.getValue("deep"), byId), decode(groups.getValue("story"), byId),
                     photos("rawCopies"), photos("oldRaws"), photos("protected"),
+                    json.optJSONArray("untouchable")?.let { a -> (0 until a.length()).mapTo(HashSet()) { a.getLong(it) } }.orEmpty(),
                 )
             }
             .getOrNull()

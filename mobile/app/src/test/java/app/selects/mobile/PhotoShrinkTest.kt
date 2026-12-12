@@ -67,4 +67,20 @@ class PhotoShrinkTest {
         PhotoShrink.copied(context, Uri.parse("content://media/external_primary/images/media/102"))
         assertEquals(setOf(2L), PhotoShrink.settled(context, all))
     }
+
+    @Test
+    fun aPhotoAndAVideoOfTheSameNumberAreBothRemembered() {
+        val copy = Uri.parse("content://media/external/video/media/9")
+        Replacements.record(context, 12, "video", copy, 10, Replacements.VIDEO)
+        Replacements.record(context, 12, "photo", copy, 10, Replacements.PHOTO)
+        val all = Replacements.all(context)
+        assertEquals(setOf("video", "photo"), all.map { it.originalUri }.toSet())
+        assertEquals(2, all.map { it.key }.toSet().size)
+        Replacements.forget(context, all.filter { !it.isVideo })
+        assertEquals("video", Replacements.all(context).single().originalUri)
+        // A RAW noted by an older version, under its bare number.
+        File(context.filesDir, "replacements.json").writeText("{\"7\":{\"uri\":\"raw\",\"copy\":\"c\",\"kind\":\"raw\"}}")
+        Replacements.forget(context, Replacements.all(context))
+        assertTrue(Replacements.all(context).isEmpty())
+    }
 }

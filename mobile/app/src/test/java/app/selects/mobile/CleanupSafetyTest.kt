@@ -201,7 +201,7 @@ class CleanupSafetyTest {
         assertFalse(Replacements.withKnownKind(legacy, "VID_1 720p.mp4").isCut)
         val all = listOf(legacy, Replacements.Done(2, "u2", "c2", 10, Replacements.CUT), Replacements.Done(3, "u3", "", 10, Replacements.VIDEO))
         // Nothing unchosen goes, and nothing whose copy cannot be read.
-        assertEquals(listOf(1L), Replacements.confirmed(all, setOf(1, 3)) { it.copy.isNotBlank() }.map { it.original })
+        assertEquals(listOf(1L), Replacements.confirmed(all, all.filter { it.original in setOf(1L, 3L) }.map { it.key }.toSet()) { it.copy.isNotBlank() }.map { it.original })
     }
 
     @Test

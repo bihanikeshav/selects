@@ -428,7 +428,7 @@ class OldAndroidTest {
         val exif = context.contentResolver.openInputStream(copy)!!.use { ExifInterface(it) }
         assertEquals("2025:03:10 11:00:00", exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
         assertEquals(30.33, exif.latLong!![0], 0.01)
-        Replacements.forget(context, listOf(987_654L))
+        Replacements.forget(context, listOf(done))
     }
 
     @Test

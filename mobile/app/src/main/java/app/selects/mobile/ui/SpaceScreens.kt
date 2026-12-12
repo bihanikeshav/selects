@@ -674,15 +674,15 @@ internal fun replacedKind(r: Replacements.Done): String =
  * cut kept only part of its video, so its original holds the rest.
  */
 @Composable
-fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues, back: () -> Unit, trash: (Set<Long>) -> Unit) {
+fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues, back: () -> Unit, trash: (Set<String>) -> Unit) {
     val whole = items.filter { !it.isCut }
     val cuts = items.filter { it.isCut }
-    var picked by rememberSaveable { mutableStateOf(emptySet<Long>()) }
-    LaunchedEffect(items) { picked = picked intersect items.map { it.original }.toSet() }
-    val chosen = items.filter { it.original in picked }
+    var picked by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(items) { picked = picked intersect items.map { it.key }.toSet() }
+    val chosen = items.filter { it.key in picked }
     var confirmCuts by remember { mutableStateOf(false) }
-    var comparing by remember { mutableStateOf<Long?>(null) }
-    val flip = { r: Replacements.Done -> picked = if (r.original in picked) picked - r.original else picked + r.original }
+    var comparing by remember { mutableStateOf<String?>(null) }
+    val flip = { r: Replacements.Done -> picked = if (r.key in picked) picked - r.key else picked + r.key }
     PushedPage(
         "Smaller copies",
         contentPadding,
@@ -709,26 +709,26 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
         }
         if (whole.isNotEmpty()) {
             item(key = "whole-head") {
-                val all = whole.all { it.original in picked }
+                val all = whole.all { it.key in picked }
                 SectionHeader(
                     "Whole copies",
                     count = whole.size,
                     action = if (all) "Untick all" else "Tick all",
-                    onAction = { picked = if (all) picked - whole.map { it.original }.toSet() else picked + whole.map { it.original } },
+                    onAction = { picked = if (all) picked - whole.map { it.key }.toSet() else picked + whole.map { it.key } },
                     top = Space.l,
                 )
             }
             item(key = "whole-note") { Note("The copy has all of it, just smaller.") }
-            items(whole, key = { "w" + it.original }) { r -> ReplacedRow(r, r.original in picked, { comparing = r.original }) { flip(r) } }
+            items(whole, key = { "w" + it.key }) { r -> ReplacedRow(r, r.key in picked, { comparing = r.key }) { flip(r) } }
         }
         if (cuts.isNotEmpty()) {
             item(key = "cuts-head") { SectionHeader("Cuts", count = cuts.size, top = if (whole.isEmpty()) Space.l else Space.Section) }
             item(key = "cuts-note") { Note("Only your chosen part was kept.") }
-            items(cuts, key = { "c" + it.original }) { r -> ReplacedRow(r, r.original in picked, { comparing = r.original }) { flip(r) } }
+            items(cuts, key = { "c" + it.key }) { r -> ReplacedRow(r, r.key in picked, { comparing = r.key }) { flip(r) } }
         }
     }
-    items.firstOrNull { it.original == comparing }?.let { r ->
-        CompareScreen(r, r.asPhoto(), r.original in picked, { comparing = null }, { flip(r) })
+    items.firstOrNull { it.key == comparing }?.let { r ->
+        CompareScreen(r, r.asPhoto(), r.key in picked, { comparing = null }, { flip(r) })
     }
     if (confirmCuts) {
         val n = chosen.count { it.isCut }
