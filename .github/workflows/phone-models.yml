@@ -3,6 +3,9 @@ name: Phone models
 # Builds the Android app's models from their original weights. Runs when the recipe changes.
 on:
   workflow_dispatch:
+    inputs:
+      models:
+        description: A JSON list of models; empty for all
   push:
     paths: ["mobile/models/**", ".github/workflows/phone-models.yml"]
 
@@ -16,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [siglip2-image, siglip2-text, topiq-quality, face-detect, face-embed, face-attrib]
+        model: ${{ fromJSON(inputs.models || '["siglip2-image","siglip2-text","topiq-quality","face-detect","face-embed","face-attrib"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,6 +33,8 @@ jobs:
             topiq-quality) pip install pyiqa ;;
             face-*) pip install qai-hub-models ;;
           esac
+          # Two packages put the same module in place; the converter needs this one.
+          pip install --force-reinstall --no-deps ai-edge-litert-nightly
           pip list | grep -iE "torch|litert|edge|transformers|pyiqa|qai"
       - name: Build
         run: yes | python mobile/models/build.py out ${{ matrix.model }}
