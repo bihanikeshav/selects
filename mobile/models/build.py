@@ -131,6 +131,21 @@ class SiglipImage(nn.Module):
         m = getattr(m, "vision_model", m)
         self.patch, self.layers, self.post, self.head = m.embeddings.patch_embedding, m.encoder.layers, m.post_layernorm, m.head
         self.position = nn.Parameter(m.embeddings.position_embedding.weight.data[None].clone())
+        # The last step asks one fixed question of every token.
+        self.question = nn.Parameter(self.head.attention.q(self.head.probe).detach()[0].clone())
+
+    def pool(self, x):
+        """The same attention, with the fixed side as the weights of a dense layer: graphics chips do
+        not multiply by a fixed matrix in any other form."""
+        a = self.head.attention
+        k, v = a.k(x), a.v(x)
+        size = k.shape[-1] // a.heads
+        done = []
+        for h in range(a.heads):
+            at = slice(h * size, (h + 1) * size)
+            score = F.linear(k[:, :, at], self.question[:, at]) * size**-0.5
+            done.append(torch.bmm(torch.softmax(score.transpose(1, 2), dim=-1), v[:, :, at]))
+        return a.out(torch.cat(done, dim=-1))
 
     def forward(self, image):
         x = self.patch(image * 2 - 1)
@@ -138,7 +153,7 @@ class SiglipImage(nn.Module):
         for layer in self.layers:
             x = x + layer.self_attn(layer.layer_norm1(x))[0]
             x = x + layer.mlp(layer.layer_norm2(x))
-        x = self.head.attention(self.head.probe, self.post(x))[0]
+        x = self.pool(self.post(x))
         x = x + self.head.mlp(self.head.layernorm(x))
         return unit(x).reshape(1, -1)
 
@@ -346,6 +361,34 @@ def half(path, out):
     print(f"  {count} weight tables halved", flush=True)
 
 
+def graphics_rules(path):
+    """What the graphics driver turns down, from its source and its logs on real phones. One such step
+    sends the whole model to the main processor, ten times slower."""
+    from ai_edge_litert import schema_py_generated as schema
+    from ai_edge_litert.tools import flatbuffer_utils
+
+    names = {v: k for k, v in vars(schema.BuiltinOperator).items() if isinstance(v, int)}
+    model = flatbuffer_utils.read_model(str(path))
+    graph = model.subgraphs[0]
+
+    def kind(op):
+        code = model.operatorCodes[op.opcodeIndex]
+        return names[max(code.builtinCode, code.deprecatedBuiltinCode)]
+
+    live = {int(t) for t in graph.inputs} | {int(t) for op in graph.operators if kind(op) != "DEQUANTIZE" for t in op.outputs}
+    trouble = []
+    for op in graph.operators:
+        name, shapes = kind(op), [list(map(int, graph.tensors[t].shape)) for t in op.inputs if t >= 0]
+        if name == "L2_NORMALIZATION":
+            trouble.append(name)
+        if name == "BATCH_MATMUL" and (not all(int(t) in live for t in op.inputs) or any(len(s) > 2 and s[0] != 1 for s in shapes)):
+            trouble.append(f"{name} {shapes}")
+        if name in ("ADD", "SUB", "MUL") and min(map(len, shapes)) >= 2 and len(set(map(len, shapes))) > 1:
+            trouble.append(f"{name} {shapes}")
+    assert not trouble, f"{len(trouble)} steps graphics chips turn down: {trouble[:4]}"
+    print("  follows the graphics chips' rules", flush=True)
+
+
 def run_tflite(path, xs):
     from ai_edge_litert.interpreter import Interpreter
 
@@ -380,6 +423,8 @@ def main():
             litert_torch.convert(model, (xs[0],)).export(str(full))
             final = out / f"{name}.tflite"
             half(full, final)
+            if name in ("siglip2-image", "topiq-quality"):
+                graphics_rules(final)
             got = run_tflite(final, xs)
             diff = max(float(np.abs(g - w.numpy()).max()) for g, w in zip(got, want))
             cos = min(float((g.ravel() * w.numpy().ravel()).sum() / np.linalg.norm(g) / np.linalg.norm(w.numpy())) for g, w in zip(got, want))
