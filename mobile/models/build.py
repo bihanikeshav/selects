@@ -46,11 +46,114 @@ class Wrap(nn.Module):
         return self.run(self.model, x)
 
 
+# ---- The same layers, written the way phone graphics chips can run them ----------------------------
+# Their driver takes one batch at a time and no tensor without one, while the converter turns twelve
+# attention heads into a batch of twelve. Same weights, same numbers (checked below).
+
+
+class Gelu(nn.Module):
+    def forward(self, x):
+        return F.gelu(x, approximate="tanh")
+
+
+class Norm(nn.Module):
+    def __init__(self, old):
+        super().__init__()
+        self.weight, self.bias, self.eps = old.weight, old.bias, old.eps
+
+    def forward(self, x):
+        d = x - x.mean(-1, keepdim=True)
+        return d * torch.rsqrt((d * d).mean(-1, keepdim=True) + self.eps) * self.weight + self.bias
+
+
+class Heads(nn.Module):
+    """Attention over [1, tokens, width], one head after another."""
+
+    def __init__(self, heads, q, k, v, out):
+        super().__init__()
+        self.heads, self.q, self.k, self.v, self.out = heads, q, k, v, out
+
+    @classmethod
+    def of(cls, old):
+        if hasattr(old, "q_proj") and isinstance(old.q_proj, nn.Linear):
+            return cls(old.num_heads, old.q_proj, old.k_proj, old.v_proj, old.out_proj)
+        width = old.embed_dim
+        parts = []
+        for i in range(3):
+            linear = nn.Linear(width, width)
+            linear.weight.data = old.in_proj_weight.data[i * width : (i + 1) * width].clone()
+            linear.bias.data = old.in_proj_bias.data[i * width : (i + 1) * width].clone()
+            parts.append(linear)
+        return cls(old.num_heads, *parts, old.out_proj)
+
+    def forward(self, query=None, key=None, value=None, **kwargs):
+        query = kwargs.get("hidden_states", query)
+        key = query if key is None else key
+        q, k, v = self.q(query), self.k(key), self.v(key if value is None else value)
+        size = q.shape[-1] // self.heads
+        done = []
+        for h in range(self.heads):
+            at = slice(h * size, (h + 1) * size)
+            score = torch.bmm(q[:, :, at], k[:, :, at].transpose(1, 2)) * size**-0.5
+            done.append(torch.bmm(torch.softmax(score, dim=-1), v[:, :, at]))
+        return self.out(torch.cat(done, dim=-1)), None
+
+
+def friendly(net):
+    """Swaps every norm and attention in [net] for the ones above."""
+    for module in list(net.modules()):
+        for name, child in list(module.named_children()):
+            if isinstance(child, nn.LayerNorm):
+                setattr(module, name, Norm(child))
+            elif isinstance(child, nn.MultiheadAttention) or type(child).__name__ == "SiglipAttention":
+                setattr(module, name, Heads.of(child))
+            elif isinstance(child, nn.GELU):
+                setattr(module, name, Gelu())
+        if getattr(module, "activation", None) is F.gelu:
+            module.activation = Gelu()
+    return net
+
+
+def unit(x):
+    return x / torch.sqrt((x * x).sum(-1, keepdim=True))
+
+
+def same(new, old, xs, limit):
+    with torch.no_grad():
+        worst = max(float((new(x) - old(x)).abs().max()) for x in xs)
+    print("  rewritten against the original, largest difference", worst, flush=True)
+    assert worst < limit, worst
+
+
+class SiglipImage(nn.Module):
+    def __init__(self, m):
+        super().__init__()
+        m = getattr(m, "vision_model", m)
+        self.patch, self.layers, self.post, self.head = m.embeddings.patch_embedding, m.encoder.layers, m.post_layernorm, m.head
+        self.position = nn.Parameter(m.embeddings.position_embedding.weight.data[None].clone())
+
+    def forward(self, image):
+        x = self.patch(image * 2 - 1)
+        x = x.reshape(1, x.shape[1], -1).transpose(1, 2) + self.position
+        for layer in self.layers:
+            x = x + layer.self_attn(layer.layer_norm1(x))[0]
+            x = x + layer.mlp(layer.layer_norm2(x))
+        x = self.head.attention(self.head.probe, self.post(x))[0]
+        x = x + self.head.mlp(self.head.layernorm(x))
+        return unit(x).reshape(1, -1)
+
+
 def siglip2_image():
+    import copy
+
     from transformers import SiglipVisionModel
 
     m = SiglipVisionModel.from_pretrained(SIGLIP, attn_implementation="eager").eval()
-    return Wrap(m, lambda m, x: F.normalize(m(pixel_values=x * 2 - 1).pooler_output, dim=-1)), [image(p, 224, "crop") for p in photos()]
+    xs = [image(p, 224, "crop") for p in photos()]
+    old = Wrap(copy.deepcopy(m), lambda m, x: F.normalize(m(pixel_values=x * 2 - 1).pooler_output, dim=-1))
+    new = SiglipImage(friendly(m)).eval()
+    same(new, old, xs, 1e-4)
+    return new, xs
 
 
 def siglip2_text():
@@ -78,28 +181,57 @@ def siglip2_text():
         m.set_input_embeddings(small)
         xs = [torch.tensor([[new[i] for i in tokens(t)]], dtype=torch.int32) for t in texts]
         worst = min(float((w(x) * y).sum()) for x, y in zip(xs, full))
+        assert worst > 0.99999, worst
+        before = [w(x) for x in xs]
+        friendly(m)
+        worst = min(float((w(x) * y).sum()) for x, y in zip(xs, before))
     assert worst > 0.99999, worst
     return w, xs
 
 
-class Gelu(nn.Module):
+class Topiq(nn.Module):
+    """pyiqa's CFANet for one 448 x 448 photo, tokens as [1, count, width]."""
+
+    def __init__(self, net, levels):
+        super().__init__()
+        self.net = net
+        self.side = levels[-1].shape[2]
+        position = torch.cat((net.h_emb.repeat(1, 1, 1, net.w_emb.shape[3]), net.w_emb.repeat(1, 1, net.h_emb.shape[2], 1)), dim=1)
+        position = F.interpolate(position, size=(self.side, self.side), mode="bicubic", align_corners=False)
+        self.position = nn.Parameter(position.flatten(2).transpose(1, 2).detach().clone())
+
     def forward(self, x):
-        return F.gelu(x, approximate="tanh")
+        net = self.net
+        tokens = []
+        levels = net.semantic_model((x - net.default_mean) / net.default_std)
+        for i in reversed(range(len(levels))):
+            f = net.weight_pool[i](levels[i])
+            if f.shape[2] > self.side:
+                f = F.avg_pool2d(f, f.shape[2] // self.side)
+            f = net.dim_reduce[i](f)
+            f = f.reshape(1, f.shape[1], -1).transpose(1, 2) + self.position
+            tokens.append(net.sa_attn_blks[i](f))
+        query = tokens[0]
+        for i, other in enumerate(tokens[1:]):
+            query = net.attn_blks[i](query, other)
+        return net.score_linear(net.attn_pool(query).mean(1, keepdim=True)).reshape(1, 1)
 
 
 def topiq_quality():
+    import copy
+
     import pyiqa
 
     net = pyiqa.create_metric("topiq_nr-spaq", device="cpu").net.eval()
-    # The frame arrives at the model's size, so its own resizing is off.
+    # The photo arrives at the model's size, so its own resizing is off.
     net.test_img_size = None
-    for module in net.modules():
-        for name, child in module.named_children():
-            if isinstance(child, nn.GELU):
-                setattr(module, name, Gelu())
-        if getattr(module, "activation", None) is F.gelu:
-            module.activation = Gelu()
-    return Wrap(net, lambda m, x: m(x).reshape(1, 1)), [image(p, 448, "squash") for p in photos()]
+    xs = [image(p, 448, "squash") for p in photos()]
+    old = Wrap(copy.deepcopy(net), lambda m, x: m(x).reshape(1, 1))
+    with torch.no_grad():
+        levels = net.semantic_model(xs[0])
+    new = Topiq(friendly(net), levels).eval()
+    same(new, old, xs, 1e-3)
+    return new, xs
 
 
 def qualcomm(name):
