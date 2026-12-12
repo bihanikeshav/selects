@@ -60,6 +60,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 fun installed(id: String) = catalog?.models?.firstOrNull { it.id == id }?.let { Smarts.installedModel(models, it) }
                 val imageFiles = Smarts.IMAGE_MODELS.mapNotNull { id -> installed(id) }
                 if (imageFiles.isEmpty()) return@withContext Result.success()
+                ChipFiles.fetch(applicationContext)
                 val needsAny = SmartNeeds(
                     installed(Smarts.QUALITY) != null,
                     installed(Smarts.AESTHETIC) != null,

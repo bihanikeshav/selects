@@ -60,6 +60,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             if (Work.paused(context)) return@withContext Result.success()
             val installed = FaceModels.installed(context)
             if (FaceModels.DETECT !in installed || FaceModels.EMBED !in installed) return@withContext Result.success()
+            app.selects.mobile.ml.ChipFiles.fetch(context)
             val photos = PhotoStore(context).use { store -> library(store) }
             FaceStore(context).use { faces ->
                 val done = faces.done()

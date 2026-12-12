@@ -235,7 +235,7 @@ class CleanupSafetyTest {
     fun cachedPilesKeepTheirReasons() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val p = listOf(photo(1), photo(2))
-        CleanupCache.write(context, listOf(CleanupGroup(Cleanup.SCREENSHOTS, null, p, mapOf(1L to "Screenshot, 94 days old"))), emptyList())
-        assertEquals("Screenshot, 94 days old", CleanupCache.read(context, p)!!.first.single().why[1L])
+        CleanupCache.write(context, CleanupCache.Saved(listOf(CleanupGroup(Cleanup.SCREENSHOTS, null, p, mapOf(1L to "Screenshot, 94 days old"))), emptyList()))
+        assertEquals("Screenshot, 94 days old", CleanupCache.read(context, p)!!.albums.single().why[1L])
     }
 }

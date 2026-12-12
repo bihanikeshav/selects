@@ -83,7 +83,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
                         continue
                     }
                     val part = File(target, file.name + ".part")
-                    download(file, part) { bytes ->
+                    Fetch.download(file, part) { bytes ->
                         val done = finished + bytes
                         setProgress(workDataOf("done" to done, "total" to total, "file" to file.name))
                         Work.progress(applicationContext, "Downloading ${spec.name}", (done * 100 / total).toInt(), 100)
@@ -100,6 +100,8 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
                     finished += file.bytes
                 }
                 store.markInstalled(spec)
+                // What the AI chip needs to run it, once for all models.
+                ChipFiles.fetch(applicationContext)
                 // Once the image models are all here, read the library with them.
                 if (spec.id in Smarts.ALL_MODELS && Smarts.imageModelsReady(applicationContext)) Work.smarts(applicationContext)
                 if (spec.id in app.selects.mobile.faces.FaceModels.ALL) app.selects.mobile.faces.Faces.start(applicationContext)
@@ -116,6 +118,13 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
     private fun verified(file: File, sha256: String): Boolean {
         val marker = File(file.path + ".ok")
         if (marker.isFile && marker.readText() == sha256 && !file.name.endsWith(".part")) return true
+        return Fetch.matches(file, sha256)
+    }
+}
+
+/** Fetching one file: goes on where it stopped, and is checked by its SHA-256. */
+internal object Fetch {
+    fun matches(file: File, sha256: String): Boolean {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(1 shl 20)
@@ -128,7 +137,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         return digest.digest().joinToString("") { "%02x".format(it) }.equals(sha256, ignoreCase = true)
     }
 
-    private suspend fun download(file: ModelFile, part: File, progress: suspend (Long) -> Unit) {
+    suspend fun download(file: ModelFile, part: File, progress: suspend (Long) -> Unit) {
         var have = if (part.isFile) part.length() else 0L
         if (have > file.bytes) {
             part.delete()

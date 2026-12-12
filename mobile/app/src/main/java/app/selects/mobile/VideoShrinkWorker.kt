@@ -285,6 +285,8 @@ object Replacements {
     /** Only part of the video was kept: the original holds more than the copy. */
     const val CUT = "cut"
     const val RAW = "raw"
+    /** A photo saved again at the same resolution, smaller. */
+    const val PHOTO = "photo"
 
     data class Done(
         val original: Long,
@@ -353,8 +355,8 @@ object Replacements {
     private fun read(context: Context): JSONObject =
         runCatching { JSONObject(File(context.filesDir, FILE).readText()) }.getOrDefault(JSONObject())
 
-    /** Selects' photo row ids among [done]: only RAW originals have one; a video id is MediaStore's. */
-    fun photoRowIds(done: Collection<Done>): List<Long> = done.filter { it.kind == RAW }.map { it.original }
+    /** Selects' photo row ids among [done]: only photos have one; a video id is MediaStore's. */
+    fun photoRowIds(done: Collection<Done>): List<Long> = done.filter { !it.isVideo }.map { it.original }
 
     /**
      * Records written before cuts had their own kind: a cut copy is named "<name> cut.mp4". [copyName]

@@ -664,6 +664,7 @@ internal fun replacedKind(r: Replacements.Done): String =
     when {
         r.isCut -> if (r.toMs > r.fromMs && r.durationMs > 0) "Cut ${duration(r.toMs - r.fromMs)} of ${duration(r.durationMs)}" else "Cut: only part kept"
         r.kind == Replacements.RAW -> "RAW → JPEG"
+        r.kind == Replacements.PHOTO -> "Photo, same resolution"
         else -> "Shrunk"
     }
 

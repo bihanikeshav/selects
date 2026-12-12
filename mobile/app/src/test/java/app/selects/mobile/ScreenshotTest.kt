@@ -1353,7 +1353,7 @@ class ScreenshotTest {
     private fun stacksPage(name: String, groups: List<CleanupGroup>, kind: String, start: String = StacksView.GRID, walkFrom: Int = 0) {
         // Every take, then the tops last, so the small thumbnail cache keeps what the grid shows.
         reprime(groups.flatMap { it.candidates } + TakeStacks.of(groups).map { it.best })
-        pushedShot(name) { pad -> TakeStacksScreen(kind, groups, pad, {}, { _, _ -> }, {}, placeOf = stackPlace, start = start, walkFrom = walkFrom) }
+        pushedShot(name) { pad -> TakeStacksScreen(kind, groups, pad, {}, { _, _ -> }, {}, placeOf = stackPlace, shrink = {}, start = start, walkFrom = walkFrom) }
     }
 
     @Test fun stacksCleanupLight() = stacksPage("stacks-cleanup-light", burstGroups(), Cleanup.SIMILAR)

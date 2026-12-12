@@ -704,6 +704,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             signals = signalsOf,
                             protect = if (strangers) null else { photo, on -> model.protectPhoto(photo, on) },
                             placeOf = model::placeOf,
+                            shrink = if (app.selects.mobile.PhotoShrink.possible) ({ photos -> model.shrinkPhotos(photos) }) else null,
                         )
                     }
                     is Route.Space ->

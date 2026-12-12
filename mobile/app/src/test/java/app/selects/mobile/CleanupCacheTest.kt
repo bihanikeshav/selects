@@ -19,11 +19,24 @@ class CleanupCacheTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val photos = (1L..6L).map(::photo)
         val albums = listOf(CleanupGroup(Cleanup.SIMILAR, photos[0], listOf(photos[1], photos[2])), CleanupGroup(Cleanup.SCREENSHOTS, null, listOf(photos[3])))
-        CleanupCache.write(context, albums, emptyList())
+        CleanupCache.write(context, CleanupCache.Saved(albums, emptyList()))
         val back = CleanupCache.read(context, photos.filter { it.id != 3L })!!
-        assertEquals(listOf(listOf(2L)), back.first.filter { it.kind == Cleanup.SIMILAR }.map { g -> g.candidates.map { it.id } })
-        assertEquals(1L, back.first.first().keeper!!.id)
-        assertTrue(back.second.isEmpty())
+        assertEquals(listOf(listOf(2L)), back.albums.filter { it.kind == Cleanup.SIMILAR }.map { g -> g.candidates.map { it.id } })
+        assertEquals(1L, back.albums.first().keeper!!.id)
+        assertTrue(back.deep.isEmpty())
+    }
+
+    @Test
+    fun opensFromAReadOfJustThePhotosInIt() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val p = (1L..40L).map(::photo)
+        val story = CleanupGroup("story", null, listOf(p[6]), repeats = mapOf(7L to p[8]))
+        CleanupCache.write(context, CleanupCache.Saved(listOf(CleanupGroup(Cleanup.SIMILAR, p[0], listOf(p[1]))), emptyList(), listOf(story), listOf(p[10]), listOf(p[11]), listOf(p[12])))
+        var asked = emptyList<Long>()
+        val back = CleanupCache.load(context) { ids -> asked = ids; p.filter { it.id in ids } }!!
+        assertEquals(setOf(1L, 2L, 7L, 9L, 11L, 12L, 13L), asked.toSet())
+        assertEquals("a trip's extra takes know what they repeat", 9L, back.story.single().repeats.getValue(7L).id)
+        assertEquals(listOf(11L, 12L, 13L), (back.rawCopies + back.oldRaws + back.protectedPhotos).map { it.id })
     }
 
     @Test

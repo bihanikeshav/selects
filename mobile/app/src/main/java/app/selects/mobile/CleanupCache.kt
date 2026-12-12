@@ -12,8 +12,21 @@ import org.json.JSONObject
 object CleanupCache {
     private const val FILE = "cleanup-cache.json"
 
-    fun write(context: Context, albums: List<CleanupGroup>, deep: List<CleanupGroup>) {
-        val json = JSONObject().put("albums", encode(albums)).put("deep", encode(deep))
+    /** Everything the tab shows that takes a while to work out. The RAW files and protected photos are those of Free up space. */
+    data class Saved(
+        val albums: List<CleanupGroup>,
+        val deep: List<CleanupGroup>,
+        val story: List<CleanupGroup> = emptyList(),
+        val rawCopies: List<Photo> = emptyList(),
+        val oldRaws: List<Photo> = emptyList(),
+        val protectedPhotos: List<Photo> = emptyList(),
+    )
+
+    fun write(context: Context, saved: Saved) {
+        fun ids(photos: List<Photo>) = JSONArray().apply { photos.forEach { put(it.id) } }
+        val json =
+            JSONObject().put("albums", encode(saved.albums)).put("deep", encode(saved.deep)).put("story", encode(saved.story))
+                .put("rawCopies", ids(saved.rawCopies)).put("oldRaws", ids(saved.oldRaws)).put("protected", ids(saved.protectedPhotos))
         val file = File(context.filesDir, FILE)
         val tmp = File(file.path + ".tmp")
         tmp.writeText(json.toString())
@@ -21,13 +34,32 @@ object CleanupCache {
     }
 
     /** Saved results, with photos that are no longer on the phone left out. */
-    fun read(context: Context, photos: List<Photo>): Pair<List<CleanupGroup>, List<CleanupGroup>>? =
+    fun read(context: Context, photos: List<Photo>): Saved? = load(context) { photos }
+
+    /** The same, asking [find] for only the photos that are in the results: no need to read the whole library first. */
+    fun load(context: Context, find: (List<Long>) -> List<Photo>): Saved? =
         runCatching {
                 val file = File(context.filesDir, FILE)
                 if (!file.isFile) return null
                 val json = JSONObject(file.readText())
-                val byId = photos.associateBy { it.id }
-                decode(json.getJSONArray("albums"), byId) to decode(json.getJSONArray("deep"), byId)
+                val lists = listOf("rawCopies", "oldRaws", "protected").associateWith { k -> json.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getLong(it) } }.orEmpty() }
+                val groups = listOf("albums", "deep", "story").associateWith { json.optJSONArray(it) ?: JSONArray() }
+                val wanted = LinkedHashSet<Long>()
+                lists.values.forEach { wanted += it }
+                groups.values.forEach { a ->
+                    for (i in 0 until a.length()) {
+                        val o = a.getJSONObject(i)
+                        if (!o.isNull("keep")) wanted += o.getLong("keep")
+                        o.getJSONArray("c").let { c -> for (j in 0 until c.length()) wanted += c.getLong(j) }
+                        o.optJSONObject("r")?.let { r -> r.keys().forEach { wanted += r.getLong(it) } }
+                    }
+                }
+                val byId = find(wanted.toList()).associateBy { it.id }
+                fun photos(k: String) = lists.getValue(k).mapNotNull { byId[it] }
+                Saved(
+                    decode(groups.getValue("albums"), byId), decode(groups.getValue("deep"), byId), decode(groups.getValue("story"), byId),
+                    photos("rawCopies"), photos("oldRaws"), photos("protected"),
+                )
             }
             .getOrNull()
 
@@ -60,6 +92,7 @@ object CleanupCache {
                         .put("c", JSONArray().apply { g.candidates.forEach { put(it.id) } })
                         // Each photo's reason, so a pile from the cache still says why.
                         .put("w", JSONObject().apply { g.why.forEach { (id, why) -> put(id.toString(), why) } })
+                        .put("r", JSONObject().apply { g.repeats.forEach { (id, best) -> put(id.toString(), best.id) } })
                 )
             }
         }
@@ -73,7 +106,8 @@ object CleanupCache {
             val candidates = (0 until ids.length()).mapNotNull { byId[ids.getLong(it)] }
             if (candidates.isEmpty() || (!o.isNull("keep") && keeper == null)) continue
             val why = o.optJSONObject("w")?.let { w -> w.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { it to w.getString(k) } }.toMap() }.orEmpty()
-            groups += CleanupGroup(o.getString("k"), keeper, candidates, why)
+            val repeats = o.optJSONObject("r")?.let { r -> r.keys().asSequence().mapNotNull { k -> byId[r.getLong(k)]?.let { k.toLong() to it } }.toMap() }.orEmpty()
+            groups += CleanupGroup(o.getString("k"), keeper, candidates, why, repeats)
         }
         return groups
     }

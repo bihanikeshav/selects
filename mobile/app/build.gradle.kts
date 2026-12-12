@@ -10,8 +10,8 @@ android {
         applicationId = "app.selects.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.3.9"
+        versionCode = 16
+        versionName = "0.3.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
@@ -43,6 +43,9 @@ android {
             useLegacyPackaging = true
             // Qualcomm's drivers for its graphics chip and its older DSP: the app only uses the AI chip (HTP).
             excludes += listOf("**/libQnnGpu.so", "**/libQnnDsp*.so")
+            // What people download leaves out the AI chip's own files, two thirds of the app: a
+            // phone with a Snapdragon fetches the ones for its chip (ml/ChipFiles.kt).
+            if (providers.gradleProperty("phones").isPresent) excludes += listOf("**/libQnnHtpPrepare.so", "**/libQnnHtpV*.so")
         }
     }
 }
@@ -65,6 +68,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
+    // Photos saved smaller, as HEIC.
+    implementation("androidx.heifwriter:heifwriter:1.1.0")
     // Videos: hardware re-encode to 720p and trims (Transformer), and playing a clip.
     implementation("androidx.media3:media3-transformer:1.8.0")
     implementation("androidx.media3:media3-effect:1.8.0")
