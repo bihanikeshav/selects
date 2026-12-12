@@ -1,9 +1,5 @@
 # Product
 
-## Register
-
-product
-
 ## Users
 
 Photographers and travellers making a first pass through selected photos on their phone. The user explicitly chose a standalone app that imports and processes photos on the phone, rather than a desktop companion.
@@ -14,7 +10,7 @@ Carry Selects' local-first review workflow onto Android. Surface useful technica
 
 ## Visual direction
 
-Follow the existing practical, calm Material-style product. Use native typography, photo-led grids, restrained warm neutrals, and the system light or dark theme. People review outside during a trip and indoors later, so respect the device theme rather than forcing one ambient setting.
+Photo-led and quiet, with the photos as the page. Follow the system theme: light and dark are both first-class, because people review outside during a trip and indoors later. Controls are monochrome (white on black in dark, black on white in light); green and red only for keeping and going, and a rare spot of logo yellow. Glass (blur, tint, hairline) only on the floating layer: the tab bar, the top bar once content scrolls under it, action bars, sheets and the viewer chrome; content stays solid. Type is Funnel Display for titles and Bricolage Grotesque for text and labels. Native Android behaviour (Back, predictive back, ripples, switches, sheets) stays. The full system is in DESIGN.md.
 
 ## Interaction principles
 

@@ -1,128 +1,195 @@
 package app.selects.mobile
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Size
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
+import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-const val ANALYSIS_WORK = "selects-analysis"
-
+/**
+ * Detail, exposure and similarity signals for cleanup and album covers.
+ *
+ * Reads Android's cached thumbnails rather than decoding full-size originals, four at a time,
+ * and saves results in batches. Each photo is analyzed once; only changed files are redone.
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class AnalysisWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result =
         withContext(Dispatchers.IO) {
+            val deep = Work.deepRequested(applicationContext)
+            val title = if (deep) "Deep cleanup: checking photos" else "Checking photos"
+            val foreground = tryForeground(Work.progress(applicationContext, title, 0, 0))
+            val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
+            val tracked = Folders.tracked(applicationContext).orEmpty()
+            val decode = Dispatchers.IO.limitedParallelism(4)
             PhotoStore(applicationContext).use { store ->
-                val deadline = System.currentTimeMillis() + 360_000
                 val previous = store.jobs().firstOrNull { it.key == "analysis" }
                 val base =
-                    if (
-                        previous?.stage == "Analyzing detail and similarity" &&
-                            previous.status != "complete"
-                    )
+                    if (previous != null && previous.status == "running" && previous.stage == title)
                         previous.done
                     else 0
                 val total = base + store.queuedCount()
                 var completed = base
                 var lastUpdate = 0L
-                store.progress("analysis", "Analyzing detail and similarity", completed, total)
-                setProgress(workDataOf("done" to 0))
+                store.progress("analysis", title, completed, total)
                 while (true) {
                     coroutineContext.ensureActive()
                     if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
-                    val photo = store.nextQueued() ?: break
-                    try {
-                        val source =
-                            ImageDecoder.createSource(
-                                applicationContext.contentResolver,
-                                photo.uri.toUri(),
-                            )
-                        PhotoProcessor.process(store, photo, source)
-                    } catch (error: kotlinx.coroutines.CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        store.fail(
-                            photo.id,
-                            "Could not read this photo. Check access or try reprocessing.",
-                        )
+                    val batch = store.nextQueuedBatch(48, tracked)
+                    if (batch.isEmpty()) break
+                    val results = coroutineScope {
+                        batch.map { photo -> async(decode) { photo to analyze(photo) } }.awaitAll()
                     }
-                    completed++
-                    if (System.currentTimeMillis() - lastUpdate > 500 || store.queuedCount() == 0) {
-                        store.progress(
-                            "analysis",
-                            "Analyzing detail and similarity",
-                            completed,
-                            total,
-                        )
-                        setProgress(workDataOf("done" to completed))
+                    store.completeBatch(
+                        results.mapNotNull { (photo, result) ->
+                            result?.let { Triple(photo.id, it.first, it.second) }
+                        }
+                    )
+                    store.failBatch(
+                        results.filter { it.second == null }.map { it.first.id },
+                        "Could not read this photo.",
+                    )
+                    completed += batch.size
+                    if (System.currentTimeMillis() - lastUpdate > 700) {
+                        store.progress("analysis", title, completed, total)
+                        if (foreground)
+                            setForeground(Work.progress(applicationContext, title, completed, total))
                         lastUpdate = System.currentTimeMillis()
                     }
                 }
-                // Exact matches require unredacted original bytes. Never call redacted GPS variants
-                // byte-identical.
-                val canReadOriginal =
-                    Build.VERSION.SDK_INT < 29 || MediaAccess.location(applicationContext)
-                val candidates = if (canReadOriginal) store.hashCandidates() else emptyList()
-                candidates.forEachIndexed { index, photo ->
-                    coroutineContext.ensureActive()
-                    if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
-                    try {
-                        val uri =
-                            if (Build.VERSION.SDK_INT >= 29)
-                                MediaStore.setRequireOriginal(photo.uri.toUri())
-                            else photo.uri.toUri()
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        applicationContext.contentResolver.openInputStream(uri)?.use { stream ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                coroutineContext.ensureActive()
-                                val count = stream.read(buffer)
-                                if (count < 0) break
-                                digest.update(buffer, 0, count)
-                            }
-                        } ?: throw java.io.IOException("Unavailable")
-                        val current = MediaAccess.selected(applicationContext, photo.uri.toUri())
-                        if (current.bytes == photo.bytes && current.modified == photo.modified)
-                            store.saveHash(
-                                photo.id,
-                                digest.digest().joinToString("") { "%02x".format(it) },
-                            )
-                        else
-                            store.upsert(
-                                current,
-                                "changed-during-analysis",
-                                if (MediaAccess.location(applicationContext)) 2 else 1,
-                            )
-                    } catch (error: kotlinx.coroutines.CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        /* A readable preview remains useful. Retry hashing on the next analysis run. */
-                    }
-                    if (
-                        System.currentTimeMillis() - lastUpdate > 500 ||
-                            index == candidates.lastIndex
-                    ) {
-                        store.progress(
-                            "analysis",
-                            "Verifying identical files",
-                            index + 1,
-                            candidates.size,
-                        )
-                        setProgress(workDataOf("hashes" to index + 1))
-                        lastUpdate = System.currentTimeMillis()
-                    }
+                hashSameSizePhotos(store, deadline)?.let { return@withContext it }
+                store.progress("analysis", "Photos checked", completed, total, "complete")
+                // On-device models read the checked photos next (no-op without models).
+                Work.smarts(applicationContext)
+                if (deep) {
+                    Work.setDeepRequested(applicationContext, false)
+                    val suggestions = Cleanup.suggestions(store.catalog())
+                    val count = suggestions.sumOf { it.candidates.size }
+                    val bytes = suggestions.flatMap { it.candidates }.sumOf { it.bytes }
+                    Work.done(
+                        applicationContext,
+                        "Deep cleanup is ready",
+                        if (count == 0) "No duplicates or blurry photos found."
+                        else "%,d photos to review, %s".format(count, formatBytes(bytes)),
+                    )
                 }
-                if (store.queuedCount() > 0) return@withContext Result.retry()
-                store.progress("analysis", "Analysis complete", completed, total, "complete")
                 Result.success()
             }
         }
+
+    private fun analyze(photo: Photo): Pair<Quality, VisualSignature>? =
+        try {
+            val bitmap = thumbnail(photo)
+            try {
+                PhotoAnalysis.analyze(bitmap)
+            } finally {
+                bitmap.recycle()
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+
+    /** Android's thumbnail cache is far faster than decoding a 50 to 200 megapixel original. */
+    private fun thumbnail(photo: Photo): Bitmap {
+        val uri = photo.uri.toUri()
+        if (Build.VERSION.SDK_INT >= 29 && MediaAccess.direct(uri))
+            return applicationContext.contentResolver.loadThumbnail(uri, Size(PREVIEW, PREVIEW), null)
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(applicationContext.contentResolver, uri)) {
+            decoder,
+            info,
+            _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val scale = (PREVIEW.toDouble() / max(info.size.width, info.size.height)).coerceAtMost(1.0)
+            decoder.setTargetSize(
+                max(3, (info.size.width * scale).toInt()),
+                max(3, (info.size.height * scale).toInt()),
+            )
+        }
+    }
+
+    /**
+     * Exact duplicates need byte-identical originals. Only photos sharing a file size are
+     * hashed, and hashes are kept until the file changes.
+     */
+    private suspend fun hashSameSizePhotos(store: PhotoStore, deadline: Long): Result? {
+        // Unredacted originals need photo-location access; redacted copies are not identical.
+        if (Build.VERSION.SDK_INT >= 29 && !MediaAccess.location(applicationContext)) return null
+        val candidates = store.hashCandidates()
+        var lastUpdate = 0L
+        candidates.forEachIndexed { index, photo ->
+            coroutineContext.ensureActive()
+            if (System.currentTimeMillis() > deadline) return Result.retry()
+            try {
+                val uri =
+                    if (Build.VERSION.SDK_INT >= 29) MediaStore.setRequireOriginal(photo.uri.toUri())
+                    else photo.uri.toUri()
+                val digest = MessageDigest.getInstance("SHA-256")
+                applicationContext.contentResolver.openInputStream(uri)?.use { stream ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                } ?: throw java.io.IOException("Unavailable")
+                val current = MediaAccess.selected(applicationContext, photo.uri.toUri())
+                if (current.bytes == photo.bytes && current.modified == photo.modified)
+                    store.saveHash(photo.id, digest.digest().joinToString("") { "%02x".format(it) })
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Retried on the next run.
+            }
+            if (System.currentTimeMillis() - lastUpdate > 700 || index == candidates.lastIndex) {
+                store.progress("analysis", "Finding exact copies", index + 1, candidates.size)
+                lastUpdate = System.currentTimeMillis()
+            }
+        }
+        return null
+    }
+
+    companion object {
+        /** Matches the preview size the detail thresholds were calibrated on. */
+        const val PREVIEW = 640
+    }
 }
+
+/** Reads pixels from a bounded preview. Never writes to the original. */
+internal object PhotoAnalysis {
+    fun analyze(bitmap: Bitmap): Pair<Quality, VisualSignature> {
+        val software =
+            if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            else bitmap
+        try {
+            val pixels = IntArray(software.width * software.height)
+            software.getPixels(pixels, 0, software.width, 0, 0, software.width, software.height)
+            return QualityAnalyzer.analyze(software.width, software.height, pixels) to
+                VisualFingerprint.create(software.width, software.height, pixels)
+        } finally {
+            if (software !== bitmap) software.recycle()
+        }
+    }
+}
+
+fun formatBytes(bytes: Long): String =
+    when {
+        bytes >= 1_073_741_824 -> "%.1f GB".format(bytes / 1_073_741_824.0)
+        bytes >= 1_048_576 -> "%.0f MB".format(bytes / 1_048_576.0)
+        else -> "${bytes / 1024} KB"
+    }

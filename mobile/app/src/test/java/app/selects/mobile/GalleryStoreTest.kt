@@ -98,15 +98,31 @@ class GalleryStoreTest {
     }
 
     @Test
-    fun scanIsStagedUntilGroupsAreConfirmedAndRepeatScanIsIdempotent() {
-        store.upsert(entry(1), "first")
+    fun repeatScanIsIdempotentAndAnalysisIsQueuedExplicitly() {
+        val id = store.upsert(entry(1), "first")
         store.upsert(entry(1), "second")
         assertEquals(1, store.catalog().size)
-        assertTrue(store.photos().isEmpty())
         assertNull(store.nextQueued())
-        store.confirmGroups(SmartGrouping.suggest(store.catalog()))
-        assertEquals(1, store.photos().size)
-        assertNotNull(store.nextQueued())
+        store.queueAnalysis(listOf(id))
+        assertEquals(listOf(id), store.nextQueuedBatch(10, emptySet()).map { it.id })
+    }
+
+    @Test
+    fun trackedFoldersAreAnalyzedFirst() {
+        val other = store.upsert(entry(1), "first")
+        val camera = store.upsert(entry(2).copy(albumId = "camera"), "first")
+        store.queueAnalysis(listOf(other, camera))
+        assertEquals(listOf(camera, other), store.nextQueuedBatch(10, setOf("camera")).map { it.id })
+    }
+
+    @Test
+    fun albumNamesPersistAndCanBeCleared() {
+        store.renameAlbum("trip:2025-03-16", "  Egypt with Asha  ")
+        store.close()
+        store = PhotoStore(context)
+        assertEquals(mapOf("trip:2025-03-16" to "Egypt with Asha"), store.albumNames())
+        store.renameAlbum("trip:2025-03-16", null)
+        assertTrue(store.albumNames().isEmpty())
     }
 
     @Test

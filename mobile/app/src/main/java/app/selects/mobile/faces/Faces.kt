@@ -1,0 +1,162 @@
+package app.selects.mobile.faces
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import app.selects.mobile.AppSettings
+import app.selects.mobile.Photo
+import app.selects.mobile.Work
+
+/** One face in a photo, for avatars, "subject sharp" checks and per-person eye checks. */
+data class FaceBox(
+    val faceId: Long,
+    /** Null for a face that belongs to no one yet (a stranger, or too small to tell). */
+    val personId: Long?,
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float,
+    val score: Float,
+    /** Probability both eyes are closed, null when it cannot be judged (sunglasses, too small, turned away). */
+    val eyesClosed: Float?,
+    /** Longer side in pixels of the 1024 px preview. */
+    val px: Int,
+)
+
+/**
+ * Face signals for one photo.
+ *
+ * [faces] counts clear faces (at least [Faces.COUNT_PX] px in a 1024 px preview), not tiny
+ * passers-by. [people] are known people in the photo (P1, P2... or named). [hasMe] is null when no
+ * owner is known yet (see [Faces.me]). [eyesClosed] counts clear faces with both eyes closed.
+ * [myEyesClosed] is null when the owner is not in the photo or their eyes cannot be judged.
+ */
+data class FaceInfo(
+    val faces: Int,
+    val people: List<Long>,
+    val hasMe: Boolean?,
+    val eyesClosed: Int,
+    val myEyesClosed: Boolean?,
+    val boxes: List<FaceBox>,
+)
+
+/** The owner: confirmed by them, or else suggested (the most photographed person). */
+data class Me(val person: Person, val confirmed: Boolean)
+
+/**
+ * Faces and people, for culling, stories and the People screen. Everything here reads faces.db;
+ * photos the face pass has not read yet are absent from [faceSignals].
+ */
+object Faces {
+    const val WORK = "selects-faces"
+    const val NOTIFICATION = 4
+
+    /** Faces smaller than this are passers-by: kept with a box, but not counted. */
+    const val COUNT_PX = 28
+
+    /**
+     * Eyes count as closed at this probability. Checked by eye on 435 trip faces: above it are
+     * closed eyes, laughing squints and faces looking down; just below 0.6 were mostly open.
+     */
+    const val CLOSED = 0.6f
+
+    /**
+     * Finds faces in photos the face pass has not read. Safe to call often: a queued or running
+     * pass is kept. Waits for the charger when the owner asked for that; does nothing while paused
+     * or until the face models are installed.
+     */
+    fun start(context: Context) {
+        if (Work.paused(context)) return
+        if (!FaceModels.ready(context)) return
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(
+                WORK,
+                ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<FaceWorker>()
+                    .setConstraints(Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build())
+                    .build(),
+            )
+    }
+
+    fun stop(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(WORK)
+    }
+
+    /** Face boxes per photo, biggest first. */
+    fun facesIn(context: Context, photoIds: Collection<Long>): Map<Long, List<Face>> = FaceStore(context).use { it.faces(photoIds) }
+
+    fun faceSignals(context: Context, photos: List<Photo>): Map<Long, FaceInfo> =
+        FaceStore(context).use { store -> faceSignals(store, photos.map { it.id }) }
+
+    fun faceSignals(store: FaceStore, photoIds: Collection<Long>): Map<Long, FaceInfo> {
+        if (photoIds.isEmpty()) return emptyMap()
+        val done = store.doneAmong(photoIds)
+        val read = photoIds.filter { it in done }
+        if (read.isEmpty()) return emptyMap()
+        val faces = store.faces(read)
+        val people = store.people(all = true).associateBy { it.id }
+        val me = store.me()?.first?.id
+        return read.associateWith { id ->
+            // Statues and paintings have faces, but nobody is in the photo because of them.
+            val list = faces[id].orEmpty().filter { f -> f.personId?.let { people[it]?.art } != true }
+            val clear = list.filter { it.px >= COUNT_PX }
+            val known = list.mapNotNull { it.personId }.filter { people[it]?.known == true }.distinct()
+            val mine = if (me == null) emptyList() else list.filter { it.personId == me }
+            FaceInfo(
+                faces = clear.size,
+                people = known,
+                hasMe = if (me == null) null else mine.isNotEmpty(),
+                eyesClosed = clear.count { (it.eyesClosed ?: 0f) >= CLOSED },
+                myEyesClosed = mine.mapNotNull { it.eyesClosed }.maxOrNull()?.let { it >= CLOSED },
+                boxes = list.map { FaceBox(it.id, it.personId, it.x, it.y, it.w, it.h, it.score, it.eyesClosed, it.px) },
+            )
+        }
+    }
+
+    /** People to show, most photographed first (the owner first once confirmed). */
+    fun people(context: Context, all: Boolean = false): List<Person> = FaceStore(context).use { it.people(all) }
+
+    /** Who is in each photo. */
+    fun peopleIn(context: Context, photoIds: Collection<Long>): Map<Long, List<PersonRef>> = FaceStore(context).use { it.peopleIn(photoIds) }
+
+    /** Photo ids this person is in. */
+    fun photosOf(context: Context, personId: Long): List<Long> = FaceStore(context).use { it.photosOf(personId) }
+
+    /** The owner, or the suggestion (P1) until they confirm. */
+    fun me(context: Context): Me? = FaceStore(context).use { s -> s.me()?.let { (p, confirmed) -> Me(p, confirmed) } }
+
+    fun setMe(context: Context, personId: Long?) = FaceStore(context).use { it.setMe(personId) }
+
+    fun rename(context: Context, personId: Long, name: String?) = FaceStore(context).use { it.rename(personId, name) }
+
+    fun merge(context: Context, keep: Long, drop: Long) = FaceStore(context).use { it.merge(keep, drop) }
+
+    fun hide(context: Context, personId: Long, hidden: Boolean = true) = FaceStore(context).use { it.hide(personId, hidden) }
+
+    fun setKind(context: Context, personId: Long, kind: String?) = FaceStore(context).use { it.setKind(personId, kind) }
+
+    fun showAgain(context: Context, personId: Long) = FaceStore(context).use { it.showAgain(personId) }
+
+    /** Photos where this person is the only one clearly there. */
+    fun onlyPhotosOf(context: Context, personId: Long): List<Long> = FaceStore(context).use { it.onlyPhotosOf(personId) }
+
+    fun hidden(context: Context): List<Person> = FaceStore(context).use { it.hiddenPeople() }
+
+    /** Pairs of people who are probably one person: (a, b, how alike). */
+    fun mergeSuggestions(context: Context): List<Triple<Long, Long, Float>> = FaceStore(context).use { it.mergeSuggestions() }
+
+    fun strangerPhotos(context: Context): List<Long> = FaceStore(context).use { it.strangerPhotos() }
+
+    fun similarTo(context: Context, personId: Long): List<Pair<Long, Float>> = FaceStore(context).use { it.similarTo(personId) }
+
+    fun notSame(context: Context, a: Long, b: Long) = FaceStore(context).use { it.notSame(a, b) }
+
+    /** Takes one face out of its person (null) or gives it to another; clustering leaves it there. */
+    fun moveFace(context: Context, faceId: Long, personId: Long?) = FaceStore(context).use { it.moveFace(faceId, personId) }
+
+    /** A face for an avatar: photo id plus box. */
+    fun cover(context: Context, personId: Long): Face? =
+        FaceStore(context).use { s -> s.person(personId)?.coverFaceId?.let { s.face(it) } }
+}

@@ -3,6 +3,7 @@ package app.selects.mobile
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.File
@@ -35,6 +36,10 @@ data class Photo(
     val aspect: Double = 0.0,
     val metadataVersion: Int = 0,
     val relativePath: String = "",
+    /** Samsung's burst group id from the SEF trailer: frames sharing it are one burst. */
+    val burstId: String? = null,
+    /** The Samsung camera marked this frame as its burst's best. */
+    val burstBest: Boolean = false,
 )
 
 data class MediaEntry(
@@ -49,6 +54,8 @@ data class MediaEntry(
     val longitude: Double? = null,
     val metadataRead: Boolean = false,
     val relativePath: String = "",
+    val burstId: String? = null,
+    val burstBest: Boolean = false,
 )
 
 data class JobProgress(
@@ -62,7 +69,7 @@ data class JobProgress(
         get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
 }
 
-class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", null, 3) {
+class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", null, 6) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -77,11 +84,54 @@ class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", nul
         db.execSQL("CREATE INDEX photos_status ON photos(status,id)")
         gallerySchema(db)
         pathSchema(db)
+        albumSchema(db)
+        app.selects.mobile.ml.SmartsStore.createTable(db)
+        burstSchema(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) gallerySchema(db)
         if (oldVersion < 3) pathSchema(db)
+        if (oldVersion < 4) albumSchema(db)
+        // Model results (quality, aesthetics, SigLIP embedding, tags), one row per photo.
+        if (oldVersion < 5) app.selects.mobile.ml.SmartsStore.createTable(db)
+        // Samsung SEF bursts; filled by the next scan (metadata version 3/4), nothing else is redone.
+        if (oldVersion < 6) burstSchema(db)
+    }
+
+    /** Idempotent: a column that already exists is left alone. */
+    private fun burstSchema(db: SQLiteDatabase) {
+        val existing =
+            db.rawQuery("PRAGMA table_info(photos)", null).use { c ->
+                buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
+            }
+        if ("burst_id" !in existing) db.execSQL("ALTER TABLE photos ADD COLUMN burst_id TEXT")
+        if ("burst_best" !in existing)
+            db.execSQL("ALTER TABLE photos ADD COLUMN burst_best INTEGER NOT NULL DEFAULT 0")
+    }
+
+    /** Names people give albums, keyed by the album's stable key. */
+    private fun albumSchema(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS album_names (key TEXT PRIMARY KEY, name TEXT NOT NULL)")
+    }
+
+    fun albumNames(): Map<String, String> =
+        readableDatabase.rawQuery("SELECT key,name FROM album_names", null).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1)) }
+        }
+
+    fun renameAlbum(key: String, name: String?) {
+        if (name.isNullOrBlank()) writableDatabase.delete("album_names", "key=?", arrayOf(key))
+        else
+            writableDatabase.insertWithOnConflict(
+                "album_names",
+                null,
+                ContentValues().apply {
+                    put("key", key)
+                    put("name", name.trim().take(80))
+                },
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
     }
 
     private fun pathSchema(db: SQLiteDatabase) {
@@ -161,6 +211,8 @@ class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", nul
             d("aspect") ?: 0.0,
             n("metadata_version").toInt(),
             s("relative_path")!!,
+            s("burst_id"),
+            n("burst_best") == 1L,
         )
     }
 
@@ -172,6 +224,22 @@ class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", nul
     fun photos(): List<Photo> = query("WHERE present=1 AND imported=1 ORDER BY score DESC,id")
 
     fun catalog(): List<Photo> = query("WHERE present=1 ORDER BY taken,id")
+
+    /** Every gallery folder once: bucket id to (name, relative path). Cheap. */
+    fun folderPaths(): Map<String, Pair<String, String>> =
+        readableDatabase
+            .rawQuery("SELECT album_id,album,relative_path FROM photos WHERE present=1 AND source='gallery' GROUP BY album_id", null)
+            .use { c ->
+                val result = HashMap<String, Pair<String, String>>()
+                while (c.moveToNext()) result[c.getString(0) ?: ""] = (c.getString(1) ?: "") to (c.getString(2) ?: "")
+                result
+            }
+
+    /** Just these photos, in [catalog] order: a quick first screen before the whole library loads. */
+    fun photosById(ids: Collection<Long>): List<Photo> =
+        ids.distinct().chunked(900).flatMap { chunk ->
+            query("WHERE present=1 AND id IN (${chunk.joinToString(",")})")
+        }.sortedWith(compareBy({ it.taken }, { it.id }))
 
     fun find(uri: String): Photo? = query("WHERE uri=?", arrayOf(uri)).firstOrNull()
 
@@ -233,6 +301,15 @@ class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", nul
                 put("present", 1)
                 put("seen", seen)
                 put("metadata_version", metadataVersion)
+                // Burst fields come with a metadata read (fresh or cached); otherwise they are
+                // kept, unless the file changed.
+                if (e.metadataRead) {
+                    put("burst_id", e.burstId)
+                    put("burst_best", if (e.burstBest) 1 else 0)
+                } else if (changed) {
+                    putNull("burst_id")
+                    put("burst_best", 0)
+                }
                 if (old == null) {
                     put("imported", 0)
                     put("status", "catalog")
@@ -255,6 +332,7 @@ class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", nul
             }
         return if (old == null) writableDatabase.insertOrThrow("photos", null, values)
         else {
+            if (changed) app.selects.mobile.ml.SmartsStore.forget(writableDatabase, old.id)
             writableDatabase.update("photos", values, "id=?", arrayOf(old.id.toString()))
             old.id
         }
@@ -270,22 +348,25 @@ class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", nul
         )
     }
 
-    fun confirmGroups(groups: List<SmartGroup>) = transaction {
-        groups.forEach { g ->
-            g.photos.forEach { p ->
-                writableDatabase.update(
-                    "photos",
-                    ContentValues().apply {
-                        put("imported", 1)
-                        put("collection", g.name)
-                    },
-                    "id=?",
-                    arrayOf(p.id.toString()),
-                )
-                queue(p.id)
-            }
-        }
+    /** Queues photos that have no current analysis. Analyzed photos are never read again. */
+    fun queueAnalysis(ids: Collection<Long>) = transaction { ids.forEach(::queue) }
+
+    /** Tracked folders first, so albums and their cleanup are ready before a deep scan. */
+    fun nextQueuedBatch(limit: Int, priorityFolders: Set<String>): List<Photo> {
+        val priority =
+            if (priorityFolders.isEmpty()) ""
+            else
+                "album_id IN (" +
+                    priorityFolders.joinToString(",") { DatabaseUtils.sqlEscapeString(it) } +
+                    ") DESC, "
+        return query("WHERE status='queued' AND present=1 ORDER BY ${priority}taken DESC LIMIT $limit")
     }
+
+    fun completeBatch(results: List<Triple<Long, Quality, VisualSignature>>) = transaction {
+        results.forEach { (id, quality, signature) -> complete(id, null, quality, signature) }
+    }
+
+    fun failBatch(ids: List<Long>, message: String) = transaction { ids.forEach { fail(it, message) } }
 
     private fun queue(id: Long) {
         writableDatabase.execSQL(

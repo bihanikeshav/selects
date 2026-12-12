@@ -110,7 +110,7 @@ class CleanupTest {
     }
 
     @Test
-    fun keeperInAnyGroupIsProtectedAcrossAllSelectionPaths() {
+    fun aSetNeverLosesEveryPhotoAcrossAllSelectionPaths() {
         val keeper = photo(1)
         val other = photo(2)
         val groups =
@@ -118,7 +118,17 @@ class CleanupTest {
                 CleanupGroup("Exact duplicates", keeper, listOf(other)),
                 CleanupGroup("Similar photos", other, listOf(keeper)),
             )
-        assertTrue(Cleanup.allowedSelection(groups, setOf(1, 2)).isEmpty())
+        // Ticking both can never clear both: one photo of each set stays.
+        assertTrue(Cleanup.allowedSelection(groups, setOf(1, 2)).size <= 1)
+        // A keeper nobody ticked stays even when it is a candidate elsewhere.
+        assertEquals(listOf(2L), Cleanup.allowedSelection(listOf(CleanupGroup("Exact duplicates", keeper, listOf(other))), setOf(2)).map { it.id })
+    }
+
+    @Test
+    fun theOwnerCanKeepAnotherPhotoOfASetInstead() {
+        val set = CleanupGroup(Cleanup.SIMILAR, photo(1), listOf(photo(2), photo(3)))
+        // Photo 2 chosen as keeper: 1 and 3 ticked to go.
+        assertEquals(listOf(1L, 3L), Cleanup.allowedSelection(listOf(set), setOf(1, 3)).map { it.id })
     }
 
     @Test
@@ -132,5 +142,68 @@ class CleanupTest {
             val expected = values.filterValues { java.lang.Long.bitCount(it xor changed) <= 5 }.keys
             assertEquals(expected, index.matches(changed, 5).toSet())
         }
+    }
+
+    @Test
+    fun onlyScreenshotsOlderThanAMonthAreSuggestedAndKeptOnesStay() {
+        val now = 100 * 86_400_000L
+        fun shot(id: Long, daysAgo: Long, decision: String = "unreviewed") =
+            photo(id, decision = decision).copy(
+                status = "catalog",
+                album = "Screenshots",
+                relativePath = "DCIM/Screenshots/",
+                taken = now - daysAgo * 86_400_000L,
+                visualHash = null,
+            )
+        val groups = Cleanup.suggestions(listOf(shot(1, 40), shot(2, 3), shot(3, 90, "keep")), now)
+        assertEquals(listOf(1L), groups.single { it.kind == Cleanup.SCREENSHOTS }.candidates.map { it.id })
+    }
+
+    @Test
+    fun mostlyBlackOrBlownOutPhotosAreTheirOwnCategory() {
+        val dark = photo(1, color = "000000").copy(clipped = 0.8)
+        val groups = Cleanup.suggestions(listOf(dark, photo(2, color = "eeeeee")))
+        assertEquals(listOf(1L), groups.single { it.kind == Cleanup.EXPOSURE }.candidates.map { it.id })
+    }
+
+    @Test
+    fun lookalikesInAnotherFolderAreResavesNotBursts() {
+        val camera = photo(1).copy(album = "Camera", albumId = "camera", taken = 1_000)
+        val burst = photo(2).copy(album = "Camera", albumId = "camera", taken = 61_000)
+        val whatsapp = photo(3).copy(album = "WhatsApp Images", albumId = "wa", taken = 1_000)
+        val groups = Cleanup.suggestions(listOf(camera, burst, whatsapp))
+        assertEquals(listOf(2L), groups.single { it.kind == Cleanup.SIMILAR }.candidates.map { it.id })
+        assertEquals(listOf(3L), groups.single { it.kind == Cleanup.RESAVED }.candidates.map { it.id })
+        assertEquals(1L, groups.single { it.kind == Cleanup.RESAVED }.keeper?.id)
+    }
+
+    @Test
+    fun screenshotsAndGraphicsAreOnlyMatchedAsExactCopies() {
+        val shot = photo(1).copy(album = "Screenshots", relativePath = "DCIM/Screenshots/", aspect = 0.46)
+        val forwarded = photo(2).copy(album = "WhatsApp Images", albumId = "wa", aspect = 0.46)
+        val png = photo(3).copy(name = "widget.png")
+        val png2 = photo(4).copy(name = "widget-2.png")
+        val groups = Cleanup.suggestions(listOf(shot, forwarded, png, png2))
+        assertTrue(groups.none { it.kind == Cleanup.SIMILAR || it.kind == Cleanup.RESAVED })
+        val copies = Cleanup.suggestions(listOf(shot.copy(sha = "x"), forwarded.copy(sha = "x")))
+        assertEquals(Cleanup.EXACT, copies.single().kind)
+    }
+
+    @Test
+    fun whitePagesAreNotBadExposureAndNeedNearExactMatches() {
+        val page = photo(1, color = "ffffff").copy(clipped = 0.9, album = "WhatsApp Images", albumId = "wa")
+        val otherPage = photo(2, color = "fafafa").copy(clipped = 0.9, album = "WhatsApp Images", albumId = "wa", visualHash = "7")
+        val groups = Cleanup.suggestions(listOf(page, otherPage))
+        assertTrue(groups.none { it.kind == Cleanup.EXPOSURE })
+        assertTrue(groups.none { it.kind == Cleanup.SIMILAR || it.kind == Cleanup.RESAVED })
+    }
+
+    @Test
+    fun chatImagesFromTheSameTemplateAreNotCopies() {
+        val poster = photo(1).copy(album = "WhatsApp Images", albumId = "wa", visualHash = "f")
+        val nextWeek = photo(2).copy(album = "WhatsApp Images", albumId = "wa", visualHash = "ff", taken = 9_000_000_000)
+        val reforward = photo(3).copy(album = "WhatsApp Images", albumId = "wa", visualHash = "f", taken = 9_000_000_000)
+        val groups = Cleanup.suggestions(listOf(poster, nextWeek, reforward))
+        assertEquals(listOf(3L), groups.flatMap { it.candidates }.map { it.id })
     }
 }

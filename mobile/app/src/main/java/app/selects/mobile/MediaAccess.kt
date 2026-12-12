@@ -49,9 +49,10 @@ object MediaAccess {
             Build.VERSION.SDK_INT >= 34 ->
                 arrayOf(
                     Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VIDEO,
                     Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
                 )
-            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
             else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
 
@@ -70,10 +71,26 @@ object MediaAccess {
                     Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
                 ) == PackageManager.PERMISSION_GRANTED)
 
+    /** Videos readable (Clean up's Big videos). Asked for together with photos. */
+    fun videos(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
+
+    /** Only the video permission, for an app that already has photos. */
+    fun videoPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+
     fun location(context: Context): Boolean =
         Build.VERSION.SDK_INT < 29 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_MEDIA_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
+
+    /** A MediaStore video, whose thumbnail Android makes the same way as a photo's. */
+    fun video(uri: Uri): Boolean =
+        uri.authority == MediaStore.AUTHORITY &&
+            uri.pathSegments.let { it.size >= 4 && it[it.size - 3] == "video" && it[it.size - 2] == "media" && it.last().toLongOrNull() != null }
 
     fun direct(uri: Uri): Boolean =
         uri.authority == MediaStore.AUTHORITY &&
@@ -174,6 +191,26 @@ object MediaAccess {
             } ?: MediaEntry(uri.toString(), "Photo", album = "Selected photos")
     }
 
+    /**
+     * Metadata versions: 1 dates, 2 dates and location (both before SEF); 3 dates and the
+     * Samsung SEF trailer, 4 dates, location and SEF. A row below the scan's version is read
+     * again, but only for what it lacks: rows at 1 or 2 get just the SEF tail read.
+     */
+    fun metadataVersion(locationAllowed: Boolean): Int = if (locationAllowed) 4 else 3
+
+    internal fun hasLocation(version: Int): Boolean = version == 2 || version >= 4
+
+    internal fun hasSef(version: Int): Boolean = version >= 3
+
+    /** The SEF trailer of a camera JPEG/HEIC, or null (not a candidate, or no trailer). */
+    private fun sef(context: Context, entry: MediaEntry, original: Uri): Sef? =
+        if (SamsungSef.candidate(entry.name, entry.relativePath, entry.album))
+            SamsungSef.read(context, original)
+        else null
+
+    private fun MediaEntry.withSef(sef: Sef?): MediaEntry =
+        copy(burstId = sef?.burstId, burstBest = sef?.burstBest == true)
+
     fun metadata(
         context: Context,
         entry: MediaEntry,
@@ -181,20 +218,39 @@ object MediaAccess {
         locationAllowed: Boolean = location(context),
         readOriginal: Boolean = true,
     ): MediaEntry {
-        val version = if (locationAllowed) 2 else 1
-        if (
-            old != null &&
-                old.bytes == entry.bytes &&
-                old.modified == entry.modified &&
-                old.metadataVersion >= version
-        )
-            return entry.copy(
-                taken = entry.taken.takeIf { it > 0 } ?: old.taken,
-                latitude = old.latitude,
-                longitude = old.longitude,
+        val version = metadataVersion(locationAllowed)
+        val fresh = old != null && old.bytes == entry.bytes && old.modified == entry.modified
+        fun cached(o: Photo) =
+            entry.copy(
+                taken = entry.taken.takeIf { it > 0 } ?: o.taken,
+                latitude = o.latitude,
+                longitude = o.longitude,
+                burstId = o.burstId,
+                burstBest = o.burstBest,
                 metadataRead = true,
             )
-        if (!locationAllowed && entry.taken > 0) return entry.copy(metadataRead = true)
+        if (fresh && old!!.metadataVersion >= version) return cached(old)
+        val candidate = SamsungSef.candidate(entry.name, entry.relativePath, entry.album)
+        val uri = Uri.parse(entry.uri)
+        val original =
+            if (Build.VERSION.SDK_INT >= 29 && locationAllowed && direct(uri))
+                MediaStore.setRequireOriginal(uri)
+            else uri
+        // Dates and location are current; only the SEF trailer is missing (backfill): one small
+        // read at the end of the file, no EXIF parse.
+        if (
+            fresh &&
+                (!locationAllowed || hasLocation(old!!.metadataVersion)) &&
+                !hasSef(old!!.metadataVersion)
+        ) {
+            if (!candidate) return cached(old).copy(burstId = null, burstBest = false)
+            if (!readOriginal) return entry.copy(taken = entry.taken.takeIf { it > 0 } ?: old.taken)
+            return cached(old).withSef(sef(context, entry, original))
+        }
+        if (!locationAllowed && entry.taken > 0) {
+            if (!candidate) return entry.copy(metadataRead = true)
+            if (readOriginal) return entry.withSef(sef(context, entry, original)).copy(metadataRead = true)
+        }
         if (!readOriginal)
             return entry.copy(
                 taken =
@@ -203,11 +259,6 @@ object MediaAccess {
                         ?: entry.modified * 1000
             )
         return try {
-            val uri = Uri.parse(entry.uri)
-            val original =
-                if (Build.VERSION.SDK_INT >= 29 && locationAllowed && direct(uri))
-                    MediaStore.setRequireOriginal(uri)
-                else uri
             fun read(exif: ExifInterface): MediaEntry {
                 val gps = if (locationAllowed) exif.latLong else null
                 return entry.copy(
@@ -225,7 +276,8 @@ object MediaAccess {
             }
             val result =
                 context.contentResolver.openInputStream(original)?.use { read(ExifInterface(it)) }
-            result ?: entry.copy(taken = entry.taken.takeIf { it > 0 } ?: entry.modified * 1000)
+            result?.withSef(sef(context, entry, original))
+                ?: entry.copy(taken = entry.taken.takeIf { it > 0 } ?: entry.modified * 1000)
         } catch (_: Exception) {
             entry.copy(taken = entry.taken.takeIf { it > 0 } ?: entry.modified * 1000)
         }

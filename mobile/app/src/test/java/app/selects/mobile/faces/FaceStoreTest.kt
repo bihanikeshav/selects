@@ -1,0 +1,248 @@
+package app.selects.mobile.faces
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.selects.mobile.ml.Float16
+import java.util.Random
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class FaceStoreTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private lateinit var store: FaceStore
+    private val random = Random(3)
+
+    @Before
+    fun setup() {
+        context.deleteDatabase(FaceStore.DB_NAME)
+        store = FaceStore(context)
+    }
+
+    @After
+    fun cleanup() = store.close()
+
+    private fun identity() = FaceClustering.unit(FloatArray(128) { random.nextGaussian().toFloat() })
+
+    private fun like(who: FloatArray): FloatArray {
+        val noise = FaceClustering.unit(FloatArray(128) { random.nextGaussian().toFloat() })
+        return FaceClustering.unit(FloatArray(128) { who[it] + 0.8f * noise[it] })
+    }
+
+    private fun newFace(embedding: FloatArray?, px: Int = 80, closed: Float = 0.1f, sunglasses: Float = 0f, x: Float = 0.4f) =
+        NewFace(x, 0.3f, 0.1f, 0.15f, 0.9f, px, 0.1f, embedding, 1f - closed, 1f - closed, sunglasses, 0f, 0f)
+
+    /** Saves photos with faces of the given identities and clusters them. */
+    private fun library(vararg photos: List<FloatArray>): List<Long> {
+        val ids = photos.indices.map { 100L + it }
+        store.save(photos.mapIndexed { i, who -> PhotoFaces(ids[i], 1, who.mapIndexed { k, e -> newFace(like(e), x = 0.1f + 0.3f * k) }) })
+        FaceWorker.cluster(store, refine = true)
+        return ids
+    }
+
+    @Test
+    fun savesAndLoadsFaces() {
+        val e = identity()
+        val ids = store.save(listOf(PhotoFaces(1, 42, listOf(newFace(e, closed = 0.9f), newFace(null, px = 18))), PhotoFaces(2, 7, emptyList())))
+        assertEquals(2, ids.getValue(1).size)
+        assertEquals(mapOf(1L to 42L, 2L to 7L), store.done())
+        val faces = store.faces(listOf(1, 2), withEmbedding = true)
+        assertEquals(setOf(1L), faces.keys)
+        val first = faces.getValue(1).first { it.embedding != null }
+        assertEquals(0.9f, first.eyesClosed!!, 1e-6f)
+        assertEquals(0.4f, first.x, 1e-6f)
+        // Float16 storage keeps unit embeddings within half precision.
+        for (i in e.indices) assertEquals(e[i], first.embedding!![i], 1e-3f)
+        // Saving a photo again replaces its faces.
+        store.save(listOf(PhotoFaces(1, 43, listOf(newFace(e)))))
+        assertEquals(1, store.faces(listOf(1)).getValue(1).size)
+        assertEquals(43L, store.done().getValue(1))
+        store.forget(listOf(1))
+        assertTrue(store.faces(listOf(1)).isEmpty())
+        assertFalse(1L in store.done())
+    }
+
+    @Test
+    fun sunglassesHideTheEyes() {
+        store.save(listOf(PhotoFaces(1, 1, listOf(newFace(identity(), closed = 0.9f, sunglasses = 0.95f)))))
+        assertNull(store.faces(listOf(1)).getValue(1).single().eyesClosed)
+    }
+
+    @Test
+    fun findsPeopleNumbersThemAndAnswersQueries() {
+        val me = identity()
+        val friend = identity()
+        val stranger = identity()
+        val photos = library(
+            listOf(me), listOf(me, friend), listOf(me), listOf(friend, me), listOf(me), listOf(friend), listOf(stranger),
+        )
+        val people = store.people()
+        assertEquals(listOf("P1", "P2"), people.map { it.name })
+        assertEquals(listOf(5, 3), people.map { it.faces })
+        val p1 = people[0]
+        val p2 = people[1]
+        // The stranger has one face: a person, but not shown and without a number.
+        assertEquals(3, store.people(all = true).size)
+        assertEquals(photos.filterIndexed { i, _ -> i in setOf(0, 1, 2, 3, 4) }, store.photosOf(p1.id))
+        val inPhotos = store.peopleIn(photos)
+        assertEquals(setOf(p1.id, p2.id), inPhotos.getValue(photos[1]).map { it.id }.toSet())
+        assertFalse(inPhotos.getValue(photos[6]).single().known)
+        // P1 is suggested as "me" until the owner says otherwise.
+        assertEquals(p1.id to false, store.me()!!.let { it.first.id to it.second })
+        store.setMe(p2.id)
+        assertEquals(p2.id to true, store.me()!!.let { it.first.id to it.second })
+        store.rename(p2.id, "  Asha ")
+        assertEquals("Asha", store.person(p2.id)!!.name)
+        store.rename(p2.id, " ")
+        assertEquals("P2", store.person(p2.id)!!.name)
+
+        val info = Faces.faceSignals(store, photos)
+        assertEquals(true, info.getValue(photos[1]).hasMe)
+        assertEquals(false, info.getValue(photos[0]).hasMe)
+        assertEquals(2, info.getValue(photos[1]).faces)
+        assertEquals(false, info.getValue(photos[1]).myEyesClosed)
+        assertEquals(0, info.getValue(photos[1]).eyesClosed)
+    }
+
+    @Test
+    fun numbersStayWhenCountsChange() {
+        val a = identity()
+        val b = identity()
+        library(listOf(a), listOf(a), listOf(a), listOf(a), listOf(b), listOf(b), listOf(b))
+        val before = store.people().associate { it.id to it.name }
+        // b becomes more frequent later; numbers do not change.
+        store.save((0 until 5).map { PhotoFaces(500L + it, 1, listOf(newFace(like(b)))) })
+        FaceWorker.cluster(store, refine = true)
+        val after = store.people().associate { it.id to it.name }
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun mergeHideAndMove() {
+        val a = identity()
+        val b = identity()
+        library(listOf(a), listOf(a), listOf(a), listOf(b), listOf(b), listOf(b))
+        val (p1, p2) = store.people()
+        store.rename(p2.id, "Ravi")
+        store.merge(p1.id, p2.id)
+        val merged = store.person(p1.id)!!
+        assertEquals("Ravi", merged.name)
+        assertEquals(6, merged.faces)
+        assertNull(store.person(p2.id))
+        // Clustering does not split what the owner merged.
+        FaceWorker.cluster(store, refine = true)
+        assertEquals(6, store.person(p1.id)!!.faces)
+
+        store.hide(p1.id)
+        assertTrue(store.people().none { it.id == p1.id })
+        assertTrue(store.people(all = true).first { it.id == p1.id }.hidden)
+
+        val face = store.facesOf(p1.id).first()
+        store.moveFace(face.id, null)
+        FaceWorker.cluster(store, refine = true)
+        assertNull(store.face(face.id)!!.personId)
+        assertNotNull(store.person(p1.id)!!.coverFaceId)
+    }
+
+    @Test
+    fun float16PackingRoundTrips() {
+        val e = identity()
+        val packed = Float16.pack(e)
+        assertEquals(256, packed.size)
+        val back = Float16.unpack(packed)
+        var dot = 0f
+        for (i in e.indices) dot += e[i] * back[i]
+        assertEquals(1f, dot, 1e-3f)
+        assertArrayEquals(back, Float16.unpack(Float16.pack(back)), 0f)
+    }
+    @Test
+    fun suggestsSplitPeopleAndRemembersAnswers() {
+        val a = identity()
+        val b = identity()
+        library(listOf(a), listOf(a), listOf(a), listOf(b), listOf(b), listOf(b))
+        val ids = store.people().map { it.id }
+        assertEquals(2, ids.size)
+        // Pretend one person was split: give both the same average face.
+        store.saveCentroids(mapOf(ids[0] to a, ids[1] to FaceClustering.unit(FloatArray(128) { a[it] + 0.3f * b[it] })))
+        val hints = store.mergeSuggestions()
+        assertEquals(1, hints.size)
+        store.notSame(ids[1], ids[0])
+        assertTrue(store.mergeSuggestions().isEmpty())
+        // Hidden people stay reachable.
+        store.hide(ids[0])
+        assertEquals(listOf(ids[0]), store.hiddenPeople().map { it.id })
+        store.hide(ids[0], false)
+        assertTrue(store.hiddenPeople().isEmpty())
+    }
+    @Test
+    fun findsPhotosWithOnlyOnePerson() {
+        val me = identity()
+        val friend = identity()
+        val photos = library(listOf(friend), listOf(friend), listOf(friend, me), listOf(friend), listOf(me), listOf(me), listOf(me), listOf(me))
+        val friendId = store.people().first { it.faces == 4 }.id
+        assertEquals(listOf(photos[0], photos[1], photos[3]), store.onlyPhotosOf(friendId))
+        // A clear stranger next to them: not "only them" any more. A far-off passer-by is fine.
+        store.save(listOf(PhotoFaces(photos[0], 2, listOf(newFace(like(friend)), newFace(identity(), px = 90, x = 0.6f)))))
+        store.save(listOf(PhotoFaces(photos[1], 2, listOf(newFace(like(friend)), newFace(identity(), px = 26, x = 0.6f)))))
+        FaceWorker.cluster(store, refine = true)
+        assertEquals(listOf(photos[1], photos[3]), store.onlyPhotosOf(friendId))
+    }
+    @Test
+    fun statuesAndStrangersLeavePeople() {
+        val a = identity()
+        val statue = identity()
+        val photos = library(listOf(a), listOf(a), listOf(a), listOf(a, statue), listOf(statue), listOf(statue))
+        val statueId = store.people().first { it.faces == 3 }.id
+        store.setKind(statueId, Person.ART)
+        assertEquals(1, store.people().size)
+        assertEquals(Person.ART, store.hiddenPeople().single().kind)
+        // A statue's face does not make a photo a photo of people.
+        val info = Faces.faceSignals(store, photos)
+        assertEquals(1, info.getValue(photos[3]).faces)
+        assertEquals(0, info.getValue(photos[4]).faces)
+        // Regrouping keeps the mark.
+        FaceWorker.cluster(store, refine = true)
+        assertEquals(Person.ART, store.person(statueId)!!.kind)
+        store.showAgain(statueId)
+        assertEquals(2, store.people().size)
+    }
+    @Test
+    fun afterAMergeOffersLookalikes() {
+        val a = identity()
+        val b = identity()
+        val c = identity()
+        library(listOf(a), listOf(a), listOf(a), listOf(b), listOf(b), listOf(b), listOf(c), listOf(c), listOf(c), listOf(a, c))
+        val people = store.people()
+        val ida = people.first { it.faces == 4 && store.centroids().getValue(it.id).let { v -> FaceClustering.dot(v, a) > 0.8f } }.id
+        val idb = people.first { it.faces == 3 }.id
+        val idc = people.first { it.id != ida && it.id != idb }.id
+        // b looks like a (one person split in two); c does too, but shares a photo with a.
+        store.saveCentroids(mapOf(idb to FaceClustering.unit(FloatArray(128) { a[it] + 0.5f * b[it] }), idc to FaceClustering.unit(FloatArray(128) { a[it] + 0.5f * c[it] })))
+        assertEquals(listOf(idb), store.similarTo(ida).map { it.first })
+        store.notSame(ida, idb)
+        assertTrue(store.similarTo(ida).isEmpty())
+    }
+
+    @Test
+    fun findsPhotosOfOnlyStrangers() {
+        val friend = identity()
+        val stranger = identity()
+        val photos = library(listOf(friend), listOf(friend), listOf(friend, stranger), listOf(stranger), listOf(stranger))
+        val strangerId = store.people().first { FaceClustering.dot(store.centroids().getValue(it.id), stranger) > 0.8f }.id
+        assertTrue(store.strangerPhotos().isEmpty())
+        store.setKind(strangerId, Person.STRANGER)
+        // Only the photos with just the stranger; the one with the friend stays.
+        assertEquals(listOf(photos[3], photos[4]), store.strangerPhotos().sorted())
+    }
+}

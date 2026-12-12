@@ -19,7 +19,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PhotoProcessorTest {
     @Test
-    fun decodesAndAnalyzesARealImageWithoutChangingTheOriginal() {
+    fun analyzesARealImageWithoutChangingTheOriginalOrTheDecision() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("selects.db")
         val source = File(context.filesDir, "日本旅行.jpg")
@@ -33,13 +33,17 @@ class PhotoProcessorTest {
                 store.add(Uri.fromFile(source).toString(), source.name)
                 val photo = store.nextQueued()!!
                 store.decide(photo.id, "keep")
-                // Native host graphics supports buffer sources; Android resolves picker URIs in the
-                // worker.
-                PhotoProcessor.process(
-                    store,
-                    photo,
-                    ImageDecoder.createSource(ByteBuffer.wrap(original)),
-                )
+                val preview =
+                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(original))) {
+                        decoder,
+                        _,
+                        _ ->
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        decoder.setTargetSize(640, 320)
+                    }
+                val (quality, signature) = PhotoAnalysis.analyze(preview)
+                preview.recycle()
+                store.completeBatch(listOf(Triple(photo.id, quality, signature)))
                 val result = store.photos().single()
                 assertEquals("ready", result.status)
                 assertEquals("keep", result.decision)
@@ -47,11 +51,12 @@ class PhotoProcessorTest {
                 assertNull(result.preview)
                 assertNotNull(result.visualHash)
                 assertEquals(2.0, result.aspect, 0.0)
-                assertFalse(File(context.filesDir, "previews/${photo.id}.jpg").exists())
                 assertEquals(0, store.queueRepairs())
                 assertNull(store.nextQueued())
+                // Analyzed photos are not queued again.
+                store.queueAnalysis(listOf(photo.id))
+                assertNull(store.nextQueued())
                 assertArrayEquals(original, source.readBytes())
-                assertFalse(File(context.filesDir, "previews/${photo.id}.tmp").exists())
             }
         } finally {
             source.delete()

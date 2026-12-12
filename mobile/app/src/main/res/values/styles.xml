@@ -1,7 +1,7 @@
 <resources>
+    <!-- Follows the phone's light/dark setting, matching the Compose theme so launch shows no flash. -->
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:colorAccent">#655B47</item>
+        <item name="android:windowBackground">@color/window</item>
+        <item name="android:colorAccent">@color/accent</item>
     </style>
 </resources>
