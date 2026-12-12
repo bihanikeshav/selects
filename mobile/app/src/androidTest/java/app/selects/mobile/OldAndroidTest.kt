@@ -335,7 +335,7 @@ class OldAndroidTest {
     fun whatIsInTheTrashCanBeLookedAt() {
         org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 30)
         val image = photo(2)
-        val video = insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "cleared-${System.nanoTime()}.mp4", "video/mp4", "DCIM/Camera/", 1_741_770_930_000, instrumentation.context.assets.open("wide.mp4").use { it.readBytes() })
+        val video = insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "cleared-${System.nanoTime()}.mp4", "video/mp4", "DCIM/Camera/", 1_741_770_930_000, instrumentation.context.assets.open("dated.mp4").use { it.readBytes() })
         eventually("the video in the gallery") { Videos.list(context).any { it.uri.toUri().lastPathSegment == video.lastPathSegment && it.durationMs > 0 } }
         for (uri in listOf(image, video)) context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null)
         ClearedLog.record(context, listOf(image.toString(), video.toString()))
