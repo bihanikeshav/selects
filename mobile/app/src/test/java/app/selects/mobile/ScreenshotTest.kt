@@ -541,6 +541,22 @@ class ScreenshotTest {
         shellShot(name, 0) { pad -> AlbumsScreen(state, pad, {}, {}, {}, {}, {}, {}) }
     }
 
+    /** A journey folding up, held still along the way. */
+    private fun foldFrame(percent: Int) {
+        val state = journeyState()
+        val journey = state.albums.first { it.group.kind == GroupKind.JOURNEY }
+        val cities = journey.group.chapters.mapNotNull { key -> state.albums.firstOrNull { it.key == key } }.map { it to app.selects.mobile.ui.glance(it, state) }
+        reprime(cities.mapNotNull { (city, g) -> g.picks.firstOrNull() ?: city.covers.firstOrNull() })
+        shot("fold-$percent") { app.selects.mobile.ui.JourneyFold(journey, cities, app.selects.mobile.ui.journeyCovers(cities), open = true, {}, {}, at = percent / 100f) }
+    }
+
+    @Test fun fold0() = foldFrame(0)
+    @Test fun fold15() = foldFrame(15)
+    @Test fun fold30() = foldFrame(30)
+    @Test fun fold50() = foldFrame(50)
+    @Test fun fold70() = foldFrame(70)
+    @Test fun fold100() = foldFrame(100)
+
     @Test fun foldedLight() = foldedShot("folded-light")
 
     @Test @Config(qualifiers = "+night") fun foldedDark() = foldedShot("folded-dark")

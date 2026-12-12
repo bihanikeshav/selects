@@ -310,7 +310,7 @@ internal fun GooglePhotosPage(
                 }
             item(key = "how") {
                 Steps(
-                    "Google Photos opens. Paste in its search: what you chose is already copied.",
+                    "Google Photos opens with your search. If it is empty, paste: what you chose is copied too.",
                     "Select the photos and videos and tap Download.",
                     "Come back here. They are sorted as they arrive, with their dates and places.",
                 )

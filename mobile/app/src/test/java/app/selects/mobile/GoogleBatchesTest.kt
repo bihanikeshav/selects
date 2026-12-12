@@ -271,4 +271,10 @@ class GoogleBatchesTest {
         GoogleBatches.record(context, batch, listOf(a, a.copy(id = 2, bytes = 11)), true, emptyMap())
         assertEquals(mapOf("picked" to 2), GoogleBatches.marks(context))
     }
+
+    @Test
+    fun theSearchLinkCarriesTheWordsWhole() {
+        assertEquals("https://photos.google.com/search/Germany%20June%202024", GoogleBatches.searchLink("Germany June 2024").toString())
+        assertEquals("Köln/Bonn 2023", GoogleBatches.searchLink("Köln/Bonn 2023").lastPathSegment)
+    }
 }
