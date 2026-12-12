@@ -60,10 +60,14 @@ data class TripCull(
     val signals: Map<Long, PhotoSignals> = emptyMap(),
     val stacks: List<Stack> = emptyList(),
     val moments: List<TripMoment> = emptyList(),
+    /** How far the photos that may lead the trip lean, in degrees, where they have a clear horizon. */
+    val tilt: Map<Long, Double> = emptyMap(),
 ) {
     val best = verdicts.filter { it.pile == Pile.BEST }.sortedWith(compareBy<Verdict> { it.photo.taken }.thenBy { it.photo.id })
     /** Runners-up that just missed Best, each with [Verdict.missed]. */
     val closeCalls = verdicts.filter { it.closeCall && it.pile != Pile.BEST }.sortedWith(compareBy<Verdict> { it.photo.taken }.thenBy { it.photo.id })
+    /** The same photos, the one that should stand for the trip first; [best] is in trip order. */
+    val covers: List<Photo> by lazy { Covers.rank(best, signals, tilt) }
     val review = verdicts.filter { it.pile == Pile.REVIEW }
     val rejected = verdicts.filter { it.pile == Pile.REJECTED }
     val toReview: Int
@@ -240,6 +244,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private var cleanupNext: Pair<List<Photo>, List<Photo>>? = null
     private var lastGallery: List<Photo> = emptyList()
     private var lastKept = 0
+    private var lastFailed = 0
     private var lastTracked: List<Photo> = emptyList()
     private var pendingReplaced: List<Replacements.Done> = emptyList()
     private val smartsCache = HashMap<Long, PhotoSignals>()
@@ -284,6 +289,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         val kept = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(VideoShrinkWorker.KEPT, 0) }
                         if (kept > 0 && kept != lastKept) message("%,d video%s kept at full size: the copy lost HDR, sound or frames".format(kept, if (kept == 1) "" else "s"))
                         lastKept = kept
+                        val failed = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(VideoShrinkWorker.FAILED, 0) }
+                        if (failed > 0 && failed != lastFailed) message("%,d video%s could not be made smaller and stay%s as before".format(failed, if (failed == 1) "" else "s", if (failed == 1) "s" else ""))
+                        lastFailed = failed
                     }
                 }
         }
@@ -357,7 +365,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val names = loaded.third
                 val gallery = catalog.filter { it.source == "gallery" }
                 val tracked = Folders.tracked(app) ?: Folders.defaults(gallery)
-                val trackedPhotos = gallery.filter { it.albumId in tracked }
+                // Photos of a trip cut off at the end of a Google batch stay out until the rest has come.
+                val held = GoogleBatches.hidden(app)
+                val trackedPhotos = gallery.filter { it.albumId in tracked && it.uri !in held }
                 // Videos and RAW files need only the saved photo list, not the rescan below.
                 if (!mutable.value.space.loaded) loadSpace(gallery)
                 // Saved Clean up results show as soon as the photo list is read, not after sorting.
@@ -455,7 +465,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val culls = withContext(Dispatchers.Default) { culls(albums) }
                 withContext(Dispatchers.IO) {
                     runCatching {
-                        TripsCache.writeGlances(app, culls.mapValues { (_, c) -> TripGlance(c.best.size, c.toReview, c.best.take(3).map { it.photo.id }) })
+                        TripsCache.writeGlances(app, culls.mapValues { (_, c) -> TripGlance(c.best.size, c.toReview, c.covers.take(3).map { it.id }) })
                     }
                 }
                 val detected = withContext(Dispatchers.Default) { index?.let { detectedHome(it, trackedPhotos, groups) } }
@@ -484,7 +494,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             withContext(Dispatchers.IO) {
                 runCatching {
                         val ids = TripsCache.firstIds(app) ?: return@runCatching null
-                        val photos = store.photosById(ids)
+                        val held = GoogleBatches.hidden(app)
+                        val photos = store.photosById(ids).filter { it.uri !in held }
                         val names = store.albumNames()
                         val saved = TripsCache.read(app, photos)
                         val trips = saved?.filter { g -> g.kind == GroupKind.TRIP }
@@ -855,19 +866,53 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 cached
                     ?: Culling.trip(photos, signals, strictness, blur, eyes, zone, tripMarks, taste = TasteTeacher.blend(learned, photos, signals))
                         .let { r -> TripCull.of(r.verdicts, signals, r.stacks, r.moments) }
+                        .let(::levelled)
             cullCache[album.key] = hash to cull
             album.key to cull
         }
     }
 
-    /** Model scores and tags read so far for these photos (none until photo smarts run). */
+    /** Measures how level the leading photos are until the one in front has been measured itself. */
+    private fun levelled(cull: TripCull): TripCull {
+        val measured = HashSet<Long>()
+        var c = cull
+        while (true) {
+            val lead = c.covers.take(Covers.MEASURED)
+            if (lead.isEmpty() || lead[0].id in measured) return c
+            measured += lead.map { it.id }
+            c = c.copy(tilt = c.tilt + Levels.of(app, lead))
+        }
+    }
+
+    /** Sorts photos that are in no trip, all together, by the same rules as a trip. */
+    suspend fun sortLoose(photos: List<Photo>): List<Verdict> =
+        if (photos.isEmpty()) emptyList()
+        else
+            lock.withLock {
+                withContext(Dispatchers.Default) {
+                    refreshSmarts(photos)
+                    val signals = smartsFor(photos)
+                    val strictness = runCatching { Strictness.valueOf(AppSettings.strictness(app)) }.getOrDefault(Strictness.BALANCED)
+                    val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
+                    val learned = runCatching { TasteTeacher.model(app) }.getOrNull()
+                    Culling.trip(photos, signals, strictness, AppSettings.keepMotionBlur(app), AppSettings.myEyesFirst(app), zone, marks, TasteTeacher.blend(learned, photos, signals)).verdicts
+                }
+            }
+
+    /** New files arrived in the gallery: read them. */
+    fun readNew() {
+        if (!mutable.value.scanning) Work.scan(app)
+    }
+
 
     /**
      * Loads model results for photos not read yet, and again for rows that changed since the last
      * look (new rows, REPLACE gap-fills, retags), found by the table's change stamp. Everything
      * else stays cached.
      */
-    private fun refreshSmarts(photos: List<Photo>) {
+    private fun refreshSmarts(photos: List<Photo>) = refreshSmarts(photos.mapTo(LinkedHashSet()) { it.id })
+
+    private fun refreshSmarts(ids: Set<Long>) {
         runCatching {
             val smarts = SmartsStore(store)
             val stamp = smarts.stamp()
@@ -880,7 +925,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     smartsTried.clear()
                 } else stale += smarts.changedSince(last.second - 1)
             }
-            val want = photos.map { it.id }.filter { it !in smartsTried || it in stale }.distinct()
+            // Also those nobody asks for now: the stamp moves on, so this is the only time they show as changed.
+            smartsTried -= stale
+            val want = ids.filter { it !in smartsTried }
             if (want.isNotEmpty()) {
                 val head = AesHead.load(app)
                 val taste = Taste.load(app)
@@ -1102,32 +1149,92 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             refresh(force = true)
         }
 
-    /** "Which do you like more?" pairs from one trip, or ([key] null) from the latest trips. */
-    suspend fun tastePairs(key: String?): List<TastePair> =
+    /** Screens of photos to like, from one trip, or ([key] null) from the latest trips. */
+    suspend fun tasteRounds(key: String?): List<TasteRound> =
         withContext(Dispatchers.Default) {
             val culls = state.value.culls
-            val model = runCatching { TasteTeacher.model(app) }.getOrNull()
-            val learned = { id: Long -> model?.score(culls.values.firstNotNullOfOrNull { it.signals[id] }) }
-            if (key != null) culls[key]?.let { TastePairs.pick(key, it, learned = learned) }.orEmpty()
-            else TastePairs.across(state.value.albums.filter { it.key in culls }.sortedByDescending { it.group.end }.take(6).map { it.key to culls.getValue(it.key) }, learned = learned)
+            val seen = runCatching { TasteTeacher.seen(app) }.getOrDefault(emptySet())
+            if (key != null) culls[key]?.let { TasteRounds.pick(key, it, seen = seen) }.orEmpty()
+            else TasteRounds.across(state.value.albums.filter { it.key in culls && it.group.kind == GroupKind.TRIP }.sortedByDescending { it.group.end }.take(6).map { it.key to culls.getValue(it.key) }, seen = seen)
         }
 
-    /** Saves the answers, refits the owner's taste and re-sorts; returns what moved in and out of Best. */
-    suspend fun teach(key: String?, answers: List<TasteAnswer>): TasteOutcome {
+    /** What the taste is learned from, per photo id: also for photos that are no longer on the phone. */
+    private fun tasteFeatures(): (Long) -> FloatArray? {
+        val culls = state.value.culls.values
+        val ids = LearnedTaste.readAnswers(TasteTeacher.answersFile(app)).flatMap { listOf(it.winner, it.loser) }.toSet()
+        refreshSmarts(ids)
+        return { id -> (smartsCache[id] ?: culls.firstNotNullOfOrNull { it.signals[id] })?.let { s -> LearnedTaste.features(s) } }
+    }
+
+    private fun tasteDecisions(): List<LearnedTaste.Label> {
+        val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
+        val not = TasteTeacher.not(app)
+        return state.value.albums.filter { it.group.kind == GroupKind.TRIP }.flatMap { TasteRounds.decisionLabels(it.photos, marks, not) }
+    }
+
+    /** Saves the answers, refits the owner's taste and re-sorts; returns what moved in and out of Best, or null when they could not be saved. */
+    suspend fun teach(key: String?, answers: List<TasteAnswer>): TasteOutcome? {
         val before = state.value.culls
-        val model =
-            withContext(Dispatchers.Default) {
-                val culls = before.values
-                val features = { id: Long -> (culls.firstNotNullOfOrNull { it.signals[id] } ?: smartsCache[id])?.let { s -> LearnedTaste.features(s) } }
-                val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
-                val weak = state.value.albums.filter { it.key in before }.flatMap { TastePairs.decisionLabels(it.photos, marks) }
-                runCatching { TasteTeacher.learn(app, answers, weak, features) }.getOrNull()
+        val learned =
+            lock.withLock {
+                withContext(Dispatchers.Default) {
+                    val was = runCatching { TasteTeacher.snapshot(app) }.getOrNull()
+                    // Half saved is put back, so answering again does not count twice.
+                    runCatching { TasteTeacher.learn(app, answers, tasteDecisions()) { tasteFeatures() } }.onFailure { was?.let { w -> runCatching { TasteTeacher.restore(app, w) } } }
+                }
             }
+        if (learned.isFailure) {
+            message("Your answers could not be saved. Is the phone full?")
+            return null
+        }
+        val model = learned.getOrNull()
+        // Undo would put back files from before these answers.
+        if (answers.isNotEmpty()) tasteBefore = null
         refresh(force = true).join()
         val after = state.value.culls
-        val keys = key?.let(::listOf) ?: answers.map { it.pair.tripKey }.distinct()
-        val outcomes = keys.map { TastePairs.outcome(before[it], after[it], 0, 0.0) }
+        val keys = key?.let(::listOf) ?: answers.map { it.round.tripKey }.distinct()
+        val outcomes = keys.map { TasteRounds.outcome(before[it], after[it], 0, 0.0) }
         return TasteOutcome(outcomes.flatMap { it.added }, outcomes.flatMap { it.removed }, model?.answers ?: 0, model?.weight ?: 0.0)
+    }
+
+    /** The owner left a session half way: what they answered still counts. */
+    fun teachLater(key: String?, answers: List<TasteAnswer>) = viewModelScope.launch { teach(key, answers) }
+
+    /** The photos the taste is learned from, newest first; ones no longer on the phone have nothing to show. */
+    suspend fun likedPhotos(): List<Photo> =
+        withContext(Dispatchers.IO) {
+            val ids = TasteTeacher.liked(app)
+            val byId = store.photosById(ids).associateBy { it.id }
+            ids.mapNotNull(byId::get)
+        }
+
+    /** Files as they were before the last removal or clearing, so it can be undone. */
+    private var tasteBefore: Map<String, ByteArray>? = null
+
+    val canUndoTaste: Boolean
+        get() = tasteBefore != null
+
+    private suspend fun changeTaste(change: () -> Unit): Boolean {
+        val ok = lock.withLock { withContext(Dispatchers.Default) { runCatching(change).isSuccess } }
+        if (!ok) message("Your taste could not be saved. Undo brings it back as it was.")
+        refresh(force = true)
+        return ok
+    }
+
+    suspend fun unlike(ids: Set<Long>) = changeTaste {
+        tasteBefore = TasteTeacher.snapshot(app)
+        TasteTeacher.unlike(app, ids)
+        TasteTeacher.refit(app, tasteDecisions(), tasteFeatures(), forget = true)
+    }
+
+    suspend fun clearTaste() = changeTaste {
+        tasteBefore = TasteTeacher.snapshot(app)
+        TasteTeacher.clear(app)
+    }
+
+    suspend fun undoTaste() = changeTaste {
+        tasteBefore?.let { TasteTeacher.restore(app, it) }
+        tasteBefore = null
     }
 
     fun renamePerson(personId: Long, name: String?) = people { Faces.rename(app, personId, name?.trim()?.takeIf { it.isNotEmpty() }) }
@@ -1181,7 +1288,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun message(text: String?) = mutable.update { it.copy(message = text) }
 
     fun setTracked(folder: String, tracked: Boolean) {
-        val current = Folders.tracked(app) ?: Folders.defaults(catalog.filter { it.source == "gallery" })
+        val current = Folders.chosen(app) ?: Folders.defaults(catalog.filter { it.source == "gallery" })
         Folders.setTracked(app, if (tracked) current + folder else current - folder)
         refresh(force = true)
         // Newly added folders need their dates and locations read once.

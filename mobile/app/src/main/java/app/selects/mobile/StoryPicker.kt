@@ -183,7 +183,7 @@ object StoryPicker {
         val aesthetic = Culling.aestheticRanks(pool, signals)
         val cover =
             picks.maxWithOrNull(
-                compareBy<Photo> { (aesthetic[it.id] ?: relOf(it)) + if (roles[it.id] == Role.VIEW) 0.05 else 0.0 }
+                compareBy<Photo> { (aesthetic[it.id] ?: relOf(it)) + (if (roles[it.id] == Role.VIEW) 0.05 else 0.0) - if (Selection.soft(it, signals[it.id])) 1.0 else 0.0 }
                     .thenByDescending { it.id }
             )
         val ordered = listOfNotNull(cover) + picks.filter { it != cover }.sortedWith(Culling.ORDER)

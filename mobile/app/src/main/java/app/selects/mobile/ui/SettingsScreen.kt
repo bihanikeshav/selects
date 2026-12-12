@@ -70,7 +70,10 @@ fun SettingsScreen(
     changed: () -> Unit,
     /** "Teach it your taste" across the latest trips. */
     teach: (() -> Unit)? = null,
+    liked: () -> Unit = {},
+    clearTaste: () -> Unit = {},
 ) {
+    var clearing by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var strictness by remember { mutableStateOf(AppSettings.strictness(context)) }
     var blur by remember { mutableStateOf(AppSettings.keepMotionBlur(context)) }
@@ -122,7 +125,7 @@ fun SettingsScreen(
                             modifier = Modifier.padding(top = Space.xs),
                         )
                     }
-                    Toggle("Keep artistic motion blur", "Never flags panning or long exposures", blur) {
+                    Toggle("Keep artistic motion blur", "Never flags panning or long exposures as weak", blur) {
                         blur = it
                         AppSettings.setKeepMotionBlur(context, it)
                         changed()
@@ -132,7 +135,16 @@ fun SettingsScreen(
                         AppSettings.setMyEyesFirst(context, it)
                         changed()
                     }
-                    if (teach != null) ListRow("Teach it your taste", subtitle = "Best learns from quick pairs", link = true, onClick = teach)
+                }
+            }
+            if (teach != null) {
+                item(key = "taste-head") { SectionHeader("Your taste") }
+                item(key = "taste") {
+                    InsetGroup {
+                        ListRow("Teach it your taste", subtitle = "Tap the photos you like", link = true, onClick = teach)
+                        ListRow("Photos you like", subtitle = "What Best is learned from", trailing = { RowChevron() }, onClick = liked)
+                        ListRow("Clear your taste", subtitle = "Start again from nothing", onClick = { clearing = true })
+                    }
                 }
             }
             item(key = "appearance-head") { SectionHeader("Appearance") }
@@ -213,6 +225,7 @@ fun SettingsScreen(
             }
         }
     }
+    if (clearing) ClearTasteSheet({ clearing = false }, clearTaste)
 }
 
 /** All on-device models as one thing: ready, downloading, or one button to get them. */

@@ -141,10 +141,6 @@ class OldAndroidTest {
         val original = Videos.list(context).first { it.name == file0 }
         val id = original.id
         assertEquals(taken, original.taken)
-        // What the encoder does by itself, for the record.
-        val raw = File(context.cacheDir, "raw.mp4")
-        runBlocking { assertTrue(VideoShrinkWorker.export(context, original, raw, null, ShrinkTo.P480, ShrinkTo.P480.bitrate)) }
-        android.util.Log.i("VIDEOPLACE", "Android ${Build.VERSION.SDK_INT}, encoder alone: ${VideoPlace.read(context, "file://$raw")}, original: ${VideoPlace.read(context, original.uri)}")
         VideoShrinkWorker.shrink(context, listOf(id), ShrinkTo.P480)
         val name = Videos.copyName(original.name, ShrinkTo.P480)
         eventually("the copy in the gallery", 180) { Videos.list(context).any { it.name == name && it.bytes > 0 && it.width > 0 } }
@@ -238,5 +234,120 @@ class OldAndroidTest {
             assertNotNull(shot)
             File(context.getExternalFilesDir(null), "home.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
+    }
+
+    private fun shellOut(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+
+    /** Presses the positive button of Android's own question. */
+    private fun allowAsked() {
+        eventually("Android's question", 40) {
+            fun press(n: android.view.accessibility.AccessibilityNodeInfo?): Boolean {
+                n ?: return false
+                if (n.isClickable && n.text?.toString()?.equals("allow", ignoreCase = true) == true) return n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                return (0 until n.childCount).any { press(n.getChild(it)) }
+            }
+            press(instrumentation.uiAutomation.rootInActiveWindow)
+        }
+    }
+
+    /**
+     * A batch from Google Photos, finished for real: files another app put in Restored are moved or
+     * removed through Android's questions. Only the batch's own files change, and what is kept
+     * keeps its place and date.
+     */
+    @Test
+    fun finishingAGoogleBatchTouchesOnlyItsOwnFiles() = runBlocking<Unit> {
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 30)
+        val tag = "g${System.nanoTime()}"
+        // Petra's photo, put in the folders by the shell, as Google Photos and the camera would.
+        val source = photo(1)
+        val sourceName = MediaAccess.images(context).first { it.uri.toUri().lastPathSegment == source.lastPathSegment }.name
+        shellOut("mkdir -p /sdcard/DCIM/Restored")
+        fun put(name: String, folder: String) = shellOut("cp /sdcard/DCIM/Camera/$sourceName /sdcard/DCIM/$folder/$tag-$name.jpg")
+        fun scan(vararg files: String) = android.media.MediaScannerConnection.scanFile(context, files.map { "/storage/emulated/0/DCIM/$it.jpg" }.toTypedArray(), null, null)
+        fun folders() = MediaAccess.images(context).filter { it.name.startsWith(tag) }.associate { it.name.removePrefix("$tag-").removeSuffix(".jpg") to it.relativePath }
+        GoogleBatches.write(context, GoogleBatches.Saved())
+        GoogleBatches.ledger(context).delete()
+        context.getSharedPreferences("google", 0).edit().clear().commit()
+        put("old", "Restored")
+        put("mine", "Camera")
+        fun film(name: String) = shellOut("cp /data/local/tmp/dated.mp4 /sdcard/DCIM/Restored/$tag-$name.mp4")
+        fun films() = Videos.list(context).filter { it.name.startsWith(tag) && it.bytes > 0 }.map { it.name.removePrefix("$tag-") }.toSet()
+        fun scanFilm(name: String) = android.media.MediaScannerConnection.scanFile(context, arrayOf("/storage/emulated/0/DCIM/Restored/$tag-$name.mp4"), null, null)
+        film("old")
+        scanFilm("old")
+        scan("Restored/$tag-old", "Camera/$tag-mine")
+        eventually("the first files") { folders().size == 2 && films().size == 1 }
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val model = GoogleBatchModel(context.applicationContext as android.app.Application)
+            model.start("March 2025", java.time.YearMonth.of(2025, 3), include = false) {}
+            eventually("the batch") { GoogleBatches.read(context).batch != null }
+            for (n in listOf("keep", "drop1", "drop2")) put(n, "Restored")
+            film("new")
+            scanFilm("new")
+            scan("Restored/$tag-keep", "Restored/$tag-drop1", "Restored/$tag-drop2")
+            eventually("the batch's files") { folders().size == 5 && films().size == 2 }
+
+            val photos =
+                MediaAccess.images(context).filter { GoogleBatches.restored(it.relativePath) }.mapIndexed { i, e ->
+                    Photo(id = 500L + i, uri = e.uri, name = e.name, status = "ready", preview = null, score = null, reason = null, decision = "unreviewed", error = null, taken = e.taken, source = "gallery", relativePath = e.relativePath, bytes = e.bytes, modified = e.modified)
+                }
+            // As if they were in one album, and only "keep" was good.
+            val library = UiState(albums = listOf(Album(SmartGroup("month:x", GroupKind.MONTH, photos, "", ""), "", "", "", emptyList(), 2025, false)))
+            suspend fun sort() = model.sort(library) { list -> list.map { Verdict(it, if (it.name == "$tag-keep.jpg") Pile.BEST else Pile.REJECTED, "") } }
+            model.dontWait()
+            sort()
+            assertEquals(listOf("$tag-keep.jpg"), model.state.value.plan!!.keep.map { it.name })
+            assertEquals(3, model.state.value.plan!!.remove.size)
+
+            suspend fun finish() {
+                // The app is in front again before Android is asked, as when the owner taps Finish.
+                var ask = model.finish()
+                while (ask != null) {
+                    val sender = ask.intentSender
+                    // For a result, as the app does: Android only asks for an app it can name.
+                    scenario.onActivity { it.startIntentSenderForResult(sender, 77, null, 0, 0, 0) }
+                    allowAsked()
+                    Thread.sleep(3_000)
+                    ask = model.answered(true)
+                }
+            }
+            finish()
+            eventually("the rest") { folders().size == 3 && films().size == 1 }
+            assertEquals("the video that was there before", setOf("old.mp4"), films())
+            assertEquals(mapOf("old" to "DCIM/Restored/", "mine" to "DCIM/Camera/", "keep" to "DCIM/Selects/"), folders())
+            assertEquals(null, GoogleBatches.read(context).batch)
+            val marks = GoogleBatches.marks(context)
+            assertTrue("$marks", marks["picked"] == 1 && marks["weak"] == 2 && marks["fine"] == 1)
+        }
+        // Moved, not copied: place and date are in the file as before.
+        val keptUri = MediaAccess.images(context).first { it.name == "$tag-keep.jpg" }.uri.toUri()
+        context.contentResolver.openInputStream(MediaStore.setRequireOriginal(keptUri))!!.use {
+            val exif = ExifInterface(it)
+            assertEquals(30.33, exif.latLong!![0], 0.01)
+            assertTrue(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)!!.startsWith("2025:03"))
+        }
+    }
+
+    /** Recently cleared shows the phone's own trash: dates, lengths, and the files themselves can still be opened. */
+    @Test
+    fun whatIsInTheTrashCanBeLookedAt() {
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 30)
+        val image = photo(2)
+        val video = insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "cleared-${System.nanoTime()}.mp4", "video/mp4", "DCIM/Camera/", 1_741_770_930_000, instrumentation.context.assets.open("dated.mp4").use { it.readBytes() })
+        eventually("the video in the gallery") { Videos.list(context).any { it.uri.toUri().lastPathSegment == video.lastPathSegment && it.durationMs > 0 } }
+        for (uri in listOf(image, video)) context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null)
+        ClearedLog.record(context, listOf(image.toString(), video.toString()))
+        val items = Cleared.list(context).filter { it.uri.toUri().lastPathSegment in listOf(image.lastPathSegment, video.lastPathSegment) }
+        assertEquals(2, items.size)
+        for (item in items) {
+            assertTrue("$item", item.bytes > 0 && item.taken in 1_741_000_000_000..1_742_000_000_000 && Cleared.daysLeft(item) in 28..30)
+            context.contentResolver.openInputStream(item.uri.toUri())!!.use { assertTrue(it.read() >= 0) }
+        }
+        assertTrue(items.first { it.video }.durationMs > 0)
+        assertNotNull(runBlocking { Images.full(context, items.first { !it.video }.asPhoto(), 800) })
+        // Not in the gallery any more: it is the real trash.
+        assertTrue(Videos.list(context).none { it.uri.toUri().lastPathSegment == video.lastPathSegment })
     }
 }

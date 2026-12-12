@@ -19,6 +19,8 @@ data class Video(
     val taken: Long,
     val album: String,
     val relativePath: String,
+    /** When the file last changed, in seconds, as Android has it. */
+    val modified: Long = 0,
 ) {
     /** The shorter side: 2160 for 4K, 1080 for Full HD, 720 for HD, whichever way it was held. */
     val shortSide: Int
@@ -99,8 +101,11 @@ object Videos {
         return (video.durationMs / 1000.0 * factor).toLong() + 2
     }
 
-    /** Every video MediaStore knows, newest first. Needs the video permission (or picked access). */
-    fun list(context: Context): List<Video> {
+    /** Every video MediaStore knows, newest first; none when it cannot be read. Needs the video permission (or picked access). */
+    fun list(context: Context): List<Video> = runCatching { all(context) }.getOrDefault(emptyList())
+
+    /** The same, but throws rather than leave any out: for deciding what may be moved or removed. */
+    fun all(context: Context): List<Video> {
         val out = ArrayList<Video>()
         val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val projection =
@@ -116,27 +121,26 @@ object Videos {
                 MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
                 if (Build.VERSION.SDK_INT >= 29) MediaStore.Video.Media.RELATIVE_PATH else MediaStore.Video.Media.DATA,
             )
-        runCatching {
-            context.contentResolver.query(collection, projection, null, null, "${MediaStore.Video.Media.DATE_TAKEN} DESC")?.use { c ->
-                while (c.moveToNext()) {
-                    val id = c.getLong(0)
-                    val taken = c.getLong(6).takeIf { it > 0 } ?: (c.getLong(7) * 1000)
-                    out +=
-                        Video(
-                            id = id,
-                            uri = ContentUris.withAppendedId(collection, id).toString(),
-                            name = c.getString(1).orEmpty(),
-                            bytes = c.getLong(2),
-                            durationMs = c.getLong(3),
-                            width = c.getInt(4),
-                            height = c.getInt(5),
-                            taken = taken,
-                            album = c.getString(8).orEmpty(),
-                            relativePath = if (Build.VERSION.SDK_INT >= 29) c.getString(9).orEmpty() else GallerySave.folderOf(c.getString(9)),
-                        )
-                }
+        context.contentResolver.query(collection, projection, null, null, "${MediaStore.Video.Media.DATE_TAKEN} DESC")?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val taken = c.getLong(6).takeIf { it > 0 } ?: (c.getLong(7) * 1000)
+                out +=
+                    Video(
+                        id = id,
+                        uri = ContentUris.withAppendedId(collection, id).toString(),
+                        name = c.getString(1).orEmpty(),
+                        bytes = c.getLong(2),
+                        durationMs = c.getLong(3),
+                        width = c.getInt(4),
+                        height = c.getInt(5),
+                        taken = taken,
+                        album = c.getString(8).orEmpty(),
+                        relativePath = if (Build.VERSION.SDK_INT >= 29) c.getString(9).orEmpty() else GallerySave.folderOf(c.getString(9)),
+                        modified = c.getLong(7),
+                    )
             }
-        }
+        } ?: throw java.io.IOException("Gallery provider unavailable")
         return out
     }
 

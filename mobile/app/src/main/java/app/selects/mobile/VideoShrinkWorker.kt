@@ -31,6 +31,7 @@ import androidx.work.workDataOf
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -48,54 +49,83 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         val to = ShrinkTo(inputData.getInt(SHORT, 720), inputData.getInt(BITRATE, ShrinkTo.P720.bitrate), inputData.getBoolean(FPS30, false))
         if (ids.isEmpty()) return Result.success()
         val title = if (cuts != null) "Keeping the good part" else "Shrinking videos"
-        val foreground = tryForeground(Work.progress(applicationContext, title, 0, ids.size, Work.VIDEO_NOTIFICATION))
+        var foreground = tryForeground(Work.progress(applicationContext, title, 0, ids.size, Work.VIDEO_NOTIFICATION))
+        val log = withContext(Dispatchers.IO) {
+            // Half-made copies of a job that was cut short.
+            applicationContext.cacheDir.listFiles { f -> f.name.startsWith("video-") && f.name.endsWith(".mp4") }?.forEach { it.delete() }
+            JobLog(applicationContext, WORK, id.toString())
+        }
         val all = withContext(Dispatchers.IO) { Videos.list(applicationContext) }.associateBy { it.id }
         var done = 0
-        var kept = 0
-        for (id in ids) {
-            val video = all[id] ?: continue
-            if (isStopped) break
-            val out = File(applicationContext.cacheDir, "video-$id.mp4")
-            out.delete()
-            val clip = cuts?.takeIf { video.id == it.first }?.let { it.second to it.third }
-            val source = withContext(Dispatchers.IO) { VideoCheck.info(applicationContext, video.uri) }
-            val fps = source?.fps ?: 30f
-            // A cut keeps the full size, so it gets the original's own bitrate.
-            val bitrate = if (clip != null) maxOf(video.bitrate.toInt(), to.bitrateFor(fps)) else Videos.bitrate(video, to, fps)
-            var ok = export(applicationContext, video, out, clip, to, bitrate)
-            // Only a copy that kept HDR, 10-bit, frame rate, length and sound replaces anything.
-            if (ok && clip == null) {
-                val result = if (source != null) VideoCheck.check(source, out, to) else VideoCheck.Result(false, "unreadable original")
-                if (!result.ok) {
-                    Log.w(TAG, "Kept ${video.name}: ${result.why}")
-                    ok = false
-                    kept++
-                }
-            }
-            if (ok && out.length() > 0) {
-                withContext(Dispatchers.IO) {
-                    VideoPlace.read(applicationContext, video.uri)?.let { place ->
-                        val carried = runCatching { RandomAccessFile(out, "rw").use { VideoPlace.put(it.channel, it.channel, place) } }.getOrDefault(false)
-                        if (!carried) Log.w(TAG, "${video.name}: the copy has no place")
-                    }
-                }
-                val name = if (cuts != null) video.name.substringBeforeLast('.') + " cut.mp4" else Videos.copyName(video.name, to)
-                val copy = withContext(Dispatchers.IO) { publish(applicationContext, video, out, name) }
-                // A cut keeps only part of the video: recorded apart, so its original is never cleared with the shrunk ones.
-                if (copy != null)
-                    Replacements.record(
-                        applicationContext, video.id, video.uri, copy, video.bytes - out.length(),
-                        if (clip != null) Replacements.CUT else Replacements.VIDEO,
-                        originalBytes = video.bytes, copyBytes = out.length(),
-                        fromMs = clip?.first ?: 0, toMs = clip?.second ?: 0, durationMs = video.durationMs,
-                    )
-            } else Log.w(TAG, "Could not shrink ${video.name}")
-            out.delete()
-            done++
+        suspend fun progress() {
             if (foreground) setForeground(Work.progress(applicationContext, title, done, ids.size, Work.VIDEO_NOTIFICATION))
             setProgress(workDataOf(DONE to done, TOTAL to ids.size))
         }
-        return Result.success(workDataOf(KEPT to kept))
+        try {
+            for (id in ids) {
+                val video = all[id]
+                if (isStopped) throw CancellationException("stopped")
+                // Dealt with before the app was closed, or not on the phone any more.
+                if (video == null || log.finished(id)) {
+                    done++
+                    continue
+                }
+                if (!log.begin(id)) {
+                    Log.w(TAG, "Gave up on ${video.name}: it stopped the app ${JobLog.TRIES} times")
+                    log.end(id, FAILED)
+                    done++
+                    continue
+                }
+                // Started again in the background, Android may refuse this at first; without it the time is short.
+                if (!foreground) foreground = tryForeground(Work.progress(applicationContext, title, done, ids.size, Work.VIDEO_NOTIFICATION))
+                progress()
+                val out = File(applicationContext.cacheDir, "video-$id.mp4")
+                out.delete()
+                val clip = cuts?.takeIf { video.id == it.first }?.let { it.second to it.third }
+                val source = withContext(Dispatchers.IO) { VideoCheck.info(applicationContext, video.uri) }
+                val fps = source?.fps ?: 30f
+                // A cut keeps the full size, so it gets the original's own bitrate.
+                val bitrate = if (clip != null) maxOf(video.bitrate.toInt(), to.bitrateFor(fps)) else Videos.bitrate(video, to, fps)
+                var ended: String? = null
+                var ok = export(applicationContext, video, out, clip, to, bitrate)
+                // Only a copy that kept HDR, 10-bit, frame rate, length and sound replaces anything.
+                if (ok && clip == null) {
+                    val result = if (source != null) VideoCheck.check(source, out, to) else VideoCheck.Result(false, "unreadable original")
+                    if (!result.ok) {
+                        Log.w(TAG, "Kept ${video.name}: ${result.why}")
+                        ok = false
+                        ended = KEPT
+                    }
+                }
+                if (ok && out.length() > 0) {
+                    withContext(Dispatchers.IO) {
+                        VideoPlace.read(applicationContext, video.uri)?.let { place ->
+                            val carried = runCatching { RandomAccessFile(out, "rw").use { VideoPlace.put(it.channel, it.channel, place) } }.getOrDefault(false)
+                            if (!carried) Log.w(TAG, "${video.name}: the copy has no place")
+                        }
+                    }
+                    val name = if (cuts != null) video.name.substringBeforeLast('.') + " cut.mp4" else Videos.copyName(video.name, to)
+                    val copy = withContext(Dispatchers.IO) { publish(applicationContext, video, out, name, log::saving) }
+                    // A cut keeps only part of the video: recorded apart, so its original is never cleared with the shrunk ones.
+                    if (copy != null)
+                        Replacements.record(
+                            applicationContext, video.id, video.uri, copy, video.bytes - out.length(),
+                            if (clip != null) Replacements.CUT else Replacements.VIDEO,
+                            originalBytes = video.bytes, copyBytes = out.length(),
+                            fromMs = clip?.first ?: 0, toMs = clip?.second ?: 0, durationMs = video.durationMs,
+                        )
+                } else Log.w(TAG, "Could not shrink ${video.name}")
+                log.end(id, ended)
+                out.delete()
+                done++
+                progress()
+            }
+        } catch (stop: CancellationException) {
+            log.paused()
+            throw stop
+        }
+        log.close()
+        return Result.success(workDataOf(KEPT to log.count(KEPT), FAILED to log.count(FAILED)))
     }
 
     companion object {
@@ -110,6 +140,8 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         const val TOTAL = "total"
         /** How many videos stayed as they were because their copy did not match. */
         const val KEPT = "kept"
+        /** How many were left alone because the app stopped every time they were tried. */
+        const val FAILED = "failed"
 
         fun shrink(context: Context, ids: List<Long>, to: ShrinkTo) {
             val request =
@@ -208,7 +240,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
 
         /** Saves [file] into the original's folder when Android allows it there, else Movies/Selects. */
-        private fun publish(context: Context, video: Video, file: File, name: String): Uri? {
+        private fun publish(context: Context, video: Video, file: File, name: String, saving: (Uri) -> Unit): Uri? {
             val resolver = context.contentResolver
             val collection =
                 if (Build.VERSION.SDK_INT >= 29) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -223,6 +255,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                         GallerySave.place(this, folder)
                     }
                 val uri = runCatching { resolver.insert(collection, values) }.getOrNull() ?: continue
+                saving(uri)
                 val copied =
                     runCatching {
                             resolver.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o) } } ?: error("no stream")
@@ -291,7 +324,7 @@ object Replacements {
             JSONObject().put("uri", originalUri).put("copy", copy.toString()).put("saved", saved).put("kind", kind)
                 .put("ob", originalBytes).put("cb", copyBytes).put("from", fromMs).put("to", toMs).put("dur", durationMs),
         )
-        File(context.filesDir, FILE).writeText(json.toString())
+        JobLog.writeWhole(File(context.filesDir, FILE), json.toString())
     }
 
     @Synchronized
@@ -314,7 +347,7 @@ object Replacements {
         if (originals.isEmpty()) return
         val json = read(context)
         originals.forEach { json.remove(it.toString()) }
-        File(context.filesDir, FILE).writeText(json.toString())
+        JobLog.writeWhole(File(context.filesDir, FILE), json.toString())
     }
 
     private fun read(context: Context): JSONObject =

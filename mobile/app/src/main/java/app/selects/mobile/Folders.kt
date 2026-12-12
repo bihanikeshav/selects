@@ -22,7 +22,11 @@ object Folders {
     private const val PREFS = "folders"
     private const val TRACKED = "tracked"
 
-    fun tracked(context: Context): Set<String>? =
+    /** The folders read into trips: the chosen ones, and Google Photos' downloads while a batch is open. */
+    fun tracked(context: Context): Set<String>? = chosen(context)?.plus(GoogleBatches.lent(context))
+
+    /** What the owner chose, as [setTracked] saved it. */
+    fun chosen(context: Context): Set<String>? =
         context.getSharedPreferences(PREFS, 0).getStringSet(TRACKED, null)?.toSet()
 
     fun setTracked(context: Context, ids: Set<String>) {

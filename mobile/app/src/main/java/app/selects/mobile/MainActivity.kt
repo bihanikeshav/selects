@@ -120,6 +120,11 @@ private sealed interface Route {
 
     data object Visited : Route
 
+    /** Google Photos, a batch at a time; [GoogleList] is one side of the sort: keep, remove or wait. */
+    data object Google : Route
+
+    data class GoogleList(val kind: String) : Route
+
     data object HomeTowns : Route
 
     data object Search : Route
@@ -134,8 +139,11 @@ private sealed interface Route {
 
     data class Space(val kind: String) : Route
 
-    /** "Which do you like more?" for one trip, or (empty key) the latest trips. */
+    /** "Tap the ones you like" for one trip, or (empty key) the latest trips. */
     data class Taste(val key: String) : Route
+
+    /** The photos the owner's taste is learned from. */
+    data object Liked : Route
 
     data class Carousel(val key: String) : Route
 
@@ -156,6 +164,9 @@ private fun encode(route: Route) =
         is Route.Rejected -> "rejected|${route.key}"
         is Route.Burst -> "burst|${route.index}|${route.key}"
         Route.Settings -> "settings"
+        Route.Liked -> "liked"
+        Route.Google -> "google"
+        is Route.GoogleList -> "googlelist|${route.kind}"
         Route.Everyday -> "everyday"
         Route.Visited -> "visited"
         Route.HomeTowns -> "hometowns"
@@ -193,6 +204,9 @@ private fun decode(value: String): Route? {
         "only" -> parts[1].toLongOrNull()?.let { Route.OnlyThem(it) }
         "clean" -> Route.CleanKind(parts[2], parts[1] == "1")
         "space" -> Route.Space(parts[1])
+        "liked" -> Route.Liked
+        "google" -> Route.Google
+        "googlelist" -> Route.GoogleList(parts[1])
         "taste" -> Route.Taste(parts.getOrElse(1) { "" })
         "carousel" -> Route.Carousel(parts[1])
         "friends" -> Route.Friends(parts[1])
@@ -263,6 +277,40 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
         rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
             model.trashResult(it.resultCode == Activity.RESULT_OK)
         }
+    val google: app.selects.mobile.GoogleBatchModel = viewModel()
+    val googleUi by google.state.collectAsStateWithLifecycle()
+    var askGoogle by remember { mutableStateOf<androidx.activity.result.IntentSenderRequest?>(null) }
+    val googleAnswer =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { answer ->
+            scope.launch {
+                val next = google.answered(answer.resultCode == Activity.RESULT_OK)
+                if (next != null) askGoogle = next
+                // The questions are over: the library looks at what moved and what is gone.
+                else model.readNew()
+            }
+        }
+    LaunchedEffect(askGoogle) {
+        askGoogle?.let {
+            askGoogle = null
+            googleAnswer.launch(it)
+        }
+    }
+    // Opening, stopping or ending a batch changes which photos are in the trips.
+    val visible = googleUi.saved.waiting to googleUi.saved.batch?.id
+    var shownFor by remember { mutableStateOf(visible) }
+    LaunchedEffect(visible) {
+        if (shownFor != visible) {
+            shownFor = visible
+            model.refresh(force = true)
+        }
+    }
+    LaunchedEffect(googleUi.message) {
+        googleUi.message?.let {
+            model.message(it)
+            google.clearMessage()
+            model.refresh(force = true)
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     // Keeps each screen's scroll position, open sections and selection while a photo is open,
     // so Back returns to the same place.
@@ -427,6 +475,24 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 openPhotos(photos, index)
                             }
                     }
+                    Route.Google ->
+                        app.selects.mobile.ui.GooglePhotosScreen(
+                            state,
+                            googleUi,
+                            google,
+                            insets,
+                            ::pop,
+                            scan = model::readNew,
+                            poll = { if (!state.paused) model.readNew() },
+                            loose = model::sortLoose,
+                            openList = { push(Route.GoogleList(it)) },
+                            pause = model::pause,
+                            resume = model::resume,
+                            finish = { scope.launch { google.finish()?.let { askGoogle = it } } },
+                            askVideos = { videoAccess.launch(MediaAccess.videoPermissions()) },
+                        )
+                    is Route.GoogleList ->
+                        app.selects.mobile.ui.GoogleListScreen(current.kind, googleUi, google, insets, ::pop, loose = model::sortLoose, state = state) { photos, index -> openPhotos(photos, index) }
                     Route.Visited -> app.selects.mobile.ui.VisitedScreen(state, insets, ::pop)
                     Route.Everyday -> EverydayScreen(state, insets, ::pop) { push(Route.Album(it.key)) }
                     Route.Settings ->
@@ -439,15 +505,42 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openAdvanced = { push(Route.Models) },
                             changed = model::settingsChanged,
                             teach = { push(Route.Taste("")) },
+                            liked = { push(Route.Liked) },
+                            clearTaste = {
+                                scope.launch {
+                                    if (model.clearTaste()) model.message("Your taste is cleared")
+                                }
+                            },
                         )
                     is Route.Taste ->
                         TasteSession(
                             insets,
                             ::pop,
-                            load = { model.tastePairs(current.key.ifEmpty { null }) },
+                            load = { model.tasteRounds(current.key.ifEmpty { null }) },
                             finish = { answers -> model.teach(current.key.ifEmpty { null }, answers) },
+                            keep = { answers -> model.teachLater(current.key.ifEmpty { null }, answers) },
                             open = { photos, index -> openPhotos(photos, index) },
                         )
+                    Route.Liked -> {
+                        var liked by remember { mutableStateOf<List<app.selects.mobile.Photo>?>(null) }
+                        LaunchedEffect(Unit) { liked = model.likedPhotos() }
+                        fun change(what: suspend () -> Unit) {
+                            scope.launch {
+                                what()
+                                liked = model.likedPhotos()
+                            }
+                        }
+                        app.selects.mobile.ui.LikedScreen(
+                            liked,
+                            insets,
+                            ::pop,
+                            open = { photos, index -> openPhotos(photos, index) },
+                            remove = { ids -> change { model.unlike(ids) } },
+                            undo = if (liked != null && model.canUndoTaste) ({ change { model.undoTaste() } }) else null,
+                            clear = { change { model.clearTaste() } },
+                            teach = { push(Route.Taste("")) },
+                        )
+                    }
                     is Route.Carousel -> {
                         val album = state.albums.firstOrNull { it.key == current.key }
                         if (album == null) LaunchedEffect(Unit) { pop() }
@@ -622,6 +715,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 openKind = { kind, cleanupScope -> push(Route.CleanKind(kind, cleanupScope == CleanupScope.DEEP)) },
                                 openSpace = { push(Route.Space(it)) },
                                 askVideos = { videoAccess.launch(MediaAccess.videoPermissions()) },
+                                google = googleUi,
+                                openGoogle = { push(Route.Google) },
                             )
                         else
                             AlbumsScreen(
@@ -633,7 +728,15 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 openHomeTowns = { push(Route.HomeTowns) },
                                 openEveryday = { push(Route.Everyday) },
                                 openVisited = { push(Route.Visited) },
-                                notice = if (update.release != null) ({ UpdateNotice(update) }) else null,
+                                notice =
+                                    if (update.release != null || googleUi.saved.batch != null)
+                                        ({
+                                            androidx.compose.foundation.layout.Column {
+                                                if (update.release != null) UpdateNotice(update)
+                                                if (googleUi.saved.batch != null) app.selects.mobile.ui.GoogleRow(googleUi) { push(Route.Google) }
+                                            }
+                                        })
+                                    else null,
                                 allowLocation = {
                                     if (Build.VERSION.SDK_INT >= 29)
                                         location.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
