@@ -191,4 +191,20 @@ class LearnedTasteTest {
         val (labels, looks) = screens(1, unit(Random(99), 24))
         assertEquals(0.0, LearnedTaste.train(labels.take(8), emptyList(), looks)!!.proof.trust, 0.0)
     }
+
+    @Test
+    fun theProofKeepsAScreenWholeAndLearnsAsTheModelDoes() {
+        val (labels, looks) = screens(1, unit(Random(99), 24))
+        fun pairs(l: List<LearnedTaste.Label>) = l.map { looks(it.winner)!! to looks(it.loser)!! }
+        // One screen's likes compared with different photos: without its number it would pass for two.
+        val halves = listOf(LearnedTaste.Label(0, 1), LearnedTaste.Label(2, 3), LearnedTaste.Label(10, 11), LearnedTaste.Label(12, 13))
+        assertTrue(LearnedTaste.prove(pairs(halves), halves).asked > 0)
+        val whole = halves.map { it.copy(screen = if (it.winner < 10) 1 else 11) }
+        assertEquals("two screens prove nothing", 0, LearnedTaste.prove(pairs(whole), whole).asked)
+        // Decisions that say the opposite of the answers spoil the model, and the proof shows it.
+        val against = labels.map { LearnedTaste.Label(it.loser + 1000, it.winner + 1000, 4.0) }
+        val mixed = LearnedTaste.train(labels, against) { looks(if (it >= 1000) it - 1000 else it) }!!
+        val clean = LearnedTaste.train(labels, emptyList(), looks)!!
+        assertTrue("${mixed.proof} ${clean.proof}", mixed.proof.right < clean.proof.right)
+    }
 }

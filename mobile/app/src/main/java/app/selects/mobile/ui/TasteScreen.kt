@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -449,14 +450,11 @@ fun TasteDoneScreen(
     putBack: (() -> Unit)? = null,
     open: (List<Photo>, Int) -> Unit = { _, _ -> },
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val scroll = rememberScrollState()
-    val titlePx = with(LocalDensity.current) { LargeTitleBlock.toPx() }
     val swapped = outcome.swapped
-    val title = if (swapped == 0) "Best stays the same" else "%,d photo%s swapped".format(swapped, if (swapped == 1) "" else "s")
-    GlassScaffold(
+    PushedPage(
+        if (swapped == 0) "Best stays the same" else "%,d photo%s swapped".format(swapped, if (swapped == 1) "" else "s"),
         contentPadding,
-        topBar = { GlassTopBar(title, topInset = contentPadding.calculateTopPadding(), scrolledUnder = scroll.value > 0, showTitle = scroll.value > titlePx, navigation = back) },
+        back,
         actionBar = {
             GlassActionBar {
                 if (swapped > 0 && putBack != null) SelectsButton("Put back", putBack, Modifier.weight(1f), kind = ButtonKind.Secondary, size = ButtonSize.L)
@@ -464,46 +462,31 @@ fun TasteDoneScreen(
                 SelectsButton(if (swapped > 0) "Keep" else "Done", back, Modifier.weight(1f), size = ButtonSize.L)
             }
         },
-    ) { inner ->
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(inner)) {
-            LargeTitle(title)
-            Text(
-                tasteLine(outcome),
-                style = Selects.type.bodyLarge,
-                color = scheme.onSurface,
-                modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xxs),
-            )
-            if (swapped > 0)
-                Text(
-                    "Best in these trips, after your likes. No photo is deleted, and what you added yourself stays.",
-                    style = Selects.type.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xxs),
-                )
-            outcome.changes.forEach { c ->
-                SectionHeader(c.title)
-                if (c.added.isNotEmpty()) Moved("Now in Best", c.added, open)
-                if (c.removed.isNotEmpty()) Moved("No longer in Best", c.removed, open)
-            }
+    ) {
+        intro(tasteLine(outcome))
+        if (swapped > 0) item(key = "note") { Note("Only Best changed. No photo was deleted.") }
+        outcome.changes.forEachIndexed { i, c ->
+            item(key = "trip:$i") { SectionHeader(c.title) }
+            moved("in:$i", "Now in Best", c.added, open)
+            moved("out:$i", "No longer in Best", c.removed, open)
         }
     }
 }
 
-/** The large title's block (32dp line + 4dp above and below): past it, the small title takes over. */
-private val LargeTitleBlock = 40.dp
-
-/** Photos that moved, four to a row in fixed 4:5 slots (no second carousel on the page). */
-@Composable
-private fun Moved(title: String, photos: List<Photo>, open: (List<Photo>, Int) -> Unit) {
-    Text(
-        "%s · %,d".format(title, photos.size),
-        style = Selects.type.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xs, bottom = Space.xs),
-    )
-    Column(Modifier.padding(horizontal = Space.Gutter), verticalArrangement = Arrangement.spacedBy(Space.Related)) {
-        photos.chunked(4).forEachIndexed { r, row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.Related)) {
+/** Photos that moved, four to a row in fixed 4:5 slots. Rows of the list, so only those on screen are loaded. */
+private fun LazyListScope.moved(key: String, title: String, photos: List<Photo>, open: (List<Photo>, Int) -> Unit) {
+    if (photos.isEmpty()) return
+    item(key = key) {
+        Text(
+            "%s · %,d".format(title, photos.size),
+            style = Selects.type.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xs, bottom = Space.xs),
+        )
+    }
+    photos.chunked(4).forEachIndexed { r, row ->
+        item(key = "$key:$r") {
+            Row(Modifier.padding(start = Space.Gutter, end = Space.Gutter, bottom = Space.Related), horizontalArrangement = Arrangement.spacedBy(Space.Related)) {
                 row.forEachIndexed { c, p ->
                     PhotoTile(p, Modifier.weight(1f), aspect = 4f / 5f, shape = Corners.Card, sharp = true, onClick = { open(photos, r * 4 + c) })
                 }

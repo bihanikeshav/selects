@@ -13,7 +13,8 @@ class SharpSideTest {
         val tall = sharpSide(0.75, 1080, 600)
         assertTrue("$tall", tall * 0.75 >= 1080)
         assertEquals(0, sharpSide(1.5, 0, 0))
-        assertTrue(sharpSide(0.0, 400, 400) >= 400)
+        // Not measured yet: enough for a wide photo as well as a tall one.
+        assertTrue(sharpSide(0.0, 800, 1000) * 9 / 16 >= 1000)
         assertEquals("never more than a screen can use", 2560, sharpSide(3.0, 1440, 1800))
     }
 }

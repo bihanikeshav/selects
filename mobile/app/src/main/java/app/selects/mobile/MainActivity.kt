@@ -269,6 +269,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             model.deepCleanup()
         }
+    val deleteForGood =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.deletedForGood(it.resultCode == Activity.RESULT_OK) }
     val restore =
         rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.restored(it.resultCode == Activity.RESULT_OK) }
     val videoAccess =
@@ -663,7 +665,13 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                     is Route.Space ->
                         when (current.kind) {
                             SPACE_VIDEOS -> BigVideosScreen(state.space.videos, insets, ::pop, model::shrinkVideos)
-                            SPACE_CLEARED -> ClearedScreen(state.space.cleared, insets, ::pop) { items -> model.restoreRequest(items)?.let { restore.launch(it) } }
+                            SPACE_CLEARED -> ClearedScreen(
+                                    state.space.cleared,
+                                    insets,
+                                    ::pop,
+                                    deleteForGood = { items -> model.deleteForGoodRequest(items)?.let { deleteForGood.launch(it) } },
+                                    restore = { items -> model.restoreRequest(items)?.let { restore.launch(it) } },
+                                )
                             SPACE_LONG -> LongVideosScreen(state.space.longVideos, insets, ::pop, model::findMoment, model::keepPart)
                             SPACE_REPLACED ->
                                 ReplacedScreen(state.space.replaced, insets, ::pop) { chosen ->

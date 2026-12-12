@@ -58,6 +58,10 @@ object Engines {
             if (accelerator != Accelerator.CPU && !qualcomm() && spec.runtime == "onnx") continue
             // The app's way to an AI chip is Qualcomm's; asking another phone for it only wastes time.
             if (accelerator == Accelerator.NPU && !qualcomm()) continue
+            if (accelerator == Accelerator.GPU && rejected(context, spec, file)) {
+                errors += "$accelerator: $DIFFERS"
+                continue
+            }
             try {
                 fun load(): Engine =
                     when (spec.runtime) {
@@ -106,8 +110,8 @@ object Engines {
     private fun agreed(context: Context, spec: ModelSpec, file: File, engine: Engine): Engine {
         val input = spec.input
         if (input.kind == "tokens" || input.width <= 0 || input.height <= 0) return engine
-        val prefs = context.applicationContext.getSharedPreferences("answers", Context.MODE_PRIVATE)
-        val key = "${spec.id}|${spec.version}|${file.length()}"
+        val prefs = verdicts(context)
+        val key = verdictKey(spec, file)
         try {
             if (!prefs.contains(key)) {
                 val picture = pattern(input.width, input.height)
@@ -115,13 +119,22 @@ object Engines {
                 val sure = LiteRtEngine.open(context, file, Accelerator.CPU).use { it.run(picture) }
                 prefs.edit().putBoolean(key, agree(fast, sure)).apply()
             }
-            check(prefs.getBoolean(key, false)) { "Its answers differ from the main processor's" }
+            check(prefs.getBoolean(key, false)) { DIFFERS }
             return engine
         } catch (error: Throwable) {
             runCatching { engine.close() }
             throw error
         }
     }
+
+    private const val DIFFERS = "Its answers differ from the main processor's"
+
+    private fun verdicts(context: Context) = context.applicationContext.getSharedPreferences("answers", Context.MODE_PRIVATE)
+
+    private fun verdictKey(spec: ModelSpec, file: File) = "${spec.id}|${spec.version}|${file.length()}"
+
+    /** Found wanting before: not even loaded again. */
+    private fun rejected(context: Context, spec: ModelSpec, file: File) = !verdicts(context).getBoolean(verdictKey(spec, file), true)
 
     /** Slopes, stripes and blocks of colour: something for every part of a model to react to. */
     internal fun pattern(width: Int, height: Int) =
@@ -136,20 +149,17 @@ object Engines {
             }
         }
 
-    /** The same answer, give or take what half-precision numbers cost. A long answer is compared by direction, a short one by value. */
+    /** The same answer, give or take what half-precision numbers cost. A short answer is compared value by value, a long one by how far it is off as a whole, in direction and in size. */
     internal fun agree(fast: FloatArray, sure: FloatArray): Boolean {
         if (fast.size != sure.size || fast.any { !it.isFinite() }) return false
         if (fast.size < 16) return fast.indices.all { kotlin.math.abs(fast[it] - sure[it]) <= 0.05f * maxOf(1f, kotlin.math.abs(sure[it])) }
-        var dot = 0.0
-        var a = 0.0
-        var b = 0.0
+        var off = 0.0
+        var size = 0.0
         for (i in fast.indices) {
-            dot += fast[i].toDouble() * sure[i]
-            a += fast[i].toDouble() * fast[i]
-            b += sure[i].toDouble() * sure[i]
+            off += (fast[i].toDouble() - sure[i]).let { it * it }
+            size += sure[i].toDouble() * sure[i]
         }
-        // Nothing but zeros points nowhere, and only equals the same.
-        return if (a == 0.0 || b == 0.0) a == b else dot >= 0.97 * kotlin.math.sqrt(a * b)
+        return kotlin.math.sqrt(off) <= 0.25 * kotlin.math.sqrt(size)
     }
 
     /** Qualcomm's DSP loads its helper libraries from the app's native library folder. */

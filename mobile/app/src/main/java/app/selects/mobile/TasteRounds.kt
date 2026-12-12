@@ -145,7 +145,7 @@ object TasteRounds {
             val own = a.round.photos.map { it.id }.filter { it !in a.liked }
             val others = own.ifEmpty { passed }
             if (others.isEmpty()) continue
-            for (id in a.round.photos.map { it.id }.filter { it in a.liked }) repeat(minOf(AGAINST, others.size)) { out += LearnedTaste.Label(id, others[turn++ % others.size], LIKE_WEIGHT) }
+            for (id in a.round.photos.map { it.id }.filter { it in a.liked }) repeat(minOf(AGAINST, others.size)) { out += LearnedTaste.Label(id, others[turn++ % others.size], LIKE_WEIGHT, screen = a.round.photos.minOf { it.id }) }
         }
         return out
     }

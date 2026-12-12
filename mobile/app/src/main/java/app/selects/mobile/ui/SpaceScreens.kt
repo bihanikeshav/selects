@@ -1,5 +1,8 @@
 package app.selects.mobile.ui
 
+import app.selects.mobile.ui.design.GlassActionBar
+import app.selects.mobile.ui.design.ActionSummary
+import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -333,10 +336,13 @@ private fun PreviewHeader(taken: Long, detail: String, dismiss: () -> Unit, acti
 
 /** A cleared photo large, or a cleared video playing, with its date, size and days left. */
 @Composable
-private fun ClearedPreview(item: app.selects.mobile.ClearedItem, dismiss: () -> Unit, restore: () -> Unit) {
+private fun ClearedPreview(item: app.selects.mobile.ClearedItem, dismiss: () -> Unit, deleteForGood: () -> Unit, restore: () -> Unit) {
     val left = app.selects.mobile.Cleared.daysLeft(item)
     val days = "%,d day%s left".format(left, if (left == 1) "" else "s")
-    val actions: @Composable RowScope.() -> Unit = { SelectsButton("Restore", restore, size = ButtonSize.S) }
+    val actions: @Composable RowScope.() -> Unit = {
+        SelectsIconButton(Icons.Outlined.DeleteForever, "Delete for good", deleteForGood, tint = Selects.colors.onPhoto)
+        SelectsButton("Restore", restore, size = ButtonSize.S)
+    }
     if (item.video) {
         val video = item.asVideo()
         return VideoPlayer(video, dismiss, "${duration(item.durationMs)} · ${formatBytes(item.bytes)} · $days", actions)
@@ -557,13 +563,28 @@ fun RawScreen(
 
 /** Recently cleared: what is in the phone's trash, with the days left, and Restore. */
 @Composable
-fun ClearedScreen(items: List<app.selects.mobile.ClearedItem>, contentPadding: PaddingValues, back: () -> Unit, restore: (List<app.selects.mobile.ClearedItem>) -> Unit) {
-    var picked by remember { mutableStateOf(emptySet<Long>()) }
+fun ClearedScreen(
+    items: List<app.selects.mobile.ClearedItem>,
+    contentPadding: PaddingValues,
+    back: () -> Unit,
+    deleteForGood: (List<app.selects.mobile.ClearedItem>) -> Unit = {},
+    restore: (List<app.selects.mobile.ClearedItem>) -> Unit = {},
+    /** Chosen from the start, for screenshots. */
+    start: Set<Long> = emptySet(),
+) {
+    var picked by remember { mutableStateOf(start) }
     var shown by remember { mutableStateOf<app.selects.mobile.ClearedItem?>(null) }
     val chosen = items.filter { it.id in picked }
     val cleared = items
     shown?.let { item ->
-        ClearedPreview(item, { shown = null }) {
+        ClearedPreview(
+            item,
+            { shown = null },
+            deleteForGood = {
+                shown = null
+                deleteForGood(listOf(item))
+            },
+        ) {
             shown = null
             restore(listOf(item))
         }
@@ -576,24 +597,40 @@ fun ClearedScreen(items: List<app.selects.mobile.ClearedItem>, contentPadding: P
             if (cleared.isEmpty()) null
             else {
                 {
-                    SummaryActionBar(
-                        title = if (chosen.isEmpty()) "Nothing chosen" else "Bring back %,d · %s".format(chosen.size, formatBytes(chosen.sumOf { it.bytes })),
-                        detail = if (chosen.isEmpty()) "Tap to choose, hold to look" else "Back where they were",
-                        button = "Restore",
-                        enabled = chosen.isNotEmpty(),
-                    ) {
-                        restore(chosen)
-                        picked = emptySet()
+                    GlassActionBar {
+                        ActionSummary(
+                            if (chosen.isEmpty()) "Nothing chosen" else "%,d chosen".format(chosen.size),
+                            if (chosen.isEmpty()) "Tap to choose, hold to look" else formatBytes(chosen.sumOf { it.bytes }),
+                        )
+                        if (chosen.isNotEmpty())
+                            // Android asks once more. What it leaves in the trash is still here after.
+                            SelectsButton("Delete", { deleteForGood(chosen) }, kind = ButtonKind.Secondary, size = ButtonSize.L)
+                        SelectsButton(
+                            "Restore",
+                            {
+                                restore(chosen)
+                                picked = emptySet()
+                            },
+                            size = ButtonSize.L,
+                            enabled = chosen.isNotEmpty(),
+                        )
                     }
                 }
             },
     ) {
-        intro("What Selects put in your phone's trash.")
+        intro("Hidden on your phone for 30 days, in case you want them back. They take up space until then, or until you delete them here.")
         if (cleared.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.RestoreFromTrash, "Nothing in the trash", "What Selects clears waits here for 30 days.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.RestoreFromTrash, "Nothing here", "What Selects clears waits here for 30 days.") }
             return@PushedPage
         }
-        item(key = "head") { SectionHeader("In the trash", meta = "%,d · %s".format(cleared.size, formatBytes(cleared.sumOf { it.bytes })), top = Space.l) }
+        item(key = "head") { SectionHeader(
+                "Waiting",
+                meta = "%,d · %s".format(cleared.size, formatBytes(cleared.sumOf { it.bytes })),
+                action = if (chosen.size == cleared.size) "Choose none" else "Choose all",
+                onAction = { picked = if (chosen.size == cleared.size) emptySet() else cleared.map { it.id }.toSet() },
+                top = Space.l,
+            )
+        }
         tileRows(cleared, { it.id }, captioned = false) { item ->
             val on = item.id in picked
             PhotoTile(
@@ -706,7 +743,7 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
 
 /** A line under a section header saying what the section holds. */
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(
         text,
         style = Selects.type.bodyMedium,

@@ -717,6 +717,37 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private var forGood: List<ClearedItem> = emptyList()
+
+    /** Asks Android to delete these from the trash now. Android says once more that it is for good. */
+    fun deleteForGoodRequest(items: List<ClearedItem>): IntentSenderRequest? {
+        if (Build.VERSION.SDK_INT < 30 || items.isEmpty()) return null
+        return try {
+            forGood = items.take(500)
+            val intent = MediaStore.createDeleteRequest(app.contentResolver, forGood.map { Uri.parse(it.uri) })
+            IntentSenderRequest.Builder(intent.intentSender).build()
+        } catch (_: Exception) {
+            message("Android could not prepare this. Try again.")
+            null
+        }
+    }
+
+    /** Back from that question: says what is really gone, not what was asked. */
+    fun deletedForGood(ok: Boolean) {
+        val asked = forGood
+        forGood = emptyList()
+        if (!ok || asked.isEmpty()) return
+        viewModelScope.launch {
+            val left = withContext(Dispatchers.IO) { Cleared.list(app).mapTo(HashSet()) { it.uri } }
+            val gone = asked.filter { it.uri !in left }
+            message(
+                if (gone.isEmpty()) "Nothing was deleted. Try again."
+                else "%,d deleted for good, %s freed".format(gone.size, formatBytes(gone.sumOf { it.bytes }))
+            )
+            loadSpace()
+        }
+    }
+
     fun restored(ok: Boolean) {
         if (ok) message("Restored")
         loadSpace()
@@ -839,7 +870,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val faces = runCatching { Faces.faceSignals(app, tripPhotos.distinctBy { it.id }) }.getOrDefault(emptyMap())
         cullCache.keys.retainAll(trips.map { it.key }.toSet())
         // The owner's learned taste, once they have taught it enough.
-        if (runCatching { TasteTeacher.outdated(app) }.getOrDefault(false)) runCatching { TasteTeacher.refit(app, tasteDecisions(), tasteFeatures(), forget = true) }
+        if (runCatching { TasteTeacher.outdated(app) }.getOrDefault(false)) runCatching { TasteTeacher.refit(app, tasteDecisions(), tasteFeatures()) }
         val learned = runCatching { TasteTeacher.model(app) }.getOrNull()
         val tasteStamp = runCatching { TasteTeacher.stamp(app) }.getOrDefault(0L)
         return trips.associate { album ->
@@ -1183,10 +1214,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val learned =
             lock.withLock {
                 withContext(Dispatchers.Default) {
-                    val was = runCatching { TasteTeacher.snapshot(app) }.getOrNull()
-                    if (answers.isNotEmpty()) tasteBefore = was
-                    // Half saved is put back, so answering again does not count twice.
-                    runCatching { TasteTeacher.learn(app, answers, tasteDecisions()) { tasteFeatures() } }.onFailure { was?.let { w -> runCatching { TasteTeacher.restore(app, w) } } }
+                    // Without a copy of how it was there is no "Put back", so nothing is learned.
+                    runCatching { TasteTeacher.snapshot(app) }.mapCatching { was ->
+                        if (answers.isNotEmpty()) tasteBefore = was
+                        // Half saved is put back, so answering again does not count twice.
+                        runCatching { TasteTeacher.learn(app, answers, tasteDecisions()) { tasteFeatures() } }.onFailure { runCatching { TasteTeacher.restore(app, was) } }.getOrThrow()
+                    }
                 }
             }
         if (learned.isFailure) {
@@ -1423,7 +1456,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             mutable.update { it.copy(savedTotal = Saved.bytes(app)) }
             if (count > 0)
                 message(
-                    "Moved %,d %s to trash · %s · restore within %d days"
+                    "Cleared %,d %s · %s · in Recently cleared for %d days"
                         .format(
                             count,
                             if (movedOriginals.isNotEmpty() && moved.isEmpty()) if (count == 1) "original" else "originals" else if (count == 1) "item" else "items",

@@ -349,5 +349,14 @@ class OldAndroidTest {
         assertNotNull(runBlocking { Images.full(context, items.first { !it.video }.asPhoto(), 800) })
         // Not in the gallery any more: it is the real trash.
         assertTrue(Videos.list(context).none { it.uri.toUri().lastPathSegment == video.lastPathSegment })
+        // Deleting the photo for good leaves the video where it is.
+        val photo = items.first { !it.video }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val sender = MediaStore.createDeleteRequest(context.contentResolver, listOf(photo.uri.toUri())).intentSender
+            scenario.onActivity { it.startIntentSenderForResult(sender, 78, null, 0, 0, 0) }
+            allowAsked()
+            eventually("the photo gone from the trash") { Cleared.list(context).none { it.uri == photo.uri } }
+        }
+        assertTrue(Cleared.list(context).any { it.uri == items.first { i -> i.video }.uri })
     }
 }

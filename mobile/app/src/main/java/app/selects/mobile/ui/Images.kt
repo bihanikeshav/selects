@@ -116,7 +116,8 @@ object Images {
  */
 internal fun sharpSide(aspect: Double, width: Int, height: Int): Int {
     if (width <= 0 || height <= 0) return 0
-    val shape = if (aspect > 0) aspect else 4.0 / 3
+    if (aspect <= 0) return max(sharpSide(16.0 / 9, width, height), sharpSide(9.0 / 16, width, height))
+    val shape = aspect
     val shown = max(width.toDouble(), height * shape)
     val longest = if (shape >= 1) shown else shown / shape
     return ((longest / 256).toInt() + 1).coerceAtMost(10) * 256

@@ -208,7 +208,7 @@ class ScreenshotTest {
 
     @Test
     fun recentlyCleared() {
-        shot("cleared") { app.selects.mobile.ui.ClearedScreen(spaceState().space.cleared, insets, {}, {}) }
+        shot("cleared") { app.selects.mobile.ui.ClearedScreen(spaceState().space.cleared, insets, {}, {}, {}) }
     }
 
     @Test
@@ -847,9 +847,12 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "+night") fun cleanReplacedDark() = replaced("clean-replaced-dark")
 
-    private fun clearedShot(name: String) {
+    @Test fun cleanClearedChosen() = clearedShot("clean-cleared-chosen", some = true)
+
+    private fun clearedShot(name: String, some: Boolean = false) {
         val state = glassCleanState()
-        cleanShot(name, state.space.cleared.map { it.asPhoto() }) { pad -> ClearedScreen(state.space.cleared, pad, {}) {} }
+        val chosen = if (some) state.space.cleared.take(2).map { it.id }.toSet() else emptySet()
+        cleanShot(name, state.space.cleared.map { it.asPhoto() }) { pad -> ClearedScreen(state.space.cleared, pad, {}, start = chosen) }
     }
 
     /**

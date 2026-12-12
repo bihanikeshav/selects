@@ -33,7 +33,9 @@ object LearnedTaste {
     const val STEPS = 300
 
     /** One preference: [winner] over [loser], or a tie ([tie]: "Both" or "Neither"). */
-    data class Label(val winner: Long, val loser: Long, val weight: Double = 1.0, val tie: Boolean = false)
+    data class Label(val winner: Long, val loser: Long, val weight: Double = 1.0, val tie: Boolean = false,
+        /** Answers given on one screen share this; 0 when it is not known (older answers). */
+        val screen: Long = 0)
 
     /** A fitted preference. [answers] strong comparisons, [decisions] weak pairs it was fitted on. */
     class Model(val w: FloatArray, val answers: Int, val decisions: Int, val proof: Proof = PROVED) {
@@ -67,23 +69,32 @@ object LearnedTaste {
 
     /**
      * Holds back a fifth of the screens at a time, learns from the rest and lets the model choose on
-     * those held back. Photos that were compared with each other belong to one screen.
+     * those held back. Photos that were compared with each other belong to one screen. The first
+     * [strong] labels are answers; the rest are decisions, which take part in learning as they do in
+     * the model itself, except those about a photo that is held back.
      */
-    internal fun prove(pairs: List<Pair<FloatArray, FloatArray>>, labels: List<Label>): Proof {
+    internal fun prove(pairs: List<Pair<FloatArray, FloatArray>>, labels: List<Label>, strong: Int = labels.size): Proof {
+        val answers = labels.take(strong)
         val root = HashMap<Long, Long>()
         fun find(id: Long): Long {
             var r = id
             while (true) r = root[r]?.takeIf { it != r } ?: return r
         }
-        labels.forEach { root[find(it.winner)] = find(it.loser) }
-        val screens = labels.map { find(it.winner) }
+        answers.forEach {
+            root[find(it.winner)] = find(it.loser)
+            // Below zero, so a screen is never taken for a photo.
+            if (it.screen != 0L) root[find(it.winner)] = find(-it.screen)
+        }
+        val screens = answers.map { find(it.winner) }
         val fold = screens.distinct().withIndex().associate { (i, s) -> s to i % FOLDS }
         if (fold.size < 3) return Proof(0, 0)
         var right = 0
         var asked = 0
         for (f in 0 until FOLDS) {
-            val (held, kept) = labels.indices.partition { fold[screens[it]] == f }
-            if (held.isEmpty() || kept.isEmpty()) continue
+            val (held, others) = answers.indices.partition { fold[screens[it]] == f }
+            if (held.isEmpty() || others.isEmpty()) continue
+            val hidden = held.flatMapTo(HashSet()) { listOf(labels[it].winner, labels[it].loser) }
+            val kept = others + (strong until labels.size).filter { labels[it].winner !in hidden && labels[it].loser !in hidden }
             val w = fit(kept.map(pairs::get), kept.map(labels::get)) ?: continue
             for (i in held) if (!labels[i].tie) {
                 var z = 0.0
@@ -177,7 +188,7 @@ object LearnedTaste {
             if (isStrong) answers++ else decisions++
         }
         val w = fit(pairs, used) ?: return null
-        return Model(w, answers, decisions, prove(pairs.take(answers), used.take(answers)))
+        return Model(w, answers, decisions, prove(pairs, used, answers))
     }
 
     // ---- Persistence: one file of weights, one of answers -------------------------------------
@@ -218,7 +229,7 @@ object LearnedTaste {
             }
         }.getOrNull()
 
-    /** Answers, one per line: winner, loser, tie (0/1), weight. */
+    /** Answers, one per line: winner, loser, tie (0/1), weight, screen. */
     fun appendAnswers(file: File, labels: List<Label>) {
         if (labels.isEmpty()) return
         file.parentFile?.mkdirs()
@@ -233,7 +244,7 @@ object LearnedTaste {
         }
     }
 
-    private fun lines(labels: List<Label>) = labels.joinToString("") { "${it.winner}\t${it.loser}\t${if (it.tie) 1 else 0}\t${it.weight}\n" }
+    private fun lines(labels: List<Label>) = labels.joinToString("") { "${it.winner}\t${it.loser}\t${if (it.tie) 1 else 0}\t${it.weight}\t${it.screen}\n" }
 
     fun readAnswers(file: File): List<Label> =
         if (!file.isFile) emptyList()
@@ -243,7 +254,7 @@ object LearnedTaste {
                 if (p.size < 4) return@mapNotNull null
                 val a = p[0].toLongOrNull() ?: return@mapNotNull null
                 val b = p[1].toLongOrNull() ?: return@mapNotNull null
-                Label(a, b, p[3].toDoubleOrNull() ?: 1.0, p[2] == "1")
+                Label(a, b, p[3].toDoubleOrNull() ?: 1.0, p[2] == "1", p.getOrNull(4)?.toLongOrNull() ?: 0)
             }
 
     /** Cosine between two vectors, for tests and checks. */

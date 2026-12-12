@@ -15,6 +15,7 @@ class EnginesTest {
         assertFalse(Engines.agree(FloatArray(768) { Float.NaN }, long))
         assertFalse(Engines.agree(FloatArray(768) { -long[it] }, long))
         assertFalse(Engines.agree(FloatArray(768), long))
+        assertFalse("right direction, half the size", Engines.agree(FloatArray(768) { long[it] / 2 }, long))
         assertFalse(Engines.agree(FloatArray(5), long))
     }
 
