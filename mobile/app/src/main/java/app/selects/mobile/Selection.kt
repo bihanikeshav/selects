@@ -331,6 +331,9 @@ internal object Selection {
      */
     private const val CAMERA_PICK = 1.0
 
+    /** Rank bonus for the takes of a group in which the most people have their eyes open. */
+    private const val GROUP_PICK = 1.0
+
     /** The owner is in the photo with eyes closed. */
     private fun ownerEyesClosed(s: PhotoSignals?): Boolean =
         s != null && (s.myEyesClosed == true || s.faceList?.any { it.isMe && (it.eyesClosed ?: 0f) >= 0.6f } == true)
@@ -359,10 +362,14 @@ internal object Selection {
         val faces = idx.any { Roles.hasFaces(model.signals[it]) }
         val eyes = idx.map { if (Roles.hasFaces(model.signals[it])) Roles.people(model.signals[it], eyes = true) else 1.0 }
         val light = idx.map { 1 - (model.sorted[it].clipped ?: 0.0).coerceIn(0.0, 1.0) }
-        val cameraPick = group.indices.map { j -> group[j].burstBest && !ownerEyesClosed(model.signals[idx[j]]) }
+        // In a group, the take in which the most people have their eyes open is the one everybody wants.
+        val open = idx.map { PeoplePicks.eyes(model.signals[it]) }
+        val most = open.maxOf { it.open }
+        val crowd = open.maxOf { it.faces } >= PeoplePicks.GROUP && open.any { it.open < most }
+        val cameraPick = group.indices.map { j -> group[j].burstBest && !ownerEyesClosed(model.signals[idx[j]]) && !(crowd && open[j].open < most) }
         val r = group.indices.map { j ->
             val i = idx[j]
-            val prior = if (cameraPick[j]) CAMERA_PICK else 0.0
+            val prior = (if (cameraPick[j]) CAMERA_PICK else 0.0) + if (crowd && open[j].open == most) GROUP_PICK else 0.0
             prior + if (faces) 1.0 * eyes[j] + 0.6 * sharp[j] + 0.4 * model.k[i] + 0.3 * model.t[i] + 0.2 * light[j]
             else 0.8 * sharp[j] + 0.6 * model.k[i] + 0.4 * model.t[i] + 0.2 * light[j]
         }
@@ -375,7 +382,8 @@ internal object Selection {
         val secondLight = light.sortedDescending().getOrElse(1) { 0.0 }
         for (j in group.indices) {
             val badges = mutableListOf<String>()
-            if (faces && eyes[j] >= 0.85 && worstEyes < 0.6) badges += "Eyes open"
+            if (crowd && open[j].open == most) badges += if (open[j].all) "Everyone's eyes open" else "Most eyes open"
+            else if (faces && eyes[j] >= 0.85 && worstEyes < 0.6) badges += "Eyes open"
             if (sharp[j] == maxSharp && secondSharp < 0.9 * maxSharp) badges += "Sharpest"
             if (light[j] == maxLight && maxLight - secondLight >= 0.05) badges += "Best light"
             if (cameraPick[j]) badges += "Camera's pick"

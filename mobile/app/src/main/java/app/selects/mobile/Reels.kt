@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -163,6 +164,32 @@ object Reels {
                 }
             if (items.isEmpty()) return false
             return encode(context, items, out, progress)
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { work.deleteRecursively() }
+        }
+    }
+
+    /** [count] still pictures one after another, each already drawn at its final size. One that cannot be drawn is left out. */
+    internal suspend fun stills(context: Context, count: Int, draw: (Int) -> Bitmap?, ms: (Int) -> Long, out: File, progress: (Int) -> Unit = {}): Boolean {
+        val work = File(context.cacheDir, "stills-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val items =
+                withContext(Dispatchers.IO) {
+                    (0 until count).mapNotNull { i ->
+                        ensureActive()
+                        val bitmap = draw(i) ?: return@mapNotNull null
+                        val file = File(work, "$i.jpg")
+                        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                        bitmap.recycle()
+                        // Drawing is the longer half of the work.
+                        progress(i * 60 / count)
+                        EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(file)).setMimeType(MimeTypes.IMAGE_JPEG).setImageDurationMs(ms(i)).build())
+                            .setDurationUs(ms(i) * 1000)
+                            .setFrameRate(FPS)
+                            .build()
+                    }
+                }
+            return items.isNotEmpty() && encode(context, items, out) { progress(60 + it * 40 / 100) }
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { work.deleteRecursively() }
         }

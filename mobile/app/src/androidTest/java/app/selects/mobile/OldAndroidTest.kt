@@ -171,6 +171,48 @@ class OldAndroidTest {
         assertTrue(VideoCheck.info(context, copy.toString())!!.durationUs > 0)
     }
 
+    /** Photos with a red "face" in a different place and size each: in the video it stays in one spot. */
+    @Test
+    fun makesAFlipbook() = runBlocking<Unit> {
+        val pages =
+            (0 until 10).map { i ->
+                val bitmap = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888)
+                val side = 120f + 12 * i
+                val (x, y) = 100f + 80 * i to 60f + 50 * i
+                android.graphics.Canvas(bitmap).apply {
+                    drawColor(Color.rgb(20, 60 + 15 * i, 200 - 15 * i))
+                    drawRect(x, y, x + side, y + side, android.graphics.Paint().apply { color = Color.RED })
+                }
+                val bytes = java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+                val taken = 1_600_000_000_000 + i * 40 * 86_400_000L
+                val uri = insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "flip-${System.nanoTime()}.jpg", "image/jpeg", "DCIM/Camera/", taken, bytes)
+                val photo = shown(MediaEntry(uri.toString(), "f$i", taken, "Camera", "", 1, 0)).copy(id = i + 1L)
+                photo to app.selects.mobile.faces.Face(i + 1L, i + 1L, x / 1200, y / 900, side / 1200, side / 900, 0.9f, 150, 0f, 0f, null, 7)
+            }.let { made -> Flipbook.pages(made.map { it.first }, made.associate { (p, f) -> p.id to listOf(f) }, 7) }
+        assertEquals(10, pages.size)
+        val saved = Flipbook.make(context, pages, "Old Android flipbook") {}
+        assertNotNull("made and saved", saved)
+        val info = VideoCheck.info(context, saved.toString())!!
+        assertEquals(1080L * 1920, info.width.toLong() * info.height)
+        assertEquals(Flipbook.lengthMs(10) / 1000.0, info.durationUs / 1_000_000.0, 0.3)
+        val retriever = android.media.MediaMetadataRetriever()
+        retriever.setDataSource(context, saved)
+        listOf(0, 4, 9).forEach { i ->
+            val frame =
+                (0 until 4).firstNotNullOfOrNull { tries ->
+                    Thread.sleep(tries * 3_000L)
+                    retriever.getFrameAtTime((i * Flipbook.PAGE_MS + 100) * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+                }
+            assertNotNull("frame $i", frame)
+            File(context.getExternalFilesDir(null), "reel-flip$i.png").outputStream().use { frame!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            fun red(x: Int, y: Int) = frame!!.getPixel(x, y).let { Color.red(it) > 150 && Color.green(it) < 110 && Color.blue(it) < 110 }
+            assertTrue("the face's middle in $i", red(540, 768))
+            // It is 499 tall in every page: red just inside, not just outside.
+            assertTrue("same size in $i", red(540, 768 - 215) && red(540, 768 + 215) && !red(540, 768 - 290) && !red(540, 768 + 290))
+        }
+        retriever.release()
+    }
+
     /** A photo, a clip and another photo in one video, with coloured bars around the wide clip. */
     @Test
     fun makesAReel() = runBlocking<Unit> {
