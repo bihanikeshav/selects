@@ -3,7 +3,9 @@
 # Run from mobile/ after raising versionCode and versionName:  scripts/publish_android.sh "What is new"
 #
 # The files live on one GitHub release, tag "android", whose links never change. It stays a
-# prerelease and never "latest": the desktop app and the website read releases/latest.
+# prerelease and never "latest": the desktop app and the website read releases/latest. Phones that
+# have the app look for updates there. A copy also goes on the latest release, as
+# selects-android.apk, for people who come to the repository's page.
 set -eu
 REPO="bihanikeshav/selects"
 TAG="android"
@@ -40,3 +42,7 @@ gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 ||
 gh release upload "$TAG" -R "$REPO" --clobber "$OUT"/selects-*.apk
 gh release upload "$TAG" -R "$REPO" --clobber "$OUT/selects.apk"
 gh release upload "$TAG" -R "$REPO" --clobber "$OUT/latest.json"
+LATEST="$(gh api "repos/$REPO/releases/latest" --jq .tag_name)"
+cp "$OUT/selects.apk" "$OUT/selects-android.apk"
+gh release upload "$LATEST" -R "$REPO" --clobber "$OUT/selects-android.apk"
+echo "Published, and added to $LATEST"
