@@ -23,7 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Text read from photos of information (screens, tickets, receipts, documents), by photo id. */
-class TextStore(context: Context) : SQLiteOpenHelper(context, "texts.db", null, 1) {
+class TextStore(context: Context) : SQLiteOpenHelper(context, "texts.db", null, 1), java.io.Closeable {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE texts (photo_id INTEGER PRIMARY KEY, text TEXT NOT NULL, read_at INTEGER NOT NULL)")
     }

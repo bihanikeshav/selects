@@ -240,6 +240,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (state.loaded && state.hasAccess != MediaAccess.any(context)) model.onAccessChanged()
     }
+    // Android 9, coming from a version that only asked to read: Android grants this without a question.
+    LaunchedEffect(state.hasAccess) { if (state.hasAccess && !MediaAccess.canSave(context)) access.launch(MediaAccess.permissions()) }
     val location =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             model.onAccessChanged()

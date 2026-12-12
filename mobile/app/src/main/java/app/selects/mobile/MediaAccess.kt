@@ -53,8 +53,15 @@ object MediaAccess {
                     Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
                 )
             Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            Build.VERSION.SDK_INT >= 29 -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+            // Android 9 asks for both in one question. Writing is only for new files: stories and smaller copies.
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
+
+    /** Whether new files can go in the gallery. Only Android 9 needs a permission for that. */
+    fun canSave(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= 29 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
 
     fun full(context: Context): Boolean =
         ContextCompat.checkSelfPermission(
@@ -117,7 +124,7 @@ object MediaAccess {
                 MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
             ) +
                 if (Build.VERSION.SDK_INT >= 29) arrayOf(MediaStore.MediaColumns.RELATIVE_PATH)
-                else emptyArray()
+                else arrayOf(MediaStore.MediaColumns.DATA)
         return context.contentResolver
             .query(collection, columns, null, null, "${MediaStore.Images.Media._ID} ASC")
             ?.use { c ->
@@ -135,7 +142,7 @@ object MediaAccess {
                                 c.getLong(3),
                                 relativePath =
                                     if (Build.VERSION.SDK_INT >= 29) c.getString(7).orEmpty()
-                                    else "",
+                                    else GallerySave.folderOf(c.getString(7)),
                             )
                         )
                     }
@@ -155,7 +162,7 @@ object MediaAccess {
                     MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
                 ) +
                     if (Build.VERSION.SDK_INT >= 29) arrayOf(MediaStore.MediaColumns.RELATIVE_PATH)
-                    else emptyArray()
+                    else arrayOf(MediaStore.MediaColumns.DATA)
             context.contentResolver.query(uri, cols, null, null, null)?.use { c ->
                 if (c.moveToFirst())
                     return MediaEntry(
@@ -167,7 +174,7 @@ object MediaAccess {
                         c.getLong(3),
                         c.getLong(2),
                         relativePath =
-                            if (Build.VERSION.SDK_INT >= 29) c.getString(6).orEmpty() else "",
+                            if (Build.VERSION.SDK_INT >= 29) c.getString(6).orEmpty() else GallerySave.folderOf(c.getString(6)),
                     )
             }
         }

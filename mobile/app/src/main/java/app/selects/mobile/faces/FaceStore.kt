@@ -116,7 +116,7 @@ data class Person(
  *   face count, and never reused, so "P2" stays the same person.
  * - done: which photos were read, with which pipeline version, and the file's modified time.
  */
-class FaceStore(context: Context, name: String = DB_NAME) : SQLiteOpenHelper(context, name, null, 1) {
+class FaceStore(context: Context, name: String = DB_NAME) : SQLiteOpenHelper(context, name, null, 1), java.io.Closeable {
     override fun onConfigure(db: SQLiteDatabase) {
         db.enableWriteAheadLogging()
     }

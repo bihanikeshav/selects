@@ -69,7 +69,8 @@ data class JobProgress(
         get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
 }
 
-class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", null, 6) {
+// Closeable by name: Android 9's SQLiteOpenHelper has close() but is not AutoCloseable, so `use` would crash there.
+class PhotoStore(context: Context) : SQLiteOpenHelper(context, "selects.db", null, 6), java.io.Closeable {
     init {
         setWriteAheadLoggingEnabled(true)
     }

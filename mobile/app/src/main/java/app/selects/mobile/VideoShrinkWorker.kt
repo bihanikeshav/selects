@@ -213,17 +213,13 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                         put(MediaStore.Video.Media.DISPLAY_NAME, name)
                         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                         put(MediaStore.Video.Media.DATE_TAKEN, video.taken)
-                        if (Build.VERSION.SDK_INT >= 29) {
-                            put(MediaStore.Video.Media.RELATIVE_PATH, folder)
-                            put(MediaStore.Video.Media.IS_PENDING, 1)
-                        }
+                        GallerySave.place(this, folder)
                     }
                 val uri = runCatching { resolver.insert(collection, values) }.getOrNull() ?: continue
                 val copied =
                     runCatching {
                             resolver.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o) } } ?: error("no stream")
-                            if (Build.VERSION.SDK_INT >= 29)
-                                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                            GallerySave.finish(context, uri)
                         }
                         .isSuccess
                 if (copied) return uri

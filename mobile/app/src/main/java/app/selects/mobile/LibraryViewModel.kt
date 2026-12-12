@@ -714,7 +714,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      * copy is checked again first: an original whose copy is gone or empty stays where it is.
      */
     suspend fun trashReplacedRequest(chosen: Set<Long>): IntentSenderRequest? {
-        if (Build.VERSION.SDK_INT < 30) return null
+        if (Build.VERSION.SDK_INT < 30) {
+            message("Moving originals to trash needs Android 11 or later. Delete them in your gallery app.")
+            return null
+        }
         val all = state.value.space.replaced
         val batch = withContext(Dispatchers.IO) { Replacements.confirmed(all, chosen) { Replacements.copyInfo(app, it.copy) != null } }.take(500)
         val missing = all.count { it.original in chosen } - batch.size
@@ -1236,7 +1239,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun trashRequest(selected: Set<Long>, scope: CleanupScope): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) {
-            message("Moving photos to trash needs Android 11 or later.")
+            message("Moving photos to trash needs Android 11 or later. Delete them in your gallery app.")
             return null
         }
         val groups = (if (scope == CleanupScope.DEEP) state.value.deepCleanup else state.value.albumCleanup) + state.value.storyPiles
@@ -1262,7 +1265,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     /** Android's own trash prompt for a trip's rejected photos (recoverable for 30 days). */
     fun trashPhotosRequest(photos: List<Photo>): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) {
-            message("Moving photos to trash needs Android 11 or later.")
+            message("Moving photos to trash needs Android 11 or later. Delete them in your gallery app.")
             return null
         }
         val batch = photos.filter { MediaAccess.direct(Uri.parse(it.uri)) }.take(500)
