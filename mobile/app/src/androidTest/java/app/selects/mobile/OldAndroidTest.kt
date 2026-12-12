@@ -141,10 +141,6 @@ class OldAndroidTest {
         val original = Videos.list(context).first { it.name == file0 }
         val id = original.id
         assertEquals(taken, original.taken)
-        // What the encoder does by itself, for the record.
-        val raw = File(context.cacheDir, "raw.mp4")
-        runBlocking { assertTrue(VideoShrinkWorker.export(context, original, raw, null, ShrinkTo.P480, ShrinkTo.P480.bitrate)) }
-        android.util.Log.i("VIDEOPLACE", "Android ${Build.VERSION.SDK_INT}, encoder alone: ${VideoPlace.read(context, "file://$raw")}, original: ${VideoPlace.read(context, original.uri)}")
         VideoShrinkWorker.shrink(context, listOf(id), ShrinkTo.P480)
         val name = Videos.copyName(original.name, ShrinkTo.P480)
         eventually("the copy in the gallery", 180) { Videos.list(context).any { it.name == name && it.bytes > 0 && it.width > 0 } }
@@ -302,7 +298,8 @@ class OldAndroidTest {
                 var ask = model.finish()
                 while (ask != null) {
                     val sender = ask.intentSender
-                    scenario.onActivity { it.startIntentSender(sender, null, 0, 0, 0) }
+                    // For a result, as the app does: Android only asks for an app it can name.
+                    scenario.onActivity { it.startIntentSenderForResult(sender, 77, null, 0, 0, 0) }
                     allowAsked()
                     Thread.sleep(3_000)
                     ask = model.answered(true)
