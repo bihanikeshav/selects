@@ -126,7 +126,7 @@ fun ModelsScreen(contentPadding: PaddingValues, back: () -> Unit, model: ModelsV
             if (state.rows.isEmpty())
                 item(key = "none") {
                     Text(
-                        "No model list yet. Check the model server is running, then check for updates.",
+                        "No model list yet. Check your connection, then check for updates.",
                         style = Selects.type.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = Space.Gutter),
@@ -192,6 +192,15 @@ private fun ModelCard(
                 maxLines = 1,
                 modifier = Modifier.padding(top = Space.xs),
             )
+            if (row.speed == null)
+                row.spec.expected?.let {
+                    Text(
+                        "About %.0f ms per photo, measured on a %s%s".format(it.ms.coerceAtLeast(1.0), it.phone, if (it.same) "" else " (similar chip)"),
+                        style = Selects.type.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = Space.xxs),
+                    )
+                }
             if (row.status == ModelStatus.DOWNLOADING && row.total > 0) {
                 LinearProgressIndicator(
                     progress = { (row.done.toFloat() / row.total).coerceIn(0f, 1f) },

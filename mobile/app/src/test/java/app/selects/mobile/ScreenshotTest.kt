@@ -532,6 +532,29 @@ class ScreenshotTest {
 
     @Test fun mapLight() = mapShot("map-light")
 
+    private fun foldedShot(name: String) {
+        val state = journeyState()
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        AppSettings.setFoldedJourneys(context, setOf("journey:2025-03-16"))
+        reprime(state.albums.mapNotNull { state.culls[it.key]?.best?.firstOrNull()?.photo } + state.albums.flatMap { it.covers.take(1) })
+        shellShot(name, 0) { pad -> AlbumsScreen(state, pad, {}, {}, {}, {}, {}, {}) }
+    }
+
+    @Test fun foldedLight() = foldedShot("folded-light")
+
+    @Test @Config(qualifiers = "+night") fun foldedDark() = foldedShot("folded-dark")
+
+    private fun visitedShot(name: String) {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        Visited.save(context, setOf(PlaceId("NP"), PlaceId("IN", "Kerala"), PlaceId("FR")))
+        val map = WorldMap.read(java.util.zip.GZIPInputStream(File("src/main/assets/map.bin").inputStream()))
+        shellShot(name, 0) { pad -> app.selects.mobile.ui.VisitedScreen(journeyState(), pad, {}, map) }
+    }
+
+    @Test fun visitedLight() = visitedShot("visited-light")
+
+    @Test @Config(qualifiers = "+night") fun visitedDark() = visitedShot("visited-dark")
+
     @Test @Config(qualifiers = "+night") fun mapDark() = mapShot("map-dark")
 
     /** The owner's own trips, without their photos: checks the list and the map at real size. Needs SELECTS_DB. */
@@ -1430,6 +1453,14 @@ class ScreenshotTest {
     }
 
     @Test @Config(qualifiers = "+night") fun siteTrips() = siteHome("site-trips", false)
+
+    /** Every journey folded into one card, with photos of very different places. */
+    @Test @Config(qualifiers = "+night")
+    fun siteFolded() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        AppSettings.setFoldedJourneys(context, site().state.albums.filter { it.group.kind == GroupKind.JOURNEY }.map { it.key }.toSet())
+        siteHome("site-folded", false)
+    }
 
     @Test @Config(qualifiers = "+night") fun siteMap() = siteHome("site-map", true)
 

@@ -65,6 +65,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import app.selects.mobile.Photo
+import app.selects.mobile.Players
 import app.selects.mobile.Replacements
 import app.selects.mobile.formatBytes
 import app.selects.mobile.ui.design.ButtonKind
@@ -333,7 +334,7 @@ private class PlayerPair(context: android.content.Context, item: Replacements.Do
     }
 
     private fun player(context: android.content.Context, name: String, sized: (VideoSize) -> Unit, media: () -> MediaItem): ExoPlayer =
-        ExoPlayer.Builder(context).build().apply {
+        Players.builder(context).build().apply {
             addListener(
                 object : Player.Listener {
                     override fun onVideoSizeChanged(videoSize: VideoSize) {

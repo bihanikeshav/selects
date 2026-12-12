@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Appearance.load(this)
         Updates.start(this)
+        LastCrash.watch(this)
         openTab.value = intent?.getStringExtra("tab")
         setContent {
             SelectsTheme {
@@ -117,6 +118,8 @@ private sealed interface Route {
     /** Months and folders: everything that is not a trip. */
     data object Everyday : Route
 
+    data object Visited : Route
+
     data object HomeTowns : Route
 
     data object Search : Route
@@ -154,6 +157,7 @@ private fun encode(route: Route) =
         is Route.Burst -> "burst|${route.index}|${route.key}"
         Route.Settings -> "settings"
         Route.Everyday -> "everyday"
+        Route.Visited -> "visited"
         Route.HomeTowns -> "hometowns"
         Route.Search -> "search"
         Route.People -> "people"
@@ -181,6 +185,7 @@ private fun decode(value: String): Route? {
         "burst" -> Route.Burst(parts[2], parts[1].toInt())
         "settings" -> Route.Settings
         "everyday" -> Route.Everyday
+        "visited" -> Route.Visited
         "hometowns" -> Route.HomeTowns
         "search" -> Route.Search
         "people" -> Route.People
@@ -422,6 +427,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 openPhotos(photos, index)
                             }
                     }
+                    Route.Visited -> app.selects.mobile.ui.VisitedScreen(state, insets, ::pop)
                     Route.Everyday -> EverydayScreen(state, insets, ::pop) { push(Route.Album(it.key)) }
                     Route.Settings ->
                         SettingsScreen(
@@ -626,6 +632,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 openSettings = { push(Route.Settings) },
                                 openHomeTowns = { push(Route.HomeTowns) },
                                 openEveryday = { push(Route.Everyday) },
+                                openVisited = { push(Route.Visited) },
                                 notice = if (update.release != null) ({ UpdateNotice(update) }) else null,
                                 allowLocation = {
                                     if (Build.VERSION.SDK_INT >= 29)

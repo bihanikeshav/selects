@@ -101,4 +101,25 @@ class NpuGuardTest {
         assertEquals(1, most.get())
         assertEquals(listOf("a", "b", "c"), order)
     }
+
+    @Test
+    fun aGraphicsChipCrashLeavesTheAiChipOn() {
+        context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).edit().putBoolean("npu_attempt:clip" + NpuGuard.GPU, true).commit()
+        NpuGuard.newProcess()
+        assertTrue(NpuGuard.unsafe(context, "clip" + NpuGuard.GPU))
+        org.junit.Assert.assertFalse(NpuGuard.unsafe(context, "clip"))
+        org.junit.Assert.assertEquals(listOf(Accelerator.NPU, Accelerator.CPU), Engines.allowed(Accelerator.entries, npuUnsafe = false, gpuUnsafe = true))
+        org.junit.Assert.assertEquals(listOf(Accelerator.CPU), Engines.allowed(Accelerator.entries, npuUnsafe = true, gpuUnsafe = true))
+    }
+
+    @Test
+    fun theSpeedTestHoldsFewLargePhotos() {
+        fun mb(size: Int) = SpeedTest.kept(InputSpec("image", size, size), 20) * 12L * size * size / (1024 * 1024)
+        for (size in listOf(112, 224, 448, 1024)) assertTrue("$size", mb(size) <= 32 && SpeedTest.kept(InputSpec("image", size, size), 20) >= 1)
+    }
+
+    @Test
+    fun theSpeedTestWaitsForPhotoAndFaceReading() {
+        assertTrue(BUSY_WORK.containsAll(listOf(app.selects.mobile.SMARTS_WORK, app.selects.mobile.faces.Faces.WORK)))
+    }
 }

@@ -56,9 +56,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import app.selects.mobile.Photo
+import app.selects.mobile.Players
 import app.selects.mobile.Raws
 import app.selects.mobile.Replacements
 import app.selects.mobile.Video
@@ -291,7 +291,7 @@ internal fun VideoPlayer(video: Video, dismiss: () -> Unit, actions: @Composable
     val colors = Selects.colors
     val player =
         remember(video.id) {
-            ExoPlayer.Builder(context)
+            Players.builder(context)
                 .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
                 .build()
                 .apply {
@@ -415,7 +415,7 @@ private fun ClipPlayer(video: Video, fromMs: Long, toMs: Long) {
     var muted by remember { mutableStateOf(false) }
     val player =
         remember(video.id) {
-            ExoPlayer.Builder(context)
+            Players.builder(context)
                 // Takes audio focus like any player, so music pauses while the clip plays.
                 .setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
                 .build()
