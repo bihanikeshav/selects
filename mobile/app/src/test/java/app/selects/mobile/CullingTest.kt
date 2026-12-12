@@ -460,7 +460,8 @@ class CullingTest {
             val verdicts = Culling.cull(photos, s, zone = utc)
             val ms = (System.nanoTime() - began) / 1_000_000
             assertEquals(2500, verdicts.size)
-            assertTrue("took $ms ms", ms < 500)
+            // GitHub's shared machines are several times slower, and vary.
+            assertTrue("took $ms ms", ms < if (System.getenv("CI") != null) 3000 else 500)
             assertTrue(verdicts.count { it.pile == Pile.BEST } in 150..230)
         }
     }

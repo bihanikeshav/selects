@@ -251,7 +251,8 @@ class StoryPickerTest {
             val story = pick(photos, 20, s, placeOf = ::cityOf)
             val ms = (System.nanoTime() - began) / 1_000_000
             assertEquals(20, story.size)
-            assertTrue("took $ms ms", ms < 500)
+            // GitHub's shared machines are several times slower, and vary.
+            assertTrue("took $ms ms", ms < if (System.getenv("CI") != null) 3000 else 500)
             assertEquals(10, story.map(::dayNumber).toSet().size)
         }
     }
