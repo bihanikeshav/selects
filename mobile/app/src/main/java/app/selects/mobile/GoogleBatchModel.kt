@@ -89,7 +89,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
 
     private fun images() = MediaAccess.images(context, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE '%Restored/'").filter { GoogleBatches.restored(it.relativePath) }
 
-    private fun films() = Videos.list(context).filter { GoogleBatches.restored(it.relativePath) }
+    private fun films() = Videos.all(context).filter { GoogleBatches.restored(it.relativePath) }
 
     /**
      * Starts a batch: [query] is what to search for, with its [month] when it is one whole month.
@@ -98,6 +98,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
     fun start(query: String?, month: YearMonth?, include: Boolean, scan: () -> Unit) =
         viewModelScope.launch {
             val saved = mutable.value.saved
+            if (saved.batch != null || mutable.value.finishing) return@launch
             // With only some photos shared, older ones shared later would look newly downloaded.
             if (!MediaAccess.full(context)) {
                 mutable.update { it.copy(message = "Allow Selects to see all photos first.") }
@@ -221,7 +222,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
     /** Every photo and video in the gallery now, by uri. */
     private fun present(): Map<String, GoogleBatches.Seen> =
         MediaAccess.images(context).associate { it.uri to GoogleBatches.Seen(it.relativePath, it.bytes, it.modified) } +
-            (if (MediaAccess.videos(context)) Videos.list(context).associate { it.uri to GoogleBatches.Seen(it.relativePath, it.bytes, it.modified) } else emptyMap())
+            (if (MediaAccess.videos(context)) Videos.all(context).associate { it.uri to GoogleBatches.Seen(it.relativePath, it.bytes, it.modified) } else emptyMap())
 
     /** [present], or null after stopping: without it nothing can be checked. */
     private suspend fun here(): Map<String, GoogleBatches.Seen>? =
@@ -314,6 +315,8 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
         asking = null
         withContext(Dispatchers.IO) { owed.removeAll { runCatching(it).isSuccess } }
         val saved = mutable.value.saved
+        // Stopped, and perhaps another begun, while that was written: this one has no say any more.
+        if (saved.batch?.id != batch.id || !mutable.value.finishing) return
         if (!save(GoogleBatches.Saved(null, saved.waiting + running.waiting.map { it.uri }, saved.months + GoogleBatches.covered(batch)))) return mutable.update { it.copy(finishing = false) }
         val marks = withContext(Dispatchers.IO) { GoogleBatches.marks(context) }
         mutable.update {

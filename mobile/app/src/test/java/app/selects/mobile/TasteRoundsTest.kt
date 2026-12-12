@@ -132,4 +132,20 @@ class TasteRoundsTest {
         assertEquals("the old model still knew the removed photo", null, TasteTeacher.model(context))
         assertEquals(listOf(900L), TasteTeacher.liked(context))
     }
+
+    @Test
+    fun theLastLikeComesFirst() {
+        fun like(id: Long, other: Long) = TasteTeacher.learn(context, listOf(TasteAnswer(round(id, other), setOf(id))), emptyList()) { features }
+        like(1, 2)
+        like(4, 5)
+        like(1, 2)
+        assertEquals(listOf(1L, 4L), TasteTeacher.liked(context))
+    }
+
+    @Test
+    fun newPhotosOfAnyKindComeBeforeAnsweredOnes() {
+        val views = photos.map { it.id }.filter { it % 3 != 0L }.toSet()
+        val first = TasteRounds.pick("t", cull, 1, seen = views).first()
+        assertTrue(first.photos.none { it.id in views })
+    }
 }

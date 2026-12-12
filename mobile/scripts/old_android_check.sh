@@ -12,8 +12,9 @@ trap 'adb logcat -d > "$OUT/logcat.txt" || true' EXIT
 built() {
   [ -n "${GITHUB_RUN_ID:-}" ] || return 0
   local into="$PWD/app/build/outputs/apk" got state
-  got="$(mktemp -d)"
   for _ in $(seq 1 180); do
+    # A new folder each time: files left by a download that broke off would stop the next one.
+    got="$(mktemp -d)"
     if gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "app-$1" -D "$got" 2>/dev/null; then
       mkdir -p "$into" && cp -r "$got"/. "$into"/
       return 0

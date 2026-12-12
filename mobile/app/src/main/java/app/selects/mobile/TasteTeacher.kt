@@ -41,7 +41,7 @@ object TasteTeacher {
     fun liked(context: Context): List<Long> {
         val won = LearnedTaste.readAnswers(answersFile(context)).filter { !it.tie }.map { it.winner }
         val off = not(context)
-        return (won + ids(likedFile(context)) + BestEdits.read(context).added.sorted()).distinct().filter { it !in off }.asReversed()
+        return (won + ids(likedFile(context)) + BestEdits.read(context).added.sorted()).asReversed().distinct().filter { it !in off }
     }
 
     /** Photos already answered about, liked or passed over. */

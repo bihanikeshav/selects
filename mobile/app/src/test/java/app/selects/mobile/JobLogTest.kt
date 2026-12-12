@@ -84,4 +84,21 @@ class JobLogTest {
         assertEquals("new", file.readText())
         assertFalse(File(file.path + ".tmp").exists())
     }
+
+    @Test
+    fun theOutcomesSoFarAreNotForgotten() {
+        log().apply {
+            begin(1)
+            end(1, "kept")
+            begin(2)
+        }
+        log().apply {
+            assertEquals(1, count("kept"))
+            begin(2)
+            end(2, "kept")
+            assertEquals(2, count("kept"))
+            assertEquals(0, count("failed"))
+        }
+        assertEquals(0, log("b").count("kept"))
+    }
 }

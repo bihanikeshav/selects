@@ -1172,10 +1172,22 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         return state.value.albums.filter { it.group.kind == GroupKind.TRIP }.flatMap { TasteRounds.decisionLabels(it.photos, marks, not) }
     }
 
-    /** Saves the answers, refits the owner's taste and re-sorts; returns what moved in and out of Best. */
-    suspend fun teach(key: String?, answers: List<TasteAnswer>): TasteOutcome {
+    /** Saves the answers, refits the owner's taste and re-sorts; returns what moved in and out of Best, or null when they could not be saved. */
+    suspend fun teach(key: String?, answers: List<TasteAnswer>): TasteOutcome? {
         val before = state.value.culls
-        val model = lock.withLock { withContext(Dispatchers.Default) { runCatching { TasteTeacher.learn(app, answers, tasteDecisions()) { tasteFeatures() } }.getOrNull() } }
+        val learned =
+            lock.withLock {
+                withContext(Dispatchers.Default) {
+                    val was = runCatching { TasteTeacher.snapshot(app) }.getOrNull()
+                    // Half saved is put back, so answering again does not count twice.
+                    runCatching { TasteTeacher.learn(app, answers, tasteDecisions()) { tasteFeatures() } }.onFailure { was?.let { w -> runCatching { TasteTeacher.restore(app, w) } } }
+                }
+            }
+        if (learned.isFailure) {
+            message("Your answers could not be saved. Is the phone full?")
+            return null
+        }
+        val model = learned.getOrNull()
         // Undo would put back files from before these answers.
         if (answers.isNotEmpty()) tasteBefore = null
         refresh(force = true).join()

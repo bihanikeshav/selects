@@ -21,6 +21,7 @@ class JobLog(private val context: Context, name: String, private val job: String
     private var item = NONE
     private var tries = 0
     private var copy = ""
+    private val counts = HashMap<String, Int>()
 
     init {
         val o = runCatching { JSONObject(file.readText()) }.getOrNull()
@@ -31,6 +32,7 @@ class JobLog(private val context: Context, name: String, private val job: String
             val noted = left.isNotEmpty() && Replacements.all(context).any { it.copy == left }
             if (left.isNotEmpty() && !noted) runCatching { context.contentResolver.delete(Uri.parse(left), null, null) }
             if (o.optString("job") == job) {
+                o.optJSONObject("counts")?.let { c -> c.keys().forEach { counts[it] = c.getInt(it) } }
                 o.optJSONArray("done")?.let { a -> for (i in 0 until a.length()) done += a.getLong(i) }
                 if (noted) done += was
                 else {
@@ -59,9 +61,13 @@ class JobLog(private val context: Context, name: String, private val job: String
         write()
     }
 
-    /** [id] is dealt with: a copy was noted, or there will be none. */
-    fun end(id: Long) {
+    /** How many items ended [how], also before the job was cut short. */
+    fun count(how: String) = counts[how] ?: 0
+
+    /** [id] is dealt with: a copy was noted, or there will be none, and [how] says why. */
+    fun end(id: Long, how: String? = null) {
         done += id
+        if (how != null) counts[how] = count(how) + 1
         item = NONE
         tries = 0
         copy = ""
@@ -81,7 +87,7 @@ class JobLog(private val context: Context, name: String, private val job: String
 
     /** Notes are a help, not a condition: a full phone must not stop the job itself. */
     private fun write() {
-        runCatching { writeWhole(file, JSONObject().put("job", job).put("done", JSONArray(done.toList())).put("item", item).put("tries", tries).put("copy", copy).toString()) }
+        runCatching { writeWhole(file, JSONObject().put("job", job).put("done", JSONArray(done.toList())).put("item", item).put("tries", tries).put("copy", copy).put("counts", JSONObject(counts.toMap())).toString()) }
     }
 
     companion object {

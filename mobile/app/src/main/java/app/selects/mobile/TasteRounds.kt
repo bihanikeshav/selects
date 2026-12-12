@@ -72,7 +72,10 @@ object TasteRounds {
         val served = IntArray(byKind.size)
         while (out.size < count) {
             // The kinds take turns, fullest first, so a trip of views still asks about its people.
-            val turn = byKind.indices.filter { byKind[it].size >= MIN }.maxByOrNull { byKind[it].size / (1.0 + served[it]) } ?: break
+            // A kind with enough new photos comes before one that would only repeat.
+            fun fresh(k: Int) = byKind[k].count { sorted[it].id !in seen }
+            val able = byKind.indices.filter { byKind[it].size >= MIN }
+            val turn = (able.filter { fresh(it) >= MIN }.maxByOrNull { fresh(it) / (1.0 + served[it]) } ?: able.maxByOrNull { byKind[it].size / (1.0 + served[it]) }) ?: break
             val kind = byKind[turn]
             val round = ArrayList<Int>()
             for (i in kind) if (round.size < size && round.none { alike(it, i) }) round += i

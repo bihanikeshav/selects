@@ -103,8 +103,13 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
         var done = 0
         for (p in photos) {
             if (isStopped) return Result.retry()
-            // Saved before the app was closed, or it stops the app every time.
-            if (log.finished(p.id) || !log.begin(p.id)) {
+            // Saved before the app was closed.
+            if (log.finished(p.id)) {
+                done++
+                continue
+            }
+            // It stops the app every time.
+            if (!log.begin(p.id)) {
                 log.end(p.id)
                 done++
                 continue

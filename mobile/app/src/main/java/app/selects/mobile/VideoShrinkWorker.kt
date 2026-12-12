@@ -57,8 +57,6 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
         val all = withContext(Dispatchers.IO) { Videos.list(applicationContext) }.associateBy { it.id }
         var done = 0
-        var kept = 0
-        var failed = 0
         suspend fun progress() {
             if (foreground) setForeground(Work.progress(applicationContext, title, done, ids.size, Work.VIDEO_NOTIFICATION))
             setProgress(workDataOf(DONE to done, TOTAL to ids.size))
@@ -74,8 +72,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                 }
                 if (!log.begin(id)) {
                     Log.w(TAG, "Gave up on ${video.name}: it stopped the app ${JobLog.TRIES} times")
-                    log.end(id)
-                    failed++
+                    log.end(id, FAILED)
                     done++
                     continue
                 }
@@ -89,6 +86,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                 val fps = source?.fps ?: 30f
                 // A cut keeps the full size, so it gets the original's own bitrate.
                 val bitrate = if (clip != null) maxOf(video.bitrate.toInt(), to.bitrateFor(fps)) else Videos.bitrate(video, to, fps)
+                var ended: String? = null
                 var ok = export(applicationContext, video, out, clip, to, bitrate)
                 // Only a copy that kept HDR, 10-bit, frame rate, length and sound replaces anything.
                 if (ok && clip == null) {
@@ -96,7 +94,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                     if (!result.ok) {
                         Log.w(TAG, "Kept ${video.name}: ${result.why}")
                         ok = false
-                        kept++
+                        ended = KEPT
                     }
                 }
                 if (ok && out.length() > 0) {
@@ -117,7 +115,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                             fromMs = clip?.first ?: 0, toMs = clip?.second ?: 0, durationMs = video.durationMs,
                         )
                 } else Log.w(TAG, "Could not shrink ${video.name}")
-                log.end(id)
+                log.end(id, ended)
                 out.delete()
                 done++
                 progress()
@@ -127,7 +125,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
             throw stop
         }
         log.close()
-        return Result.success(workDataOf(KEPT to kept, FAILED to failed))
+        return Result.success(workDataOf(KEPT to log.count(KEPT), FAILED to log.count(FAILED)))
     }
 
     companion object {

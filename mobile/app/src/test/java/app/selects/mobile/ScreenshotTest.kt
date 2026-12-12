@@ -468,7 +468,7 @@ class ScreenshotTest {
     fun wave2TastePair() {
         val (album, _) = selectionTrip()
         val all = album.photos
-        reprime(listOf(all[3], all[9]))
+        reprime(all.take(6))
         shot("wave2-taste-pair") { TasteRoundScreen(TasteRound(album.key, all.take(6)), setOf(all[1].id, all[4].id), 2, 8, insets, {}, {}, {}, {}) }
     }
 

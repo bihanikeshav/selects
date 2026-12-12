@@ -85,7 +85,7 @@ private data class Step(val index: Int, val liked: Map<Int, Set<Long>>)
 
 /**
  * "Teach it your taste": a few screens of six photos, tap the ones you like, then what the answers
- * changed in Best. Every tap and every Next can be undone. [load] picks the photos; [finish] saves
+ * changed in Best. Every tap and every Next can be undone. [load] picks the photos; [finish] saves (null: it could not, and the last screen stays)
  * the answers, refits and re-sorts; [keep] saves what was answered when the owner leaves early.
  */
 @Composable
@@ -93,7 +93,7 @@ fun TasteSession(
     contentPadding: PaddingValues,
     back: () -> Unit,
     load: suspend () -> List<TasteRound>,
-    finish: suspend (List<TasteAnswer>) -> TasteOutcome,
+    finish: suspend (List<TasteAnswer>) -> TasteOutcome?,
     keep: (List<TasteAnswer>) -> Unit = {},
     open: (List<Photo>, Int) -> Unit = { _, _ -> },
 ) {
