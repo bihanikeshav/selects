@@ -1,0 +1,312 @@
+package app.selects.mobile.ml
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import ai.onnxruntime.TensorInfo
+import android.content.Context
+import android.os.Build
+import android.util.Log
+import com.qualcomm.qti.QnnDelegate
+import androidx.annotation.VisibleForTesting
+import java.io.File
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.IntBuffer
+import org.tensorflow.lite.Interpreter
+import org.tensorflow.lite.gpu.GpuDelegate
+
+enum class Accelerator {
+    NPU,
+    GPU,
+    CPU,
+}
+
+/** One loaded model. Inputs are flat arrays in the model's own layout. */
+interface Engine : AutoCloseable {
+    val accelerator: Accelerator
+    val loadMs: Double
+
+    fun run(input: FloatArray): FloatArray
+
+    fun runTokens(ids: IntArray): FloatArray = throw UnsupportedOperationException("Not a text model")
+}
+
+/**
+ * Opens models on the best available processor: Qualcomm's NPU, then the GPU, then the CPU.
+ * An accelerator that fails is skipped, never silently mixed in, so speeds are honest.
+ */
+object Engines {
+    private const val TAG = "SelectsEngine"
+
+    /** Android names the chip's maker from 12 on; before that, Qualcomm phones say "qcom" as their hardware. */
+    fun qualcomm(): Boolean =
+        if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER.equals("QTI", true) || Build.SOC_MODEL.startsWith("SM", true)
+        else Build.HARDWARE.equals("qcom", true)
+
+    fun chip(): String = if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
+
+    fun open(context: Context, spec: ModelSpec, file: File, prefer: List<Accelerator> = Accelerator.entries): Engine {
+        val errors = mutableListOf<String>()
+        for (accelerator in allowed(prefer, NpuGuard.unsafe(context, spec.id))) {
+            if (accelerator != Accelerator.CPU && !qualcomm() && spec.runtime == "onnx") continue
+            try {
+                fun load(): Engine =
+                    when (spec.runtime) {
+                        "onnx" -> OrtEngine.open(context, spec, file, accelerator)
+                        "tflite" -> LiteRtEngine.open(context, file, accelerator)
+                        else -> error("Unknown runtime ${spec.runtime}")
+                    }
+                // Compiling for the NPU is serialised app-wide and guarded against a crash.
+                return if (accelerator == Accelerator.NPU) NpuGuard.compile(context, spec.id, ::load) else load()
+            } catch (error: Throwable) {
+                Log.w(TAG, "${spec.id} on $accelerator failed: ${error.message}")
+                errors += "$accelerator: ${error.message?.take(120)}"
+            }
+        }
+        throw IllegalStateException("No processor could run ${spec.name}. ${errors.joinToString("; ")}")
+    }
+
+    /** The processors to try: the NPU drops out for a model that once died mid-compile. */
+    internal fun allowed(prefer: List<Accelerator>, npuUnsafe: Boolean): List<Accelerator> =
+        if (npuUnsafe) prefer - Accelerator.NPU else prefer
+
+    /** Qualcomm's DSP loads its helper libraries from the app's native library folder. */
+    internal fun prepareQualcomm(context: Context) {
+        val libs = context.applicationInfo.nativeLibraryDir
+        android.system.Os.setenv("ADSP_LIBRARY_PATH", "$libs;/vendor/lib/rfsa/adsp;/vendor/dsp/cdsp;/system/lib/rfsa/adsp;/dsp", true)
+    }
+}
+
+/**
+ * Keeps the NPU from taking the phone down (a Snapdragon 8 Gen 3 rebooted when every model compiled
+ * for the HTP at once).
+ *  - [gate]: one NPU session compile/open at a time across the whole app (speed test, workers,
+ *    search). Runs on sessions that are already open are not held up.
+ *  - A crash marker: before a compile, "npu_attempt:<id>" is committed synchronously, and cleared
+ *    on success or a caught failure. A marker still there when the app next starts means the
+ *    process (or the phone) died mid-compile: that model is marked NPU-unsafe and runs elsewhere
+ *    until the owner re-enables it in Models & health. It cannot crash the phone twice in a row.
+ */
+object NpuGuard {
+    private const val PREFS = "npu_guard"
+    private const val ATTEMPT = "npu_attempt:"
+    private const val UNSAFE = "npu_unsafe"
+
+    /** Fair, so a worker waiting for the NPU is not starved by a burst of opens. */
+    internal val gate = ReentrantLock(true)
+    @Volatile private var recovered = false
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Runs [block] (an NPU compile/open for [modelId]) under the gate and the crash marker. */
+    fun <T> compile(context: Context, modelId: String, block: () -> T): T =
+        gate.withLock {
+            recover(context)
+            prefs(context).edit().putBoolean(ATTEMPT + modelId, true).commit()
+            try {
+                block()
+            } finally {
+                prefs(context).edit().remove(ATTEMPT + modelId).commit()
+            }
+        }
+
+    /**
+     * Once per process, before any NPU attempt: markers left by a process that died become
+     * NPU-unsafe models. Under the gate, so no attempt of this process is mistaken for one.
+     */
+    fun recover(context: Context) {
+        if (recovered) return
+        gate.withLock {
+            if (recovered) return
+            val p = prefs(context)
+            val died = p.all.keys.filter { it.startsWith(ATTEMPT) }
+            if (died.isNotEmpty()) {
+                Log.w("SelectsEngine", "NPU disabled after a crash: $died")
+                val unsafe = p.getStringSet(UNSAFE, emptySet()).orEmpty() + died.map { it.removePrefix(ATTEMPT) }
+                p.edit().apply { died.forEach(::remove) }.putStringSet(UNSAFE, unsafe).commit()
+            }
+            recovered = true
+        }
+    }
+
+    fun unsafe(context: Context, modelId: String): Boolean {
+        recover(context)
+        return modelId in prefs(context).getStringSet(UNSAFE, emptySet()).orEmpty()
+    }
+
+    /** The models whose NPU use is off after a crash. */
+    fun unsafeModels(context: Context): Set<String> {
+        recover(context)
+        return prefs(context).getStringSet(UNSAFE, emptySet()).orEmpty().toSet()
+    }
+
+    /** The owner's "Re-enable": try the NPU for [modelId] again. */
+    fun reenable(context: Context, modelId: String) {
+        val p = prefs(context)
+        p.edit().putStringSet(UNSAFE, p.getStringSet(UNSAFE, emptySet()).orEmpty() - modelId).commit()
+    }
+
+    /** Tests: behave as a fresh process. */
+    @VisibleForTesting
+    internal fun newProcess() {
+        recovered = false
+    }
+}
+
+private class OrtEngine(
+    private val session: OrtSession,
+    override val accelerator: Accelerator,
+    override val loadMs: Double,
+) : Engine {
+    private val env = OrtEnvironment.getEnvironment()
+    private val name = session.inputNames.first()
+    private val shape = (session.inputInfo.getValue(name).info as TensorInfo).shape
+
+    override fun run(input: FloatArray): FloatArray =
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(input), shape).use { tensor -> first(tensor) }
+
+    override fun runTokens(ids: IntArray): FloatArray =
+        OnnxTensor.createTensor(env, IntBuffer.wrap(ids), shape).use { tensor -> first(tensor) }
+
+    private fun first(tensor: OnnxTensor): FloatArray =
+        session.run(mapOf(name to tensor)).use { result ->
+            val value = result[0].value
+            @Suppress("UNCHECKED_CAST")
+            when (value) {
+                is Array<*> -> (value as Array<FloatArray>)[0]
+                is FloatArray -> value
+                else -> error("Unexpected output ${value?.javaClass}")
+            }
+        }
+
+    override fun close() = session.close()
+
+    companion object {
+        fun open(context: Context, spec: ModelSpec, file: File, accelerator: Accelerator): Engine {
+            val env = OrtEnvironment.getEnvironment()
+            val started = System.nanoTime()
+            fun options(compileTo: File?) =
+                OrtSession.SessionOptions().apply {
+                    setIntraOpNumThreads(4)
+                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                    if (accelerator == Accelerator.NPU) {
+                        addConfigEntry("session.disable_cpu_ep_fallback", "1")
+                        if (compileTo != null) {
+                            addConfigEntry("ep.context_enable", "1")
+                            // One self-contained file, so a rename moves all of it.
+                            addConfigEntry("ep.context_embed_mode", "1")
+                            addConfigEntry("ep.context_file_path", compileTo.path)
+                        }
+                        addQnn(
+                            mapOf(
+                                "backend_path" to "libQnnHtp.so",
+                                // Sustained, not burst: library reads run for minutes, and burst holds the NPU at peak clocks.
+                                "htp_performance_mode" to "sustained_high_performance",
+                                "enable_htp_fp16_precision" to "1",
+                            )
+                        )
+                    }
+                }
+            fun done(session: OrtSession) = OrtEngine(session, accelerator, (System.nanoTime() - started) / 1e6)
+            when (accelerator) {
+                Accelerator.NPU -> Engines.prepareQualcomm(context)
+                Accelerator.GPU -> error("ONNX models use the NPU or CPU")
+                Accelerator.CPU -> return done(env.createSession(file.path, options(null)))
+            }
+            // Compiling for the NPU takes seconds; keep the compiled graph beside the model.
+            val dir = file.parentFile!!
+            val compiled = File(dir, file.nameWithoutExtension + "_npu_ctx.onnx")
+            val temp = File(dir, file.nameWithoutExtension + "_npu_ctx.tmp.onnx")
+            temp.delete() // left by a compile that died
+            if (compiled.isFile && compiled.length() > 0) {
+                try {
+                    return done(env.createSession(compiled.path, options(null)))
+                } catch (error: Throwable) {
+                    // Partial or corrupt (an older, non-atomic write): drop it and compile again.
+                    Log.w("SelectsEngine", "${spec.id}: compiled NPU graph unusable, recompiling: ${error.message}")
+                    compiled.delete()
+                }
+            } else compiled.delete()
+            // A model shipped already compiled (an EPContext stub beside model.bin) loads as is.
+            val precompiled = file.length() < 65_536 && file.readBytes().decodeToString().contains("EPContext")
+            val session = env.createSession(file.path, options(if (precompiled) null else temp))
+            // Written to a temp file, then moved into place in one step: never a half-written graph.
+            if (!precompiled && temp.isFile && temp.length() > 0) {
+                if (!temp.renameTo(compiled)) temp.delete()
+            } else temp.delete()
+            return done(session)
+        }
+    }
+}
+
+private class LiteRtEngine(
+    private val interpreter: Interpreter,
+    private val delegate: AutoCloseable?,
+    override val accelerator: Accelerator,
+    override val loadMs: Double,
+) : Engine {
+    private val input = ByteBuffer.allocateDirect(interpreter.getInputTensor(0).numBytes()).order(ByteOrder.nativeOrder())
+    private val output = ByteBuffer.allocateDirect(interpreter.getOutputTensor(0).numBytes()).order(ByteOrder.nativeOrder())
+
+    override fun run(input: FloatArray): FloatArray {
+        this.input.rewind()
+        this.input.asFloatBuffer().put(input)
+        return invoke()
+    }
+
+    override fun runTokens(ids: IntArray): FloatArray {
+        input.rewind()
+        input.asIntBuffer().put(ids)
+        return invoke()
+    }
+
+    private fun invoke(): FloatArray {
+        input.rewind()
+        output.rewind()
+        interpreter.run(input, output)
+        output.rewind()
+        return FloatArray(output.capacity() / 4).also { output.asFloatBuffer().get(it) }
+    }
+
+    override fun close() {
+        interpreter.close()
+        delegate?.close()
+    }
+
+    companion object {
+        fun open(context: Context, file: File, accelerator: Accelerator): Engine {
+            val started = System.nanoTime()
+            val options = Interpreter.Options().setNumThreads(4)
+            val delegate: AutoCloseable? =
+                when (accelerator) {
+                    Accelerator.NPU -> {
+                        require(Engines.qualcomm()) { "No Qualcomm NPU" }
+                        Engines.prepareQualcomm(context)
+                        QnnDelegate(
+                                QnnDelegate.Options().apply {
+                                    setBackendType(QnnDelegate.Options.BackendType.HTP_BACKEND)
+                                    setSkelLibraryDir(context.applicationInfo.nativeLibraryDir)
+                                    setHtpPrecision(QnnDelegate.Options.HtpPrecision.HTP_PRECISION_FP16)
+                                    setHtpPerformanceMode(QnnDelegate.Options.HtpPerformanceMode.HTP_PERFORMANCE_SUSTAINED_HIGH_PERFORMANCE)
+                                    setCacheDir(File(context.cacheDir, "qnn").apply { mkdirs() }.path)
+                                    setModelToken(file.name + file.length())
+                                }
+                            )
+                            .also { options.addDelegate(it) }
+                    }
+                    Accelerator.GPU -> GpuDelegate().also { options.addDelegate(it) }
+                    Accelerator.CPU -> null
+                }
+            return try {
+                LiteRtEngine(Interpreter(file, options), delegate, accelerator, (System.nanoTime() - started) / 1e6)
+            } catch (error: Throwable) {
+                delegate?.close()
+                throw error
+            }
+        }
+    }
+}

@@ -1,0 +1,385 @@
+package app.selects.mobile.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.selects.mobile.Photo
+import app.selects.mobile.ui.design.ButtonKind
+import app.selects.mobile.ui.design.ButtonSize
+import app.selects.mobile.ui.design.GlassSheet
+import app.selects.mobile.ui.design.GlassActionBar
+import app.selects.mobile.ui.design.TabBarMargin
+import app.selects.mobile.ui.design.rememberTick
+import app.selects.mobile.ui.design.LocalGlassHaze
+import app.selects.mobile.ui.design.SelectsButton
+import app.selects.mobile.ui.design.TopBarAction
+import app.selects.mobile.ui.design.TopBarHeight
+import app.selects.mobile.ui.design.glass
+import app.selects.mobile.ui.design.rememberGlassState
+import app.selects.mobile.ui.design.rememberReducedMotion
+import dev.chrisbanes.haze.hazeSource
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+/** The viewer's canvas: photos sit on black in both themes, like a lightbox. */
+private val Canvas = Color.Black
+
+/** The strip's thumbnails, square, in a 52dp row at the top of the action tray. */
+private val StripThumb = 40.dp
+private val StripHeight = 52.dp
+
+/**
+ * A proper gallery: swipe between photos, pinch or double-tap to zoom, a strip of thumbnails
+ * underneath to jump around, tap to hide everything. The photo is full-bleed on black; the chrome
+ * is glass over it (always the dark glass, since it sits on a black canvas). Going back, the photo
+ * shrinks into its thumbnail so it is clear which one was open.
+ */
+@Composable
+fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, String) -> Unit) {
+    if (photos.isEmpty()) {
+        LaunchedEffect(Unit) { back() }
+        return
+    }
+    val pager = rememberPagerState(initialPage = start.coerceIn(0, photos.lastIndex)) { photos.size }
+    var chrome by remember { mutableStateOf(true) }
+    var zoomed by remember { mutableStateOf(false) }
+    var showText by remember { mutableStateOf<String?>(null) }
+    val strip = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
+    val scope = rememberCoroutineScope()
+    val photo = photos[pager.currentPage.coerceIn(0, photos.lastIndex)]
+    LaunchedEffect(pager.currentPage) {
+        zoomed = false
+        strip.animateScrollToItem((pager.currentPage - 3).coerceAtLeast(0))
+    }
+    // Once a photo has settled, decode its neighbours in the background so the next swipe is sharp.
+    val context = LocalContext.current
+    val config = LocalConfiguration.current
+    val px = with(LocalDensity.current) { maxOf(config.screenWidthDp, config.screenHeightDp).dp.toPx() }
+    LaunchedEffect(pager.settledPage) {
+        kotlinx.coroutines.delay(250)
+        listOf(pager.settledPage + 1, pager.settledPage - 1).mapNotNull { photos.getOrNull(it) }.forEach { p ->
+            val a = p.aspect
+            val w = config.screenWidthDp * (px / maxOf(config.screenWidthDp, config.screenHeightDp))
+            val fit = when { a <= 0 -> px; a >= 1 -> minOf(w, px * a.toFloat()).coerceAtLeast(w); else -> minOf(px, w / a.toFloat()) }
+            Images.full(context, p, ((fit / 256f).toInt() + 1) * 256)
+        }
+    }
+    // Text read from this photo: take what matters, then the photo can go.
+    val text by produceState<String?>(null, photo.id) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { app.selects.mobile.TextStore(context).use { it.text(photo.id) } }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+    }
+    val haze = rememberGlassState()
+    val reduced = rememberReducedMotion()
+    val tick = rememberTick()
+    Box(Modifier.fillMaxSize().background(Canvas)) {
+        Box(Modifier.fillMaxSize().hazeSource(haze)) {
+            HorizontalPager(pager, beyondViewportPageCount = 1, userScrollEnabled = !zoomed, key = { photos[it].id }) { page ->
+                ZoomablePhoto(
+                    photos[page],
+                    // Only the photo you stop on is decoded; while swiping, pages show the grid's
+                    // thumbnail, which is already in memory.
+                    active = page == pager.settledPage,
+                    shared = page == pager.settledPage,
+                    onZoom = { if (page == pager.currentPage) zoomed = it },
+                    onTap = { chrome = !chrome },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        SelectsTheme(darkTheme = true) {
+            CompositionLocalProvider(LocalGlassHaze provides haze) {
+                val enterMs = if (reduced) 0 else Motion.StandardMs
+                AnimatedVisibility(
+                    chrome,
+                    enter = fadeIn(tween(enterMs, easing = Motion.Standard)) + slideInVertically(tween(enterMs, easing = Motion.Standard)) { -it / 4 },
+                    exit = fadeOut(tween(enterMs, easing = Motion.Standard)) + slideOutVertically(tween(enterMs, easing = Motion.Standard)) { -it / 4 },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                ) {
+                    TopChrome(
+                        when_(photo),
+                        "%,d of %,d".format(pager.currentPage + 1, photos.size),
+                        back,
+                        text?.let { t -> { showText = t } },
+                    )
+                }
+                AnimatedVisibility(
+                    chrome,
+                    enter = fadeIn(tween(enterMs, easing = Motion.Standard)) + slideInVertically(tween(enterMs, easing = Motion.Standard)) { it / 4 },
+                    exit = fadeOut(tween(enterMs, easing = Motion.Standard)) + slideOutVertically(tween(enterMs, easing = Motion.Standard)) { it / 4 },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    // One floating element, like every other screen: the filmstrip and the
+                    // actions share one glass tray. Keep is the accent (the primary decision),
+                    // Reject the grey way out.
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TabBarMargin)) {
+                        GlassActionBar(
+                            top =
+                                if (photos.size > 1) ({
+                                    LazyRow(
+                                        state = strip,
+                                        contentPadding = PaddingValues(horizontal = Space.s),
+                                        horizontalArrangement = Arrangement.spacedBy(Space.xxs),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth().height(StripHeight),
+                                    ) {
+                                        itemsIndexed(photos, key = { _, p -> p.id }) { i, p ->
+                                            val current = i == pager.currentPage
+                                            Thumb(
+                                                p,
+                                                Modifier.size(StripThumb)
+                                                    .clip(Corners.Thumb)
+                                                    .then(if (current) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, Corners.Thumb) else Modifier)
+                                                    .clickable(onClickLabel = "Show photo ${i + 1}") { scope.launch { pager.scrollToPage(i) } },
+                                                size = 192,
+                                            )
+                                        }
+                                    }
+                                })
+                                else null,
+                        ) {
+                            val kept = photo.decision == "keep"
+                            val rejected = photo.decision == "reject"
+                            SelectsButton(
+                                if (rejected) "Rejected" else "Reject",
+                                {
+                                    tick(!rejected)
+                                    decide(photo, if (rejected) "unreviewed" else "reject")
+                                },
+                                Modifier.weight(1f),
+                                kind = ButtonKind.Secondary,
+                                size = ButtonSize.L,
+                                icon = Icons.Outlined.Close,
+                            )
+                            SelectsButton(
+                                if (kept) "Kept" else "Keep",
+                                {
+                                    tick(!kept)
+                                    decide(photo, if (kept) "unreviewed" else "keep")
+                                },
+                                Modifier.weight(1f),
+                                size = ButtonSize.L,
+                                icon = Icons.Outlined.Check,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    showText?.let { t -> TextSheet(t) { showText = null } }
+}
+
+/**
+ * The media-screen top bar: starts collapsed (no large title), Back at the start, the small title
+ * centred (when the photo was taken, and where it sits in the set under it), and the photo's text
+ * at the end if it has any.
+ */
+@Composable
+private fun TopChrome(title: String, position: String, back: () -> Unit, openText: (() -> Unit)?) {
+    Box(Modifier.fillMaxWidth().glass(RectangleShape, shadow = false, bottomEdgeOnly = true).statusBarsPadding().height(TopBarHeight)) {
+        Row(Modifier.align(Alignment.CenterStart).padding(start = Space.xs)) { TopBarAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", back) }
+        Column(Modifier.align(Alignment.Center).padding(horizontal = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = Selects.type.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(position, style = Selects.type.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        // The slot stays when there is no text, so the title never moves between photos.
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = Space.xs).size(48.dp)) { if (openText != null) TopBarAction(Icons.Outlined.Notes, "Text in this photo", openText) }
+    }
+}
+
+/** The words in a photo, to select, copy or share as a note before the photo goes. */
+@Composable
+private fun TextSheet(text: String, dismiss: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    GlassSheet(onDismiss = dismiss, title = "Text in this photo") {
+        Column(Modifier.padding(horizontal = Space.Gutter)) {
+            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.padding(top = Space.xs).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                Text(text, style = Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Row(Modifier.padding(top = Space.m).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.End)) {
+                SelectsButton(
+                    "Copy",
+                    {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+                        android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    kind = ButtonKind.Secondary,
+                    size = ButtonSize.M,
+                )
+                SelectsButton(
+                    "Save as note",
+                    {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+                        context.startActivity(android.content.Intent.createChooser(send, "Save the text"))
+                    },
+                    size = ButtonSize.M,
+                )
+            }
+        }
+    }
+}
+
+/** One photo that can be pinched, double-tapped and panned. Swipes pass to the pager at 1x. */
+@Composable
+private fun ZoomablePhoto(photo: Photo, active: Boolean, shared: Boolean, onZoom: (Boolean) -> Unit, onTap: () -> Unit, modifier: Modifier) {
+    var scale by remember(photo.id) { mutableFloatStateOf(1f) }
+    var offset by remember(photo.id) { mutableStateOf(Offset.Zero) }
+    val zoomScope = rememberCoroutineScope()
+    LaunchedEffect(scale) { onZoom(scale > 1.01f) }
+    Box(
+        modifier
+            .pointerInput(photo.id) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = { at ->
+                        // Glide to the new zoom rather than jumping to it.
+                        val fromScale = scale
+                        val fromOffset = offset
+                        val toScale = if (scale > 1.01f) 1f else 2.5f
+                        val toOffset = if (toScale == 1f) Offset.Zero else (Offset(size.width / 2f, size.height / 2f) - at) * 1.5f
+                        zoomScope.launch {
+                            androidx.compose.animation.core.animate(0f, 1f, animationSpec = androidx.compose.animation.core.tween(Motion.StandardMs, easing = Motion.Standard)) { t, _ ->
+                                scale = fromScale + (toScale - fromScale) * t
+                                offset = fromOffset + (toOffset - fromOffset) * t
+                            }
+                        }
+                    },
+                )
+            }
+            .pointerInput(photo.id) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed == 0) break
+                        if (pressed >= 2 || scale > 1.01f) {
+                            val zoom = event.calculateZoom()
+                            scale = (scale * zoom).coerceIn(1f, 6f)
+                            val maxX = size.width * (scale - 1) / 2
+                            val maxY = size.height * (scale - 1) / 2
+                            val pan = event.calculatePan()
+                            offset = Offset((offset.x + pan.x).coerceIn(-maxX, maxX), (offset.y + pan.y).coerceIn(-maxY, maxY))
+                            if (scale <= 1.01f) offset = Offset.Zero
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
+                }
+            }
+    ) {
+        FullPhoto(
+            photo,
+            placeholder = Canvas,
+            active = active,
+            zoomed = scale > 1.6f,
+            modifier = Modifier.fillMaxSize()
+                .then(if (shared) Modifier.sharedPhoto(photo.id) else Modifier)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+        )
+    }
+}
+
+private val dateFormat = DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", Locale.ENGLISH)
+
+private fun when_(photo: Photo): String =
+    if (photo.taken <= 0) photo.name else Instant.ofEpochMilli(photo.taken).atZone(ZoneId.systemDefault()).format(dateFormat)
+
+/**
+ * The grid's thumbnail shows at once (already in memory). When [active], the photo is decoded at
+ * exactly the size it is displayed; zooming in swaps in a sharper decode. While nothing is decoded
+ * yet the slot shows [placeholder], transparent by default: the slot's own surface shows through
+ * (a light surface in light mode, never a dark block). Only the Viewer passes its black lightbox.
+ */
+@Composable
+fun FullPhoto(photo: Photo, modifier: Modifier, active: Boolean = true, zoomed: Boolean = false, placeholder: Color = Color.Transparent) {
+    val context = LocalContext.current
+    val config = LocalConfiguration.current
+    val density = LocalDensity.current
+    val fit =
+        with(density) {
+            val w = config.screenWidthDp.dp.toPx()
+            val h = config.screenHeightDp.dp.toPx()
+            val a = photo.aspect
+            when {
+                a <= 0 -> maxOf(w, h)
+                a >= 1 -> minOf(w * 1f, h * a.toFloat()).coerceAtLeast(w)
+                else -> minOf(h, w / a.toFloat())
+            }
+        }
+    // Sizes in steps, so neighbouring photos share cache entries.
+    val size = ((if (zoomed) fit * 2.5f else fit) / 256f).toInt().plus(1).times(256).coerceAtMost(4096)
+    var image by remember(photo.uri) { mutableStateOf(Images.cachedFull(photo, size)) }
+    LaunchedEffect(photo.uri, size, active) {
+        if (active) Images.full(context, photo, size)?.let { image = it }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val shown = image
+        if (shown != null) Image(shown, contentDescription = photo.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        else Thumb(photo, Modifier.fillMaxSize(), size = 384, contentScale = ContentScale.Fit, placeholder = placeholder)
+    }
+}

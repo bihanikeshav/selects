@@ -1,0 +1,13 @@
+Offline place names contain modified GeoNames data.
+Source: https://www.geonames.org/
+Download: https://download.geonames.org/export/dump/cities500.zip
+Administrative names: https://download.geonames.org/export/dump/admin1CodesASCII.txt
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Changes: selected place IDs, ASCII names, coordinates, country codes and
+populations, with first-level administrative names; sorted and compressed into an offline index. Rebuild script:
+mobile/scripts/build_places.py. Dataset downloaded 2026-10-21.
+
+GeoNames data is supplied as is, without a guarantee of accuracy or completeness.
+No photo coordinates or images are sent to GeoNames or any other service.

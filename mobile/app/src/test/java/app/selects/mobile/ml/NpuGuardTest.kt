@@ -1,0 +1,104 @@
+package app.selects.mobile.ml
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The NPU can't be piled on, and a model that died mid-compile never gets the NPU again by itself. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class NpuGuardTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    @Before
+    fun fresh() {
+        context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).edit().clear().commit()
+        NpuGuard.newProcess()
+    }
+
+    @Test
+    fun gateSerialisesCompiles() {
+        val inside = AtomicInteger(0)
+        val most = AtomicInteger(0)
+        val pool = Executors.newFixedThreadPool(6)
+        val start = CountDownLatch(1)
+        repeat(6) { i ->
+            pool.execute {
+                start.await()
+                NpuGuard.compile(context, "model$i") {
+                    most.accumulateAndGet(inside.incrementAndGet(), ::maxOf)
+                    Thread.sleep(20)
+                    inside.decrementAndGet()
+                }
+            }
+        }
+        start.countDown()
+        pool.shutdown()
+        assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS))
+        assertEquals(1, most.get())
+    }
+
+    @Test
+    fun cleanCompileLeavesNoMarker() {
+        NpuGuard.compile(context, "clip") { }
+        runCatching { NpuGuard.compile(context, "faces") { error("QNN said no") } }
+        NpuGuard.newProcess()
+        assertFalse(NpuGuard.unsafe(context, "clip"))
+        assertFalse(NpuGuard.unsafe(context, "faces"))
+    }
+
+    @Test
+    fun markerFromADeadProcessMeansCpu() {
+        // The process (or phone) died inside the compile: the marker was committed, never cleared.
+        context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).edit().putBoolean("npu_attempt:clip", true).commit()
+        NpuGuard.newProcess()
+        assertTrue(NpuGuard.unsafe(context, "clip"))
+        assertFalse(NpuGuard.unsafe(context, "faces"))
+        assertEquals(setOf("clip"), NpuGuard.unsafeModels(context))
+        assertEquals(listOf(Accelerator.GPU, Accelerator.CPU), Engines.allowed(Accelerator.entries, NpuGuard.unsafe(context, "clip")))
+        assertEquals(Accelerator.entries.toList(), Engines.allowed(Accelerator.entries, NpuGuard.unsafe(context, "faces")))
+        // Still off in the next process, until the owner re-enables it.
+        NpuGuard.newProcess()
+        assertTrue(NpuGuard.unsafe(context, "clip"))
+        NpuGuard.reenable(context, "clip")
+        assertFalse(NpuGuard.unsafe(context, "clip"))
+    }
+
+    @Test
+    fun markerIsCommittedBeforeTheCompile() {
+        NpuGuard.compile(context, "clip") {
+            assertTrue(context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).getBoolean("npu_attempt:clip", false))
+        }
+    }
+
+    @Test
+    fun testAllRunsOneModelAtATime() = runBlocking {
+        val running = AtomicInteger(0)
+        val most = AtomicInteger(0)
+        val order = mutableListOf<String>()
+        sequentially(listOf("a", "b", "c")) { id ->
+            most.accumulateAndGet(running.incrementAndGet(), ::maxOf)
+            // Work that would overlap if the runner launched them all at once.
+            listOf(async { delay(10) }).awaitAll()
+            order += id
+            running.decrementAndGet()
+        }
+        assertEquals(1, most.get())
+        assertEquals(listOf("a", "b", "c"), order)
+    }
+}

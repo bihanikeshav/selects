@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Qualcomm's NPU libraries must be extracted to disk for the DSP to load them. -->
+    <application android:extractNativeLibs="true">
+        <!-- Vendor libraries for on-device ML: Qualcomm's NPU bridge and the GPU's OpenCL.
+             Android 12+ hides them unless declared. Optional, so other phones still install. -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+    </application>
+</manifest>
