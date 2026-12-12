@@ -210,6 +210,18 @@ object ShareSets {
         context.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /** One video, to whichever app the owner picks. */
+    fun shareVideo(context: Context, uri: Uri) {
+        val intent =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "video/mp4"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(null, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        context.startActivity(Intent.createChooser(intent, "Post to").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     /** A friend's photos as they are: the original uris, never re-encoded. */
     fun shareOriginals(context: Context, photos: List<Photo>, app: String?, title: String) {
         val mime = if (photos.all { it.name.endsWith(".jpg", true) || it.name.endsWith(".jpeg", true) }) "image/jpeg" else "image/*"

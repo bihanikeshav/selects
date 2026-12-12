@@ -82,14 +82,17 @@ object VideoMoments {
         return a.indices.map { 1.0 * a[it] + 0.5 * b[it] + 0.5 * c[it] }
     }
 
-    /** Finds the good part of [video], or null when it cannot be read or no model is installed. */
-    fun find(context: Context, video: Video): Moment? {
+    /**
+     * Finds the good part of [video], or null when it cannot be read. Without the photo model it goes
+     * by how sharp and steady the video is.
+     */
+    fun find(context: Context, video: Video, windowMs: Long = windowFor(video.durationMs)): Moment? {
         val store = ModelStore(context)
-        val spec = store.catalog()?.models?.firstOrNull { it.id == Smarts.SIGLIP_IMAGE } ?: return null
-        val (model, file) = Smarts.installedModel(store, spec) ?: return null
-        val direction = Taste.load(context) ?: return null
+        val installed = store.catalog()?.models?.firstOrNull { it.id == Smarts.SIGLIP_IMAGE }?.let { Smarts.installedModel(store, it) }
+        val direction = Taste.load(context)
         val times = samples(video.durationMs)
         if (times.size < 4) return null
+        val engine = if (installed != null && direction != null) runCatching { Engines.open(context, installed.first, installed.second) }.getOrNull() else null
         val taste = ArrayList<Double>()
         val sharp = ArrayList<Double>()
         val steady = ArrayList<Double>()
@@ -97,18 +100,22 @@ object VideoMoments {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, video.uri.toUri())
-            Engines.open(context, model, file).use { engine ->
+            run {
                 var previous: FloatArray? = null
+                var before: FloatArray? = null
                 for (t in times) {
                     val frame = retriever.getScaledFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 256, 256) ?: continue
                     try {
-                        val e = SmartsStore.unit(engine.run(ImageInput.pixels(frame, model.input)).copyOf())
+                        val e = engine?.let { SmartsStore.unit(it.run(ImageInput.pixels(frame, installed!!.first.input)).copyOf()) }
                         val gray = gray(frame)
-                        taste += Taste.score(direction, e).toDouble()
+                        taste += if (e != null) Taste.score(direction!!, e).toDouble() else 0.0
                         sharp += detail(gray)
                         // Steady: the frame looks like the one before (no whip pans or pocket shots).
-                        steady += previous?.let { p -> e.indices.sumOf { (e[it] * p[it]).toDouble() } } ?: 1.0
+                        steady +=
+                            if (e != null) previous?.let { p -> e.indices.sumOf { (e[it] * p[it]).toDouble() } } ?: 1.0
+                            else before?.takeIf { it.size == gray.first.size }?.let { p -> -p.indices.sumOf { abs(p[it] - gray.first[it]).toDouble() } / p.size } ?: 0.0
                         previous = e
+                        before = gray.first
                         kept += t
                     } finally {
                         frame.recycle()
@@ -119,9 +126,10 @@ object VideoMoments {
             return null
         } finally {
             runCatching { retriever.release() }
+            runCatching { engine?.close() }
         }
         if (kept.size < 4) return null
-        return bestWindow(kept, combine(taste, sharp, steady), windowFor(video.durationMs), video.durationMs)
+        return bestWindow(kept, combine(taste, sharp, steady), windowMs, video.durationMs)
     }
 
     private fun gray(b: Bitmap): Pair<FloatArray, Int> {

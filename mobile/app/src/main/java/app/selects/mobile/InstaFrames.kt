@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
@@ -19,18 +20,27 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Instagram's two shapes: the feed's tallest (4:5) and a full-screen story (9:16). */
+/** What is being made: a swipeable post (4:5, the feed's tallest), story frames, or one Reel video. */
 enum class InstaFormat(val label: String, val width: Int, val height: Int) {
-    FEED("Feed 4:5", 1080, 1350),
-    STORY("Story 9:16", 1080, 1920);
+    FEED("Post", 1080, 1350),
+    STORY("Story", 1080, 1920),
+    REEL("Reel", 1080, 1920);
 
     val aspect: Float
         get() = width.toFloat() / height
 }
 
+/** What goes around a photo that is shown whole. */
+enum class FrameFill(val label: String) {
+    BLACK("Black"),
+    COLOUR("Photo colour"),
+    BLUR("Blur"),
+}
+
 /**
  * How one photo sits in the frame. Cropped: [cx], [cy] is the centre of the crop window, as a
- * fraction of the photo. Fitted: the whole photo, over a blurred copy of itself.
+ * fraction of the photo. Fitted: the whole photo, with a
+ * [FrameFill] around it.
  */
 data class InstaFrame(val fit: Boolean, val cx: Float = 0.5f, val cy: Float = 0.5f)
 
@@ -84,7 +94,7 @@ object InstaFrames {
     }
 
     /** One finished frame at Instagram's full size. */
-    fun render(context: Context, photo: Photo, format: InstaFormat, frame: InstaFrame): Bitmap {
+    fun render(context: Context, photo: Photo, format: InstaFormat, frame: InstaFrame, fill: FrameFill = FrameFill.BLACK): Bitmap {
         val source =
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, photo.uri.toUri())) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -108,7 +118,7 @@ object InstaFrames {
                 )
             canvas.drawBitmap(source, src, Rect(0, 0, format.width, format.height), paint)
         } else {
-            drawBlurredFill(canvas, source, format, paint)
+            drawFill(canvas, source, format, fill)
             val scale = min(format.width.toFloat() / source.width, format.height.toFloat() / source.height)
             val w = source.width * scale
             val h = source.height * scale
@@ -120,51 +130,73 @@ object InstaFrames {
         return out
     }
 
-    /** The photo stretched to fill the frame, blurred by shrinking it hard, and dimmed. */
-    private fun drawBlurredFill(canvas: Canvas, source: Bitmap, format: InstaFormat, paint: Paint) {
-        val aspect = source.width.toFloat() / source.height
-        val win = window(aspect, format, InstaFrame(false))
-        val crop =
-            Bitmap.createBitmap(
-                source,
-                (win.left * source.width).toInt(),
-                (win.top * source.height).toInt(),
-                max(1, (win.width() * source.width).toInt()),
-                max(1, (win.height() * source.height).toInt()),
-            )
-        var small = Bitmap.createScaledBitmap(crop, 27, max(1, (27 / format.aspect).roundToInt()), true)
-        // Two passes up and down smooth the blocks into a soft blur.
-        small = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(small, 54, max(1, (54 / format.aspect).roundToInt()), true), 18, max(1, (18 / format.aspect).roundToInt()), true)
-        val dim = Paint(paint).apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(0.7f, 0.7f, 0.7f, 1f) }) }
-        canvas.drawBitmap(small, null, Rect(0, 0, format.width, format.height), dim)
-        if (crop !== source) crop.recycle()
-        small.recycle()
+    /** Paints the whole frame with [fill], taken from [source]. */
+    fun drawFill(canvas: Canvas, source: Bitmap, format: InstaFormat, fill: FrameFill) {
+        when (fill) {
+            FrameFill.BLACK -> canvas.drawColor(Color.BLACK)
+            FrameFill.COLOUR -> canvas.drawColor(averageColour(source))
+            FrameFill.BLUR -> {
+                val small = blurred(source, format)
+                canvas.drawBitmap(small, null, Rect(0, 0, format.width, format.height), Paint(Paint.FILTER_BITMAP_FLAG))
+                small.recycle()
+            }
+        }
+    }
+
+    /** The photo's average colour. */
+    fun averageColour(source: Bitmap): Int {
+        val small = Bitmap.createScaledBitmap(shrunk(source), 16, 16, true)
+        val px = IntArray(256)
+        small.getPixels(px, 0, 16, 0, 0, 16, 16)
+        return Color.rgb(px.sumOf { Color.red(it) } / 256, px.sumOf { Color.green(it) } / 256, px.sumOf { Color.blue(it) } / 256)
+    }
+
+    /** Halved until small, so the last step down still counts every pixel. Always readable. */
+    private fun shrunk(source: Bitmap): Bitmap {
+        var b = if (source.config == Bitmap.Config.ARGB_8888) source else source.copy(Bitmap.Config.ARGB_8888, false)
+        while (min(b.width, b.height) > 64) b = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
+        return b
+    }
+
+    /** A tiny copy that fills the frame, dimmed; drawn large it is a soft blur, on any Android. */
+    fun blurred(source: Bitmap, format: InstaFormat): Bitmap {
+        val small = shrunk(source)
+        val win = window(small.width.toFloat() / small.height, format, InstaFrame(false))
+        val h = (18 / format.aspect).roundToInt()
+        val out = Bitmap.createBitmap(18, h, Bitmap.Config.ARGB_8888)
+        val dim = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(0.7f, 0.7f, 0.7f, 1f) }) }
+        val src = Rect((win.left * small.width).toInt(), (win.top * small.height).toInt(), max(1, (win.right * small.width).toInt()), max(1, (win.bottom * small.height).toInt()))
+        Canvas(out).drawBitmap(small, src, Rect(0, 0, 18, h), dim)
+        return out
     }
 
     /** Saves frames in order to Pictures/Selects/Instagram/<name>; returns their new uris. */
     fun save(context: Context, name: String, frames: List<Bitmap>): List<Uri> {
-        val folder = name.replace(Regex("[^\\p{L}\\p{N} &'_-]"), "").trim().ifEmpty { "Trip" }.take(60)
         val stamp = System.currentTimeMillis()
-        return frames.mapIndexedNotNull { i, bitmap ->
-            val values =
-                ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, "%s %02d.jpg".format(folder, i + 1))
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                    put(MediaStore.Images.Media.DATE_TAKEN, stamp + i)
-                    GallerySave.place(this, "Pictures/Selects/Instagram/$folder")
-                }
-            val resolver = context.contentResolver
-            val uri = runCatching { resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull() ?: return@mapIndexedNotNull null
-            runCatching {
-                    resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
-                    GallerySave.finish(context, uri)
-                    uri
-                }
-                .getOrElse {
-                    resolver.delete(uri, null, null)
-                    null
-                }
-        }
+        return frames.mapIndexedNotNull { i, bitmap -> saveOne(context, name, i, stamp, bitmap) }
+    }
+
+    /** Saves the frame at place [i] of a set started at [stamp]; null when it could not be written. */
+    fun saveOne(context: Context, name: String, i: Int, stamp: Long, bitmap: Bitmap): Uri? {
+        val folder = ShareSets.folder(name)
+        val values =
+            ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "%s %02d.jpg".format(folder, i + 1))
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.DATE_TAKEN, stamp + i)
+                GallerySave.place(this, "Pictures/Selects/Instagram/$folder")
+            }
+        val resolver = context.contentResolver
+        val uri = runCatching { resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull() ?: return null
+        return runCatching {
+                resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) } ?: error("no stream")
+                GallerySave.finish(context, uri)
+                uri
+            }
+            .getOrElse {
+                resolver.delete(uri, null, null)
+                null
+            }
     }
 
     /** A caption to start from: where and when, then the places in order. */

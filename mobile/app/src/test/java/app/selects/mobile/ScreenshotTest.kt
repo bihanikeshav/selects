@@ -1451,6 +1451,24 @@ class ScreenshotTest {
         pushedShot("site-story") { pad -> StoryScreen(trip.copy(group = trip.group.copy(photos = best)), cull, pad, site.place, {}) { _, _ -> } }
     }
 
+    private fun siteClips(photos: List<Photo>) =
+        (0 until 5).map { i -> photos[i * 2 + 1].let { Video(9000L + i, it.uri, "VID_$i.mp4", 1, (9L + i * 7) * 1000, 3840, 2160, it.taken + 60_000, "Camera", "DCIM/Camera/") } }
+
+    private fun siteMade(name: String, format: InstaFormat) {
+        val site = site()
+        val trip = site.state.albums.first { it.title == "Middle East" }
+        val best = trip.photos.distinctBy { it.uri }
+        primeScaled(best, listOf(192, 256, 384, 512))
+        val cull = TripCull(best.map { Verdict(it, Pile.BEST, "One of the best of this trip") })
+        pushedShot(name) { pad ->
+            StoryScreen(trip.copy(group = trip.group.copy(photos = best)), cull, pad, site.place, {}, videos = siteClips(best), startFormat = format) { _, _ -> }
+        }
+    }
+
+    @Test @Config(qualifiers = "+night") fun sitePost() = siteMade("site-post", InstaFormat.FEED)
+
+    @Test @Config(qualifiers = "+night") fun siteReel() = siteMade("site-reel", InstaFormat.REEL)
+
     @Test @Config(qualifiers = "+night") fun siteCleanup() {
         val site = site()
         val p = site.trips().flatMap { it.photos.take(3) }.distinctBy { it.uri }

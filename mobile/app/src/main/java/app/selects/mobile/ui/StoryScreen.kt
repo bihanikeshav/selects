@@ -2,6 +2,7 @@ package app.selects.mobile.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentUris
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -63,7 +64,19 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.Album
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import app.selects.mobile.FrameFill
 import app.selects.mobile.InstaFormat
+import app.selects.mobile.MediaAccess
+import app.selects.mobile.Reels
+import app.selects.mobile.Slide
+import app.selects.mobile.Video
+import app.selects.mobile.VideoMoments
+import app.selects.mobile.Videos
+import app.selects.mobile.ui.design.SelectsSwitch
+import java.io.File
 import app.selects.mobile.InstaFrame
 import app.selects.mobile.InstaFrames
 import app.selects.mobile.Photo
@@ -132,6 +145,9 @@ fun StoryScreen(
     meId: Long? = null,
     /** For previews: the frame whose swap sheet starts open. */
     previewSwap: Int? = null,
+    /** The trip's videos; null reads them from the phone. */
+    videos: List<Video>? = null,
+    startFormat: InstaFormat = InstaFormat.FEED,
     open: (List<Photo>, Int) -> Unit,
 ) {
     val context = LocalContext.current
@@ -144,7 +160,7 @@ fun StoryScreen(
             val counts = cull?.signals.orEmpty().values.flatMap { it.people.orEmpty() }.groupingBy { it }.eachCount()
             people.filter { (counts[it.person.id] ?: 0) >= 2 }.sortedByDescending { counts[it.person.id] ?: 0 }.take(8)
         }
-    var format by rememberSaveable(album.key) { mutableStateOf(InstaFormat.FEED) }
+    var format by rememberSaveable(album.key) { mutableStateOf(startFormat) }
     // Frames the owner adjusted, per format; the rest are worked out from the faces.
     val adjusted = remember(album.key, format) { mutableStateMapOf<Long, InstaFrame>() }
     var editing by remember { mutableStateOf<Photo?>(null) }
@@ -182,31 +198,104 @@ fun StoryScreen(
         }
     fun frameOf(photo: Photo, aspect: Float): InstaFrame = adjusted[photo.id] ?: InstaFrames.auto(aspect, format, faces[photo.id].orEmpty())
 
+    var fill by rememberSaveable { mutableStateOf(PostSettings.fill(context)) }
+    val reel = format == InstaFormat.REEL
+
+    val tripVideos by
+        produceState(videos.orEmpty(), album.key) {
+            if (videos == null && MediaAccess.videos(context)) value = withContext(Dispatchers.IO) { Reels.tripVideos(Videos.list(context), album.photos) }
+        }
+    // Which videos are in. A Reel starts with a few that match its photos; a post starts with none.
+    var chosenClips by rememberSaveable(album.key, format) { mutableStateOf<List<Long>?>(null) }
+    val suggested = remember(tripVideos, picked) { Reels.suggest(tripVideos, picked.orEmpty().map { it.photo }, SuggestedClips).map { it.id } }
+    val clipIds = chosenClips ?: if (reel) suggested else emptyList()
+    // The part of each video that is used: its best stretch once found, or what the owner chose.
+    val parts = remember(album.key, reel) { mutableStateMapOf<Long, Pair<Long, Long>>() }
+    val clipLength = if (reel) Reels.REEL_CLIP_MS else Reels.POST_CLIP_MS
+    suspend fun bestPart(video: Video, lengthMs: Long): VideoMoments.Moment? =
+        if (video.durationMs <= lengthMs) VideoMoments.Moment(0, video.durationMs)
+        else withContext(Dispatchers.Default) { VideoMoments.find(context, video, lengthMs) }
+    LaunchedEffect(clipIds, tripVideos, reel) {
+        for (id in clipIds) {
+            val video = tripVideos.firstOrNull { it.id == id } ?: continue
+            if (id in parts) continue
+            bestPart(video, clipLength)?.let { if (id !in parts) parts[id] = it.fromMs to it.toMs }
+        }
+    }
+    val clips =
+        clipIds.mapNotNull { id -> tripVideos.firstOrNull { it.id == id } }.map { v -> parts[v.id]?.let { Slide.Clip(v, it.first, it.second) } ?: Reels.middle(v, clipLength) }
+    val slides: List<Slide>? = picks?.let { Reels.order(it, clips) }
+    var seconds by rememberSaveable(album.key) { mutableIntStateOf(30) }
+    var highlights by rememberSaveable(album.key) { mutableStateOf(false) }
+    var editingClip by remember { mutableStateOf<Video?>(null) }
+    var made by remember { mutableStateOf<Video?>(null) }
+    var percent by remember { mutableIntStateOf(0) }
+
+    fun aspectFrame(photo: Photo) = frameOf(photo, photo.aspect.toFloat().takeIf { it > 0f } ?: 1f)
+
+    /** Makes one video of [parts] and puts it in the gallery. */
+    suspend fun video(parts: List<Slide>, timing: List<Long>, shape: InstaFormat, name: String): Uri? {
+        val file = File(context.cacheDir, "post-${System.nanoTime()}.mp4")
+        return try {
+            if (!Reels.render(context, parts, timing, shape, fill, file, ::aspectFrame) { percent = it }) null
+            else withContext(Dispatchers.IO) { Reels.save(context, file, album.title, name) }
+        } finally {
+            file.delete()
+        }
+    }
+
+    fun makeReel() {
+        val all = slides?.takeIf { it.isNotEmpty() } ?: return
+        exporting = true
+        percent = 0
+        scope.launch {
+            val timing = Reels.timing(all, seconds * 1000L)
+            val uri = video(all, timing, InstaFormat.REEL, "${app.selects.mobile.ShareSets.folder(album.title)} reel")
+            exporting = false
+            if (uri == null) Toast.makeText(context, "Could not make the Reel. Try again.", Toast.LENGTH_SHORT).show()
+            else made = Video(ContentUris.parseId(uri), uri.toString(), "Reel", 0, timing.sum(), InstaFormat.REEL.width, InstaFormat.REEL.height, System.currentTimeMillis(), "", "")
+        }
+    }
+
     fun export() {
         val chosen = picks ?: return
+        val all = slides ?: return
         exporting = true
         scope.launch {
             val caption = InstaFrames.caption(album.title, album.group.dateLabel, chosen.map { it.caption.substringAfter(", ", "") })
-            val uris =
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                            val frames =
-                                chosen.map { p ->
-                                    val aspect = p.photo.aspect.toFloat().takeIf { it > 0f } ?: 1f
-                                    InstaFrames.render(context, p.photo, format, frameOf(p.photo, aspect))
+            val stamp = System.currentTimeMillis()
+            val uris = ArrayList<Uri>()
+            val wanted = all.size + if (highlights && format == InstaFormat.FEED) 1 else 0
+            percent = 0
+            if (wanted > all.size) {
+                // Short bits of everything, as the first slide.
+                val bits = Reels.order(chosen, tripVideos.filter { it.id in (chosenClips ?: suggested) }.map { v ->
+                    val best = bestPart(v, Reels.REEL_CLIP_MS)
+                    if (best != null) Slide.Clip(v, best.fromMs, best.toMs) else Reels.middle(v, Reels.REEL_CLIP_MS)
+                })
+                video(bits, Reels.timing(bits, HighlightsMs), format, "00 highlights")?.let { uris += it }
+            }
+            for ((i, slide) in all.withIndex()) {
+                when (slide) {
+                    is Slide.Clip -> video(listOf(slide), listOf(slide.lengthMs), format, "%02d clip".format(i + 1))
+                    is Slide.Shot ->
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                    val frame = InstaFrames.render(context, slide.photo, format, aspectFrame(slide.photo), fill)
+                                    InstaFrames.saveOne(context, album.title, i, stamp, frame).also { frame.recycle() }
                                 }
-                            InstaFrames.save(context, album.title, frames).also { frames.forEach { it.recycle() } }
+                                .getOrNull()
                         }
-                        .getOrDefault(emptyList())
-                }
+                }?.let { uris += it }
+            }
             exporting = false
             if (uris.isEmpty()) {
                 Toast.makeText(context, "Could not save the frames. Try again.", Toast.LENGTH_SHORT).show()
                 return@launch
             }
             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Caption", caption))
-            Toast.makeText(context, "Saved to Pictures/Selects/Instagram. Caption copied.", Toast.LENGTH_LONG).show()
-            shareUris(context, uris, caption)
+            Toast.makeText(context, if (uris.size < wanted) "Saved ${uris.size} of $wanted. The rest could not be made." else "Saved to your gallery. Caption copied.", Toast.LENGTH_LONG).show()
+            app.selects.mobile.ShareSets.share(context, uris, if (all.all { it is Slide.Shot } && uris.size == all.size) "image/jpeg" else "*/*", null, "Post to", caption)
         }
     }
 
@@ -227,7 +316,7 @@ fun StoryScreen(
         },
         actionBar = {
             GlassActionBar {
-                SelectsButton(
+                if (!reel) SelectsButton(
                     "Preview",
                     { picks?.let { p -> open(p.map { it.photo }, 0) } },
                     Modifier.weight(1f),
@@ -236,8 +325,13 @@ fun StoryScreen(
                     enabled = picks != null,
                 )
                 SelectsButton(
-                    if (exporting) "Saving…" else "Save and post",
-                    ::export,
+                    when {
+                        exporting && percent in 1..99 -> "Making video, $percent%"
+                        exporting -> "Saving…"
+                        reel -> "Make Reel"
+                        else -> "Save and post"
+                    },
+                    { if (reel) makeReel() else export() },
                     Modifier.weight(1f),
                     size = ButtonSize.L,
                     enabled = picks != null && !exporting,
@@ -257,7 +351,7 @@ fun StoryScreen(
                 Column {
                     LargeTitle("${album.title} story", Modifier.bleed())
                     Text(
-                        summary(picks.orEmpty()),
+                        if (reel) reelSummary(slides.orEmpty(), seconds) else summary(picks.orEmpty()),
                         style = Selects.type.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -285,8 +379,58 @@ fun StoryScreen(
                             SelectsIconButton(Icons.Outlined.Add, "More frames", { if (count < most) count++ }, filled = true, size = ButtonSize.S.height)
                         }
                     }
+                    Row(Modifier.fillMaxWidth().padding(top = Space.m), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Around whole photos", style = Selects.type.labelLarge, color = scheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.weight(0.5f).padding(end = Space.s))
+                        SegmentedControl(
+                            FrameFill.entries.map { if (it == FrameFill.COLOUR) "Colour" else it.label },
+                            FrameFill.entries.indexOf(fill),
+                            {
+                                fill = FrameFill.entries[it]
+                                PostSettings.setFill(context, fill)
+                            },
+                            Modifier.weight(1f),
+                        )
+                    }
+                    if (reel)
+                        Row(Modifier.fillMaxWidth().padding(top = Space.m), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Length", style = Selects.type.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(0.5f).padding(end = Space.s))
+                            SegmentedControl(ReelSeconds.map { "$it s" }, ReelSeconds.indexOf(seconds), { seconds = ReelSeconds[it] }, Modifier.weight(1f))
+                        }
+                    if (format == InstaFormat.FEED)
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = Space.m).clip(Corners.Thumb).clickable(role = Role.Switch) { highlights = !highlights },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Open with a highlights video", style = Selects.type.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            SelectsSwitch(checked = highlights, onCheckedChange = { highlights = it })
+                        }
                 }
             }
+            if (tripVideos.isNotEmpty())
+                item(span = { GridItemSpan(maxLineSpan) }, key = "clips") {
+                    Column(Modifier.bleed()) {
+                        SectionHeader("Clips", meta = "tap to add or remove", top = Space.l)
+                        LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                            items(tripVideos.size, key = { tripVideos[it].id }) { i ->
+                                val v = tripVideos[i]
+                                val on = v.id in clipIds
+                                PhotoTile(
+                                    v.asPhoto(),
+                                    Modifier.width(ClipTile),
+                                    shape = Corners.Card,
+                                    size = 256,
+                                    selected = on,
+                                    onClick = {
+                                        if (on) chosenClips = clipIds - v.id
+                                        else if (reel || clipIds.size + (picks?.size ?: count) < FrameRange.last) chosenClips = clipIds + v.id
+                                        else Toast.makeText(context, "A post holds ${FrameRange.last}. Use fewer photos first.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    badge = { Badge(duration(v.durationMs)) },
+                                )
+                            }
+                        }
+                    }
+                }
             if (inTrip.isNotEmpty())
                 item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
                     Column(Modifier.bleed()) {
@@ -345,34 +489,49 @@ fun StoryScreen(
                     }
                 }
             item(span = { GridItemSpan(maxLineSpan) }, key = "frames") {
-                SectionHeader("Frames", Modifier.bleed(), meta = "tap one to swap", top = Space.l)
+                SectionHeader(if (reel) "In order" else "Frames", Modifier.bleed(), meta = "tap one to change", top = Space.l)
             }
             // One slot per frame, by position: a placeholder until its pick lands, so nothing moves.
-            val shown = picks
+            val shown = slides
             if (shown != null && shown.isEmpty())
                 item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
                     EmptyState(Icons.Outlined.Slideshow, "No frames yet", "This trip has no photos to pick from.", Modifier.bleed())
                 }
             else
                 items(shown?.size ?: count, key = { "frame$it" }) { i ->
-                    val p = shown?.getOrNull(i)
-                    Column(Modifier.clip(Corners.Card).clickable(enabled = p != null) { swapping = i }) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(format.aspect).clip(Corners.Card)) {
-                            if (p == null) SkeletonBlock(Modifier.fillMaxSize())
-                            else {
-                                // A swapped frame crossfades to its new photo.
-                                Crossfade(p.photo, animationSpec = fade, label = "frame") { photo ->
-                                    FramedPhoto(photo, format, { aspect -> frameOf(photo, aspect) }, Modifier.fillMaxSize())
-                                }
-                                Badge("%d".format(i + 1), Modifier.align(Alignment.TopStart).padding(Space.xs))
+                    val slide = shown?.getOrNull(i)
+                    Column(
+                        Modifier.clip(Corners.Card).clickable(enabled = slide != null) {
+                            when (slide) {
+                                is Slide.Shot -> swapping = slide.pick
+                                is Slide.Clip -> editingClip = slide.video
+                                null -> {}
                             }
                         }
-                        if (p == null)
-                            Column(Modifier.padding(top = Space.xs)) {
-                                SkeletonLine(Selects.type.labelMedium, 1f)
-                                SkeletonLine(Selects.type.labelMedium, 0.6f)
+                    ) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(format.aspect).clip(Corners.Card)) {
+                            if (slide == null) SkeletonBlock(Modifier.fillMaxSize())
+                            else {
+                                // A swapped frame crossfades to its new photo.
+                                Crossfade(slide, animationSpec = fade, label = "frame") { s ->
+                                    when (s) {
+                                        is Slide.Shot -> FramedPhoto(s.photo, format, { aspect -> frameOf(s.photo, aspect) }, Modifier.fillMaxSize(), fill = fill)
+                                        is Slide.Clip -> FramedPhoto(s.video.asPhoto(), format, { aspect -> InstaFrames.auto(aspect, format) }, Modifier.fillMaxSize(), fill = fill)
+                                    }
+                                }
+                                Badge("%d".format(i + 1), Modifier.align(Alignment.TopStart).padding(Space.xs))
+                                if (slide is Slide.Clip) Badge(duration(slide.lengthMs), Modifier.align(Alignment.BottomEnd).padding(Space.xs), icon = Icons.Outlined.PlayArrow)
                             }
-                        else TileCaption(p.caption)
+                        }
+                        when (slide) {
+                            null ->
+                                Column(Modifier.padding(top = Space.xs)) {
+                                    SkeletonLine(Selects.type.labelMedium, 1f)
+                                    SkeletonLine(Selects.type.labelMedium, 0.6f)
+                                }
+                            is Slide.Shot -> TileCaption(slide.caption)
+                            is Slide.Clip -> TileCaption("Clip")
+                        }
                     }
                 }
         }
@@ -424,11 +583,24 @@ fun StoryScreen(
             )
         }
     }
+    editingClip?.let { v ->
+        val longest = if (reel) 15_000L else 60_000L
+        GoodPartSheet(v, { bestPart(it, clipLength) }, dismiss = { editingClip = null }, confirm = "Use this part", allowed = (if (reel) 1_000L else Reels.MIN_MS)..longest) { from, to ->
+            parts[v.id] = from to to
+            editingClip = null
+        }
+    }
+    made?.let { v ->
+        VideoPlayer(v, dismiss = { made = null }) {
+            SelectsButton("Post it", { app.selects.mobile.ShareSets.shareVideo(context, Uri.parse(v.uri)) }, size = ButtonSize.S)
+        }
+    }
     editing?.let { photo ->
         val list = picks.orEmpty().map { it.photo }
         FrameEditor(
             photo,
             format,
+            fill,
             current = { aspect -> frameOf(photo, aspect) },
             change = { adjusted[photo.id] = it },
             reset = { adjusted.remove(photo.id) },
@@ -504,6 +676,29 @@ internal fun SwapSheet(current: Photo, sections: List<StoryAlternatives.Section>
     }
 }
 
+/** A Reel's length choices, in seconds. */
+private val ReelSeconds = listOf(15, 30, 60)
+private const val HighlightsMs = 15_000L
+private const val SuggestedClips = 4
+private val ClipTile = 88.dp
+
+private fun reelSummary(slides: List<Slide>, seconds: Int): String {
+    if (slides.isEmpty()) return "Your trip as one video."
+    val clips = slides.count { it is Slide.Clip }
+    val photos = slides.size - clips
+    val length = duration(Reels.timing(slides, seconds * 1000L).sum())
+    return "$photos photos" + (if (clips > 0) ", $clips ${if (clips == 1) "clip" else "clips"}" else "") + ", $length. Add music in Instagram."
+}
+
+/** What the owner chose last time for posts. */
+private object PostSettings {
+    private fun prefs(context: android.content.Context) = context.getSharedPreferences("post", 0)
+
+    fun fill(context: android.content.Context): FrameFill = FrameFill.entries.firstOrNull { it.name == prefs(context).getString("fill", null) } ?: FrameFill.BLACK
+
+    fun setFill(context: android.content.Context, fill: FrameFill) = prefs(context).edit().putString("fill", fill.name).apply()
+}
+
 private fun summary(picks: List<StoryPick>): String {
     if (picks.isEmpty()) return "Picking one frame per moment, in trip order."
     val places = picks.mapNotNull { it.caption.substringAfter(", ", "").ifBlank { null } }.distinct().size
@@ -518,26 +713,12 @@ private fun summary(picks: List<StoryPick>): String {
     else parts.joinToString(", ").replaceFirstChar { it.uppercase() } + ". In trip order."
 }
 
-/** Shares the finished frames in order, so the carousel keeps that order. */
-private fun shareUris(context: android.content.Context, uris: List<Uri>, caption: String) {
-    val list = ArrayList(uris)
-    val intent =
-        Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "image/jpeg"
-            putParcelableArrayListExtra(Intent.EXTRA_STREAM, list)
-            putExtra(Intent.EXTRA_TEXT, caption)
-            clipData = ClipData.newRawUri(null, list[0]).apply { list.drop(1).forEach { addItem(ClipData.Item(it)) } }
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    context.startActivity(Intent.createChooser(intent, "Post to"))
-}
-
 /**
- * A photo as it will be posted: cropped to the frame, or whole over a blurred copy of itself.
+ * A photo as it will be posted: cropped to the frame, or whole with [fill] around it.
  * [frameFor] gets the photo's real shape, read from its thumbnail.
  */
 @Composable
-private fun FramedPhoto(photo: Photo, format: InstaFormat, frameFor: (Float) -> InstaFrame, modifier: Modifier = Modifier, size: Int = 512) {
+internal fun FramedPhoto(photo: Photo, format: InstaFormat, frameFor: (Float) -> InstaFrame, modifier: Modifier = Modifier, size: Int = 512, fill: FrameFill = FrameFill.BLACK) {
     val context = LocalContext.current
     var image by remember(photo.uri, size) { mutableStateOf(Images.cached(photo, size)) }
     LaunchedEffect(photo.uri, size) { if (image == null) image = Images.thumbnail(context, photo, size) }
@@ -546,13 +727,18 @@ private fun FramedPhoto(photo: Photo, format: InstaFormat, frameFor: (Float) -> 
         val aspect = bitmap.width.toFloat() / bitmap.height
         val frame = frameFor(aspect)
         if (frame.fit) {
-            androidx.compose.foundation.Image(
-                bitmap,
-                null,
-                contentScale = ContentScale.Crop,
-                colorFilter = ColorFilter.tint(Color.Black.copy(alpha = 0.3f), BlendMode.Darken),
-                modifier = Modifier.fillMaxSize().blur(18.dp),
-            )
+            // The same fill the saved frame gets.
+            when (fill) {
+                FrameFill.BLACK -> Box(Modifier.fillMaxSize().background(Color.Black))
+                FrameFill.COLOUR -> {
+                    val colour = remember(bitmap) { Color(InstaFrames.averageColour(bitmap.asAndroidBitmap())) }
+                    Box(Modifier.fillMaxSize().background(colour))
+                }
+                FrameFill.BLUR -> {
+                    val soft = remember(bitmap, format) { InstaFrames.blurred(bitmap.asAndroidBitmap(), format).asImageBitmap() }
+                    androidx.compose.foundation.Image(soft, null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                }
+            }
             androidx.compose.foundation.Image(bitmap, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         } else CroppedImage(bitmap, InstaFrames.window(aspect, format, frame), Modifier.fillMaxSize())
     }
@@ -580,6 +766,7 @@ private fun CroppedImage(bitmap: ImageBitmap, window: android.graphics.RectF, mo
 private fun FrameEditor(
     photo: Photo,
     format: InstaFormat,
+    fill: FrameFill,
     current: (Float) -> InstaFrame,
     change: (InstaFrame) -> Unit,
     reset: () -> Unit,
@@ -596,7 +783,7 @@ private fun FrameEditor(
             val frame = current(aspect)
             var size by remember { mutableStateOf(IntSize.Zero) }
             Box(
-                Modifier.fillMaxWidth(if (format == InstaFormat.STORY) 0.62f else 0.8f)
+                Modifier.fillMaxWidth(if (format == InstaFormat.FEED) 0.8f else 0.62f)
                     .padding(top = Space.xs)
                     .aspectRatio(format.aspect)
                     .clip(Corners.Card)
@@ -610,7 +797,7 @@ private fun FrameEditor(
                         }
                     }
             ) {
-                FramedPhoto(photo, format, { current(it) }, Modifier.fillMaxSize(), size = 1024)
+                FramedPhoto(photo, format, { current(it) }, Modifier.fillMaxSize(), size = 1024, fill = fill)
             }
             SegmentedControl(
                 listOf("Crop", "Whole photo"),
@@ -619,7 +806,7 @@ private fun FrameEditor(
                 Modifier.fillMaxWidth().padding(top = Space.m),
             )
             Text(
-                if (frame.fit) "The whole photo, over a soft blur of itself." else "Drag to choose what stays in the frame.",
+                if (frame.fit) "The whole photo, nothing cut off." else "Drag to choose what stays in the frame.",
                 style = Selects.type.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

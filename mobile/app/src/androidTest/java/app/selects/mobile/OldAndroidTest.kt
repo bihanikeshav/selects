@@ -118,6 +118,44 @@ class OldAndroidTest {
         assertTrue(Videos.list(context).any { it.id == id })
     }
 
+    /** A photo, a clip and another photo in one video, with coloured bars around the wide clip. */
+    @Test
+    fun makesAReel() = runBlocking<Unit> {
+        val bytes = instrumentation.context.assets.open("wide.mp4").use { it.readBytes() }
+        val uri = insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "reel-${System.nanoTime()}.mp4", "video/mp4", "DCIM/Camera/", 1_741_600_000_000, bytes)
+        val id = uri.lastPathSegment!!.toLong()
+        eventually("the video in the gallery") { Videos.list(context).any { it.id == id && it.durationMs > 0 && it.width > 0 } }
+        val video = Videos.list(context).first { it.id == id }
+        val shots = (0..1).map { i -> Slide.Shot(shown(MediaEntry(photo(i).toString(), "r$i", 1_741_600_000_000, "Camera", "", 1, 0)), "", i) }
+        val clip = Slide.Clip(video, 0, video.durationMs)
+        val slides = listOf(shots[0], clip, shots[1])
+        val timing = listOf(1_000L, clip.lengthMs, 1_000L)
+        val file = File(context.cacheDir, "reel.mp4")
+        val made = Reels.render(context, slides, timing, InstaFormat.REEL, FrameFill.COLOUR, file, { InstaFrame(fit = false) })
+        assertTrue("render", made)
+        val info = VideoCheck.info(file)!!
+        assertEquals(1080L * 1920, info.width.toLong() * info.height)
+        assertTrue("sound", info.hasAudio)
+        assertEquals(timing.sum() / 1000.0, info.durationUs / 1_000_000.0, 0.4)
+        val saved = Reels.save(context, file, "Old Android", "Old Android reel")
+        assertNotNull(saved)
+        // A frame from each part, to look at.
+        val retriever = android.media.MediaMetadataRetriever()
+        retriever.setDataSource(file.path)
+        listOf(500L, 1_000 + clip.lengthMs / 2, 1_500 + clip.lengthMs).forEachIndexed { i, ms ->
+            val frame = retriever.getFrameAtTime(ms * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+            assertNotNull("frame $i", frame)
+            // The wide clip sits whole in the middle: one colour above it, many in it.
+            if (i == 1) {
+                fun colours(y: Int) = (20 until 1060 step 20).map { x -> frame!!.getPixel(x, y).let { c -> Triple(Color.red(c) / 32, Color.green(c) / 32, Color.blue(c) / 32) } }.toSet().size
+                assertTrue("bars", colours(200) <= 2)
+                assertTrue("the clip itself", colours(960) >= 4)
+            }
+            File(context.getExternalFilesDir(null), "reel-$i.png").outputStream().use { frame!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        retriever.release()
+    }
+
     @Test
     fun checksTheChip() {
         Engines.qualcomm()

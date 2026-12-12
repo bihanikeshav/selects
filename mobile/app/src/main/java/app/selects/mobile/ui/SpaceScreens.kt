@@ -93,7 +93,7 @@ import app.selects.mobile.ui.design.CheckTone
 internal fun Video.asPhoto() =
     Photo(id, uri, name, "ready", null, null, null, "unreviewed", null, taken = taken, album = album, bytes = bytes, source = "gallery", relativePath = relativePath)
 
-private fun duration(ms: Long): String {
+internal fun duration(ms: Long): String {
     val s = ms / 1000
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
@@ -363,7 +363,15 @@ fun LongVideosScreen(
 
 /** Finds the best stretch, plays it on a loop, and lets the owner nudge either end before keeping it. */
 @Composable
-private fun GoodPartSheet(video: Video, find: suspend (Video) -> VideoMoments.Moment?, dismiss: () -> Unit, keep: (Long, Long) -> Unit) {
+internal fun GoodPartSheet(
+    video: Video,
+    find: suspend (Video) -> VideoMoments.Moment?,
+    dismiss: () -> Unit,
+    confirm: String = "Keep this part",
+    /** The shortest and longest part that can be kept. */
+    allowed: LongRange = 1_000L..Long.MAX_VALUE,
+    keep: (Long, Long) -> Unit,
+) {
     var looking by remember(video.id) { mutableStateOf(true) }
     var range by remember(video.id) { mutableStateOf(0f..1f) }
     LaunchedEffect(video.id) {
@@ -395,7 +403,7 @@ private fun GoodPartSheet(video: Video, find: suspend (Video) -> VideoMoments.Mo
             maxLines = 1,
             modifier = Modifier.padding(horizontal = Space.Gutter),
         )
-        SheetButtons("Cancel", dismiss, "Keep this part", enabled = !looking && to - from >= 1_000) { keep(from, to) }
+        SheetButtons("Cancel", dismiss, confirm, enabled = !looking && to - from in allowed) { keep(from, to) }
     }
 }
 

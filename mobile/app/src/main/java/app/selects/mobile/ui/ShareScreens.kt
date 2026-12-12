@@ -327,34 +327,10 @@ private fun SwapSheet(options: List<Photo>, close: () -> Unit, pick: (Photo) -> 
     }
 }
 
-/** A photo cropped 4:5 the way it will be posted (around its faces, else the middle). */
+/** A photo cropped 4:5 the way it will be posted (around its faces, else the middle, or whole when it is too wide). */
 @Composable
 fun Cropped45(photo: Photo, signals: PhotoSignals?, modifier: Modifier = Modifier, size: Int = 512) {
-    val context = LocalContext.current
-    var image by remember(photo.uri, size) { mutableStateOf(Images.cached(photo, size)) }
-    LaunchedEffect(photo.uri, size) { if (image == null) image = Images.thumbnail(context, photo, size) }
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        val bitmap = image ?: return@Box
-        val aspect = bitmap.width.toFloat() / bitmap.height
-        val frame = ShareSets.frame(photo, signals, aspect)
-        CropWindow(bitmap, InstaFrames.window(aspect, app.selects.mobile.InstaFormat.FEED, frame), Modifier.fillMaxSize())
-    }
-}
-
-@Composable
-private fun CropWindow(bitmap: ImageBitmap, window: android.graphics.RectF, modifier: Modifier) {
-    Canvas(modifier) {
-        drawImage(
-            bitmap,
-            srcOffset = IntOffset((window.left * bitmap.width).roundToInt(), (window.top * bitmap.height).roundToInt()),
-            srcSize =
-                IntSize(
-                    (window.width() * bitmap.width).roundToInt().coerceIn(1, bitmap.width),
-                    (window.height() * bitmap.height).roundToInt().coerceIn(1, bitmap.height),
-                ),
-            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-        )
-    }
+    FramedPhoto(photo, app.selects.mobile.InstaFormat.FEED, { aspect -> ShareSets.frame(photo, signals, aspect) }, modifier, size)
 }
 
 // ---- Friend bundles ---------------------------------------------------------------------------
