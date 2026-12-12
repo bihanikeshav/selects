@@ -1,0 +1,138 @@
+[
+  {
+    "id": "siglip2-image",
+    "name": "Photo understanding",
+    "purpose": "Knows what is in a photo: search, tags and picking the best shots",
+    "min_ram_gb": 3,
+    "input": {
+      "kind": "image",
+      "width": 224,
+      "height": 224,
+      "layout": "nchw",
+      "fit": "crop"
+    },
+    "builds": [
+      {
+        "version": "2026.12",
+        "runtime": "tflite",
+        "main": "siglip2-image.tflite",
+        "files": [
+          "siglip2-image.tflite"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "siglip2-text",
+    "name": "Search words",
+    "purpose": "Turns what you type into something photos can be matched with",
+    "min_ram_gb": 4,
+    "input": {
+      "kind": "tokens",
+      "length": 64
+    },
+    "builds": [
+      {
+        "version": "2026.12",
+        "runtime": "tflite",
+        "main": "siglip2-text.tflite",
+        "files": [
+          "siglip2-text.tflite",
+          "tokenizer.json"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "topiq-quality",
+    "name": "Photo quality",
+    "purpose": "Tells sharp, well-exposed photos from blurry or dark ones",
+    "min_ram_gb": 3,
+    "input": {
+      "kind": "image",
+      "width": 448,
+      "height": 448,
+      "layout": "nchw",
+      "fit": "squash"
+    },
+    "builds": [
+      {
+        "version": "2026.12",
+        "runtime": "tflite",
+        "main": "topiq-quality.tflite",
+        "files": [
+          "topiq-quality.tflite"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "face-detect",
+    "name": "Find faces",
+    "purpose": "Finds the faces in a photo",
+    "min_ram_gb": 3,
+    "input": {
+      "kind": "image",
+      "width": 1024,
+      "height": 1024,
+      "layout": "nchw",
+      "fit": "squash"
+    },
+    "builds": [
+      {
+        "version": "2026.12",
+        "runtime": "tflite",
+        "main": "face-detect.tflite",
+        "files": [
+          "face-detect.tflite"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "face-embed",
+    "name": "Recognise people",
+    "purpose": "Tells whose face it is, to group photos by person",
+    "min_ram_gb": 3,
+    "input": {
+      "kind": "image",
+      "width": 112,
+      "height": 112,
+      "layout": "nchw",
+      "fit": "squash"
+    },
+    "builds": [
+      {
+        "version": "2026.12",
+        "runtime": "tflite",
+        "main": "face-embed.tflite",
+        "files": [
+          "face-embed.tflite"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "face-attrib",
+    "name": "Eyes and glasses",
+    "purpose": "Sees closed eyes, sunglasses and masks",
+    "min_ram_gb": 3,
+    "input": {
+      "kind": "image",
+      "width": 128,
+      "height": 128,
+      "layout": "nchw",
+      "fit": "squash"
+    },
+    "builds": [
+      {
+        "version": "2026.12",
+        "runtime": "tflite",
+        "main": "face-attrib.tflite",
+        "files": [
+          "face-attrib.tflite"
+        ]
+      }
+    ]
+  }
+]

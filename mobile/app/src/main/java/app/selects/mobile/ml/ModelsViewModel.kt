@@ -11,6 +11,7 @@ import app.selects.mobile.Folders
 import app.selects.mobile.MediaAccess
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.SCAN_WORK
+import app.selects.mobile.SMARTS_WORK
 import app.selects.mobile.Work
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -171,11 +172,10 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun busy() = mutable.update { it.copy(message = "Busy analysing photos, try again after") }
 
-    /** The scan or analysis work is running right now (and so may be using the NPU). */
+    /** Work that reads photos is running right now, and so may be using the same chip and memory. */
     private suspend fun analysing(): Boolean =
         withContext(Dispatchers.IO) {
-            (work.getWorkInfosForUniqueWork(SCAN_WORK).get() + work.getWorkInfosForUniqueWork(ANALYSIS_WORK).get())
-                .any { it.state == WorkInfo.State.RUNNING }
+            BUSY_WORK.any { name -> work.getWorkInfosForUniqueWork(name).get().any { it.state == WorkInfo.State.RUNNING } }
         }
 
     /** The owner's "Re-enable" after an NPU crash: the next run tries the NPU again. */
@@ -232,10 +232,14 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
                             else -> "Not tested yet"
                         }
                     listOf(
-                        HealthRow("Chip", Engines.chip()),
+                        HealthRow("Chip", store.catalog()?.chip ?: Engines.chip()),
+                        HealthRow("Memory", "${Device.current(app).ramGb} GB"),
                         HealthRow("Qualcomm NPU", npu, speeds.any { it.accelerator == "NPU" }.takeIf { speeds.isNotEmpty() }),
                     ) +
-                    unsafe.sorted().map { id -> HealthRow("NPU", "NPU disabled for ${names[id] ?: id} after a crash", false, reenableNpu = id) } +
+                    unsafe.sorted().map { id ->
+                        val chip = if (id.endsWith(NpuGuard.GPU)) "Graphics chip" else "AI chip"
+                        HealthRow(chip, "Off for ${id.removeSuffix(NpuGuard.GPU).let { names[it] ?: it }} after a crash", false, reenableNpu = id)
+                    } +
                     listOf(
                         HealthRow(
                             "Photo access",
@@ -262,6 +266,9 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
             mutable.update { it.copy(health = rows) }
         }
 }
+
+/** The photo models and the face models run in these two, the older checks in the others. */
+internal val BUSY_WORK = listOf(SCAN_WORK, ANALYSIS_WORK, SMARTS_WORK, app.selects.mobile.faces.Faces.WORK)
 
 /** Runs [one] for each id in turn: the next starts only when the last has finished. */
 internal suspend fun sequentially(ids: List<String>, one: suspend (String) -> Unit) {

@@ -52,10 +52,12 @@ object Engines {
 
     fun chip(): String = if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
 
-    fun open(context: Context, spec: ModelSpec, file: File, prefer: List<Accelerator> = Accelerator.entries): Engine {
+    fun open(context: Context, spec: ModelSpec, file: File, prefer: List<Accelerator> = spec.processors): Engine {
         val errors = mutableListOf<String>()
-        for (accelerator in allowed(prefer, NpuGuard.unsafe(context, spec.id))) {
+        for (accelerator in allowed(prefer, NpuGuard.unsafe(context, spec.id), NpuGuard.unsafe(context, spec.id + NpuGuard.GPU))) {
             if (accelerator != Accelerator.CPU && !qualcomm() && spec.runtime == "onnx") continue
+            // The app's way to an AI chip is Qualcomm's; asking another phone for it only wastes time.
+            if (accelerator == Accelerator.NPU && !qualcomm()) continue
             try {
                 fun load(): Engine =
                     when (spec.runtime) {
@@ -63,8 +65,13 @@ object Engines {
                         "tflite" -> LiteRtEngine.open(context, file, accelerator)
                         else -> error("Unknown runtime ${spec.runtime}")
                     }
-                // Compiling for the NPU is serialised app-wide and guarded against a crash.
-                return if (accelerator == Accelerator.NPU) NpuGuard.compile(context, spec.id, ::load) else load()
+                // Loading on a special chip goes one at a time app-wide and is guarded against a crash.
+                // The first run is part of it: a driver can accept a model and still fall over running it.
+                return when (accelerator) {
+                    Accelerator.NPU -> NpuGuard.compile(context, spec.id) { proven(load(), spec.input) }
+                    Accelerator.GPU -> NpuGuard.compile(context, spec.id + NpuGuard.GPU) { proven(load(), spec.input) }
+                    Accelerator.CPU -> load()
+                }
             } catch (error: Throwable) {
                 Log.w(TAG, "${spec.id} on $accelerator failed: ${error.message}")
                 errors += "$accelerator: ${error.message?.take(120)}"
@@ -73,9 +80,20 @@ object Engines {
         throw IllegalStateException("No processor could run ${spec.name}. ${errors.joinToString("; ")}")
     }
 
-    /** The processors to try: the NPU drops out for a model that once died mid-compile. */
-    internal fun allowed(prefer: List<Accelerator>, npuUnsafe: Boolean): List<Accelerator> =
-        if (npuUnsafe) prefer - Accelerator.NPU else prefer
+    /** The processors to try: a chip drops out for a model that once took the app down there. */
+    internal fun allowed(prefer: List<Accelerator>, npuUnsafe: Boolean, gpuUnsafe: Boolean = false): List<Accelerator> =
+        prefer.filterNot { (it == Accelerator.NPU && npuUnsafe) || (it == Accelerator.GPU && gpuUnsafe) }
+
+    /** [engine] after one run on an empty input; closed again when that fails. */
+    private fun proven(engine: Engine, input: InputSpec): Engine =
+        try {
+            if (input.kind == "tokens") engine.runTokens(IntArray(input.length.coerceAtLeast(1)))
+            else if (input.width > 0 && input.height > 0) engine.run(FloatArray(3 * input.width * input.height) { 0.5f })
+            engine
+        } catch (error: Throwable) {
+            runCatching { engine.close() }
+            throw error
+        }
 
     /** Qualcomm's DSP loads its helper libraries from the app's native library folder. */
     internal fun prepareQualcomm(context: Context) {
@@ -85,7 +103,7 @@ object Engines {
 }
 
 /**
- * Keeps the NPU from taking the phone down (a Snapdragon 8 Gen 3 rebooted when every model compiled
+ * Keeps the NPU, and the graphics chip on phones that use that, from taking the phone down (a Snapdragon 8 Gen 3 rebooted when every model compiled
  * for the HTP at once).
  *  - [gate]: one NPU session compile/open at a time across the whole app (speed test, workers,
  *    search). Runs on sessions that are already open are not held up.
@@ -98,6 +116,8 @@ object NpuGuard {
     private const val PREFS = "npu_guard"
     private const val ATTEMPT = "npu_attempt:"
     private const val UNSAFE = "npu_unsafe"
+    /** Added to a model's id for its tries on the graphics chip, which are counted apart. */
+    const val GPU = "@gpu"
 
     /** Fair, so a worker waiting for the NPU is not starved by a burst of opens. */
     internal val gate = ReentrantLock(true)
