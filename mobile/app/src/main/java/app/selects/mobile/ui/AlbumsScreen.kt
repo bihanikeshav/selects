@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,12 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -422,40 +417,28 @@ private fun TripCard(album: Album, glance: Glance, open: () -> Unit) {
 private fun datesAndPhotos(album: Album): String =
     listOfNotNull(album.group.dateLabel.takeIf { it != album.title }, "%,d photo%s".format(album.photos.size, if (album.photos.size == 1) "" else "s")).joinToString(" · ")
 
-/** The best photo of up to three of a journey's places: those with the most good photos, in the order they were visited. */
+/** The best photo of up to three of a journey's places, the one with the most good photos first. */
 internal fun journeyCovers(places: List<Pair<Album, Glance>>): List<Photo> {
-    val strongest = places.sortedByDescending { (album, glance) -> if (glance.known) glance.best else album.photos.size / 4 }.distinctBy { it.first.title }.take(3)
-    return places.filter { it in strongest }.mapNotNull { (album, glance) -> glance.picks.firstOrNull() ?: album.covers.firstOrNull() }.distinctBy { it.id }
+    val strongest = places.sortedByDescending { (album, glance) -> if (glance.known) glance.best else album.photos.size / 4 }.distinctBy { it.first.title }
+    return strongest.mapNotNull { (album, glance) -> glance.picks.firstOrNull() ?: album.covers.firstOrNull() }.distinctBy { it.id }.take(3)
 }
 
-/** Photos side by side in one frame, each melting into the next. */
+/**
+ * A journey's places in one frame: the strongest large, one or two more beside it, with the same thin
+ * gap as every grid. Whole photos with clean edges, so it looks right whatever the photos are.
+ */
 @Composable
-private fun MeltedPhotos(photos: List<Photo>, modifier: Modifier) {
-    BoxWithConstraints(modifier) {
-        val share = maxWidth / photos.size
-        val melt = if (photos.size == 1) 0.dp else share * 0.36f
-        photos.forEachIndexed { i, photo ->
-            Thumb(
-                photo,
-                Modifier.offset(x = if (i == 0) 0.dp else share * i - melt / 2)
-                    .width(share + if (i == 0 || i == photos.lastIndex) melt / 2 else melt)
-                    .fillMaxHeight()
-                    .then(
-                        if (i == 0) Modifier
-                        else
-                        // Its own layer, so only this photo's edge fades, over the one before it.
-                        Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-                                drawContent()
-                                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), endX = melt.toPx()), blendMode = BlendMode.DstIn)
-                            }
-                    ),
-                size = if (photos.size == 1) 720 else 512,
-            )
-        }
+private fun Mosaic(photos: List<Photo>, modifier: Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.Grid)) {
+        Thumb(photos[0], Modifier.weight(if (photos.size == 2) 1.4f else 1.9f).fillMaxHeight(), size = 720)
+        if (photos.size > 1)
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.Grid)) {
+                photos.drop(1).forEach { Thumb(it, Modifier.weight(1f).fillMaxWidth(), size = 512) }
+            }
     }
 }
 
-/** A journey folded up: one card like any trip's, its best places melting into each other. A tap shows the places. */
+/** A journey folded up: one card like any trip's, with the best photo of up to three of its places. A tap shows the places. */
 @Composable
 private fun FoldedJourney(album: Album, photos: List<Photo>, unfold: () -> Unit) {
     val source = remember { MutableInteractionSource() }
@@ -474,7 +457,7 @@ private fun FoldedJourney(album: Album, photos: List<Photo>, unfold: () -> Unit)
             .clickable(interactionSource = source, indication = null, onClickLabel = "Show the cities", role = Role.Button, onClick = unfold)
             .semantics { stateDescription = "Folded up" }
     ) {
-        if (photos.isNotEmpty()) MeltedPhotos(photos, Modifier.fillMaxSize())
+        if (photos.isNotEmpty()) Mosaic(photos, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to colors.photoScrim)))
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(Space.m), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

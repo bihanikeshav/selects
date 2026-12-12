@@ -75,9 +75,9 @@ class VisitedTest {
     }
 
     @Test
-    fun aFoldedTripShowsItsThreeStrongestPlacesInOrder() {
+    fun aFoldedTripShowsItsThreeStrongestPlaces() {
         val places = listOf("Cairo" to 4, "Luxor" to 20, "Aswan" to 1, "Petra" to 12).map { (t, best) -> album(t, 1.0, 1.0, 5).let { it to Glance(true, best, 0, listOf(it.photos[2])) } }
-        assertEquals(listOf(0, 1, 3).map { places[it].first.photos[2].id }, journeyCovers(places).map { it.id })
+        assertEquals(listOf(1, 3, 0).map { places[it].first.photos[2].id }, journeyCovers(places).map { it.id })
         assertEquals(1, journeyCovers(places.take(1)).size)
         assertTrue(journeyCovers(emptyList()).isEmpty())
     }

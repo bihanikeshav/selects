@@ -134,6 +134,7 @@ class OldAndroidTest {
         val copy = Videos.list(context).first { it.name == name }
         assertEquals("DCIM/Camera/", copy.relativePath)
         assertEquals("the moment in the gallery", taken, copy.taken)
+        assertEquals("the original's place", "+30.3285+035.4444/", VideoPlace.read(context, original.uri))
         val file = File(context.cacheDir, "copy.mp4")
         val whole = if (Build.VERSION.SDK_INT >= 29) MediaStore.setRequireOriginal(copy.uri.toUri()) else copy.uri.toUri()
         context.contentResolver.openInputStream(whole)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
@@ -142,6 +143,20 @@ class OldAndroidTest {
         val place = info.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION)
         assertTrue("place: $place", place.orEmpty().startsWith("+30.32") && "+035.44" in place.orEmpty())
         info.release()
+    }
+
+    /** Copies made before places were carried get theirs while the original is still here. */
+    @Test
+    fun anOlderCopyGetsItsPlaceBack() {
+        fun add(asset: String) =
+            insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "older-${System.nanoTime()}.mp4", "video/mp4", "DCIM/Camera/", 1_741_770_930_000, instrumentation.context.assets.open(asset).use { it.readBytes() })
+        val original = add("dated.mp4")
+        val copy = add("wide.mp4")
+        assertEquals(null, VideoPlace.read(context, copy.toString()))
+        Replacements.record(context, original.lastPathSegment!!.toLong(), original.toString(), copy, 0, Replacements.VIDEO)
+        VideoPlace.repair(context)
+        assertEquals("+30.3285+035.4444/", VideoPlace.read(context, copy.toString()))
+        assertTrue(VideoCheck.info(context, copy.toString())!!.durationUs > 0)
     }
 
     /** A photo, a clip and another photo in one video, with coloured bars around the wide clip. */

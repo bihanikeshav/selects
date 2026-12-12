@@ -227,14 +227,14 @@ private fun PhotoSmarts(model: ModelsViewModel = viewModel()) {
     val done = rows.sumOf { if (it.status == ModelStatus.READY) it.spec.bytes else it.done }
     val (title, detail, action) =
         when {
-            rows.isEmpty() && ui.checking -> Triple("Checking photo smarts", "One moment", null)
+            rows.isEmpty() && ui.checking -> Triple("Getting AI photo picking ready", "One moment", null)
             // The technical reason (host, exception) stays in Advanced; here it is plain words.
             rows.isEmpty() -> Triple("Couldn't download models", "Check your connection", "Try again")
-            downloading.isNotEmpty() -> Triple("Downloading photo smarts", "${Formatter.formatShortFileSize(context, done)} of $size", null)
+            downloading.isNotEmpty() -> Triple("Downloading AI photo picking", "${Formatter.formatShortFileSize(context, done)} of $size", null)
             rows.any { it.status == ModelStatus.FAILED } -> Triple("Download stopped", "Resumes where it stopped", "Try again")
-            rows.all { it.status == ModelStatus.READY } -> Triple("Photo smarts ready", "On this phone · $size", "Check")
+            rows.all { it.status == ModelStatus.READY } -> Triple("AI photo picking is on", "Runs on this phone · $size · updates itself", null)
             rows.any { it.status == ModelStatus.UPDATE_AVAILABLE } -> Triple("Update ready", "Better picking · $size", "Update")
-            else -> Triple("Get photo smarts", "Finds your best shots · $size", "Download")
+            else -> Triple("Turn on AI photo picking", "Finds your best shots, on this phone · $size", "Download")
         }
     InsetGroup {
         ListRow(
@@ -247,11 +247,11 @@ private fun PhotoSmarts(model: ModelsViewModel = viewModel()) {
                             it,
                             {
                                 when (it) {
-                                    "Check", "Try again" -> if (rows.isEmpty()) model.check() else if (it == "Check") model.check() else model.downloadAll()
+                                    "Try again" -> if (rows.isEmpty()) model.check() else model.downloadAll()
                                     else -> model.downloadAll()
                                 }
                             },
-                            kind = if (it == "Check") ButtonKind.Secondary else ButtonKind.Primary,
+                            kind = ButtonKind.Primary,
                             size = ButtonSize.S,
                         )
                     }
