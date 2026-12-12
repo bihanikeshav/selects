@@ -17,9 +17,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The NPU can't be piled on, and a model that died mid-compile never gets the NPU again by itself. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class NpuGuardTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
