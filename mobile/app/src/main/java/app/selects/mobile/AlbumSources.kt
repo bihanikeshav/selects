@@ -47,6 +47,8 @@ object AlbumSources {
             "raw",
             "dcim",
             "gallery",
+            // Where Google Photos puts what is downloaded from it: the owner's own photos, back again.
+            "restored",
             "pictures",
             "selected photos",
             "photos",
@@ -82,6 +84,6 @@ object AlbumSources {
     fun camera(photo: Photo): Boolean {
         val name = normalize(photo.album)
         return classify(photo) == AlbumSource.PERSONAL &&
-            (name in cameras || cameraFolder.matches(name) || name.isBlank())
+            (name in cameras || GoogleBatches.kept(photo.relativePath) || cameraFolder.matches(name) || name.isBlank())
     }
 }

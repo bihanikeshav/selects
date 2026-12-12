@@ -124,6 +124,8 @@ fun CleanupScreen(
     openKind: (String, CleanupScope) -> Unit,
     openSpace: (String) -> Unit = {},
     askVideos: () -> Unit = {},
+    google: app.selects.mobile.GoogleUi? = null,
+    openGoogle: () -> Unit = {},
 ) {
     var scope by rememberSaveable { mutableStateOf(CleanupScope.ALBUMS) }
     val groups = if (scope == CleanupScope.DEEP) state.deepCleanup else state.albumCleanup
@@ -172,6 +174,9 @@ fun CleanupScreen(
                     Progress("Reading WhatsApp, downloads and other folders, %,d of %,d".format(job.done, job.total), job.fraction)
                 }
             }
+            // Moving and removing other apps' files needs Android 11.
+            if (google != null && android.os.Build.VERSION.SDK_INT >= 30)
+                item(key = "google") { Box(Modifier.padding(top = Space.m)) { GoogleRow(google, openGoogle) } }
             spaceSection(state.space, openSpace, askVideos)
             if (!deepIntro && state.cleanupReady) {
                 item(key = "clutter-head") { SectionHeader("Clutter", count = piles.sumOf { it.photos.size }.takeIf { it > 0 }, editorial = true) }

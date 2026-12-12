@@ -361,7 +361,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val names = loaded.third
                 val gallery = catalog.filter { it.source == "gallery" }
                 val tracked = Folders.tracked(app) ?: Folders.defaults(gallery)
-                val trackedPhotos = gallery.filter { it.albumId in tracked }
+                // Photos of a trip cut off at the end of a Google batch stay out until the rest has come.
+                val held = GoogleBatches.hidden(app)
+                val trackedPhotos = gallery.filter { it.albumId in tracked && it.uri !in held }
                 // Videos and RAW files need only the saved photo list, not the rescan below.
                 if (!mutable.value.space.loaded) loadSpace(gallery)
                 // Saved Clean up results show as soon as the photo list is read, not after sorting.
@@ -865,7 +867,26 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    /** Model scores and tags read so far for these photos (none until photo smarts run). */
+    /** Sorts photos that are in no trip, all together, by the same rules as a trip. */
+    suspend fun sortLoose(photos: List<Photo>): List<Verdict> =
+        if (photos.isEmpty()) emptyList()
+        else
+            lock.withLock {
+                withContext(Dispatchers.Default) {
+                    refreshSmarts(photos)
+                    val signals = smartsFor(photos)
+                    val strictness = runCatching { Strictness.valueOf(AppSettings.strictness(app)) }.getOrDefault(Strictness.BALANCED)
+                    val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
+                    val learned = runCatching { TasteTeacher.model(app) }.getOrNull()
+                    Culling.trip(photos, signals, strictness, AppSettings.keepMotionBlur(app), AppSettings.myEyesFirst(app), zone, marks, TasteTeacher.blend(learned, photos, signals)).verdicts
+                }
+            }
+
+    /** New files arrived in the gallery: read them. */
+    fun readNew() {
+        if (!mutable.value.scanning) Work.scan(app)
+    }
+
 
     /**
      * Loads model results for photos not read yet, and again for rows that changed since the last

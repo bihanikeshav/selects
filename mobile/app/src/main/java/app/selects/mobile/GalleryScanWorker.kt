@@ -32,11 +32,12 @@ class GalleryScanWorker(context: Context, params: WorkerParameters) :
                     }
                     store.progress("scan", title, 0, 0)
                     val entries = MediaAccess.images(applicationContext)
-                    val tracked =
+                    val chosen =
                         Folders.tracked(applicationContext)
                             ?: Folders.defaultsFor(entries).also {
                                 Folders.setTracked(applicationContext, it)
                             }
+                    val tracked = GoogleBatches.track(applicationContext, entries, chosen)
                     val seen = id.toString()
                     val version = MediaAccess.metadataVersion(MediaAccess.location(applicationContext))
                     val previous = store.scanSnapshot()

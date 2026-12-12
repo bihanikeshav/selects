@@ -239,4 +239,96 @@ class OldAndroidTest {
             File(context.getExternalFilesDir(null), "home.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
+
+    private fun shellOut(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
+
+    /** Presses the positive button of Android's own question. */
+    private fun allowAsked() {
+        eventually("Android's question", 40) {
+            fun press(n: android.view.accessibility.AccessibilityNodeInfo?): Boolean {
+                n ?: return false
+                if (n.isClickable && n.text?.toString()?.equals("allow", ignoreCase = true) == true) return n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                return (0 until n.childCount).any { press(n.getChild(it)) }
+            }
+            press(instrumentation.uiAutomation.rootInActiveWindow)
+        }
+    }
+
+    /**
+     * A batch from Google Photos, finished for real: files another app put in Restored are moved or
+     * removed through Android's questions. Only the batch's own files change, and what is kept
+     * keeps its place and date.
+     */
+    @Test
+    fun finishingAGoogleBatchTouchesOnlyItsOwnFiles() = runBlocking<Unit> {
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 30)
+        val tag = "g${System.nanoTime()}"
+        // Petra's photo, put in the folders by the shell, as Google Photos and the camera would.
+        val source = photo(1)
+        val sourceName = MediaAccess.images(context).first { it.uri.toUri().lastPathSegment == source.lastPathSegment }.name
+        shellOut("mkdir -p /sdcard/DCIM/Restored")
+        fun put(name: String, folder: String) = shellOut("cp /sdcard/DCIM/Camera/$sourceName /sdcard/DCIM/$folder/$tag-$name.jpg")
+        fun scan(vararg files: String) = android.media.MediaScannerConnection.scanFile(context, files.map { "/storage/emulated/0/DCIM/$it.jpg" }.toTypedArray(), null, null)
+        fun folders() = MediaAccess.images(context).filter { it.name.startsWith(tag) }.associate { it.name.removePrefix("$tag-").removeSuffix(".jpg") to it.relativePath }
+        GoogleBatches.write(context, GoogleBatches.Saved())
+        context.getSharedPreferences("google", 0).edit().clear().commit()
+        put("old", "Restored")
+        put("mine", "Camera")
+        scan("Restored/$tag-old", "Camera/$tag-mine")
+        eventually("the first files") { folders().size == 2 }
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val model = GoogleBatchModel(context.applicationContext as android.app.Application)
+            model.start(java.time.YearMonth.of(2025, 3), include = false) {}
+            eventually("the batch") { GoogleBatches.read(context).batch != null }
+            for (n in listOf("keep", "drop1", "drop2")) put(n, "Restored")
+            scan("Restored/$tag-keep", "Restored/$tag-drop1", "Restored/$tag-drop2")
+            eventually("the batch's files") { folders().size == 5 }
+
+            val photos =
+                MediaAccess.images(context).filter { GoogleBatches.restored(it.relativePath) }.mapIndexed { i, e ->
+                    Photo(id = 500L + i, uri = e.uri, name = e.name, status = "ready", preview = null, score = null, reason = null, decision = "unreviewed", error = null, taken = e.taken, source = "gallery", relativePath = e.relativePath, bytes = e.bytes)
+                }
+            // As if they were in one album, and only "keep" was good.
+            val library = UiState(albums = listOf(Album(SmartGroup("month:x", GroupKind.MONTH, photos, "", ""), "", "", "", emptyList(), 2025, false)))
+            suspend fun sort() = model.sort(library) { list -> list.map { Verdict(it, if (it.name == "$tag-keep.jpg") Pile.BEST else Pile.REJECTED, "") } }
+            model.dontWait()
+            sort()
+            assertEquals(listOf("$tag-keep.jpg"), model.state.value.plan!!.keep.map { it.name })
+            assertEquals(2, model.state.value.plan!!.remove.size)
+
+            suspend fun finish() {
+                // The app is in front again before Android is asked, as when the owner taps Finish.
+                var ask = model.finish()
+                while (ask != null) {
+                    val sender = ask.intentSender
+                    scenario.onActivity { it.startIntentSender(sender, null, 0, 0, 0) }
+                    allowAsked()
+                    Thread.sleep(3_000)
+                    ask = model.answered(true)
+                }
+            }
+            finish()
+            // The kept one moved. One single photo was removed, and the app waits for the owner to check it.
+            eventually("the move and the first removal") { folders().let { it["keep"] == "DCIM/Selects/" && it.size == 4 } }
+            assertNotNull(model.state.value.proof)
+            assertNotNull("the batch is still open", GoogleBatches.read(context).batch)
+            model.proved(true)
+            eventually("the check") { model.state.value.proof == null }
+            sort()
+            finish()
+            eventually("the rest") { folders().size == 3 }
+            assertEquals(mapOf("old" to "DCIM/Restored/", "mine" to "DCIM/Camera/", "keep" to "DCIM/Selects/"), folders())
+            assertEquals(null, GoogleBatches.read(context).batch)
+            val marks = GoogleBatches.marks(context)
+            assertTrue("$marks", marks["picked"] == 1 && marks["weak"] == 2)
+        }
+        // Moved, not copied: place and date are in the file as before.
+        val keptUri = MediaAccess.images(context).first { it.name == "$tag-keep.jpg" }.uri.toUri()
+        context.contentResolver.openInputStream(MediaStore.setRequireOriginal(keptUri))!!.use {
+            val exif = ExifInterface(it)
+            assertEquals(30.33, exif.latLong!![0], 0.01)
+            assertTrue(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)!!.startsWith("2025:03"))
+        }
+    }
 }
