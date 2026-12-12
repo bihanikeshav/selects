@@ -28,10 +28,10 @@ jobs:
       - name: Install
         run: |
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install litert-torch ai-edge-quantizer ai-edge-litert transformers sentencepiece scikit-image pooch pillow
+          pip install litert-torch ai-edge-litert transformers sentencepiece scikit-image pooch pillow
           case "${{ matrix.model }}" in
             topiq-quality) pip install pyiqa ;;
-            face-*) pip install qai-hub-models opencv-python-headless object-detection-metrics ;;
+            face-*) pip install qai-hub-models opencv-python-headless object-detection-metrics shapely ;;
           esac
           # Two packages put the same module in place; the converter needs this one.
           pip install --force-reinstall --no-deps ai-edge-litert-nightly

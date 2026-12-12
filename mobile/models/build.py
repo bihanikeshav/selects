@@ -272,22 +272,49 @@ MODELS = {"siglip2-image": siglip2_image, "siglip2-text": siglip2_text, "topiq-q
 
 def half(path, out):
     """Weights as 16-bit floats: half the download, and what phone graphics chips compute in anyway."""
-    from ai_edge_quantizer import qtyping, quantizer, recipe_manager
-    from ai_edge_quantizer.algorithm_manager import AlgorithmName
+    import copy
 
-    q = quantizer.Quantizer(str(path))
-    rm = recipe_manager.RecipeManager()
-    rm.add_quantization_config(
-        regex=".*",
-        operation_name=qtyping.TFLOperationName.ALL_SUPPORTED,
-        op_config=qtyping.OpQuantizationConfig(
-            weight_tensor_config=qtyping.TensorQuantizationConfig(num_bits=16, dtype=qtyping.TensorDataType.FLOAT),
-            compute_precision=qtyping.ComputePrecision.FLOAT,
-        ),
-        algorithm_key=AlgorithmName.FLOAT_CASTING,
-    )
-    q.load_quantization_recipe(rm.get_quantization_recipe())
-    q.quantize().export_model(str(out), overwrite=True)
+    from ai_edge_litert import schema_py_generated as schema
+    from ai_edge_litert.tools import flatbuffer_utils
+
+    model = flatbuffer_utils.read_model(str(path))
+    code = schema.OperatorCodeT()
+    code.builtinCode = code.deprecatedBuiltinCode = schema.BuiltinOperator.DEQUANTIZE
+    code.version = 3  # The first version that reads 16-bit floats.
+    model.operatorCodes.append(code)
+    count = 0
+    for graph in model.subgraphs:
+        start = []
+        produced = {t for op in graph.operators for t in op.outputs} | set(graph.inputs)
+        for index in range(len(graph.tensors)):
+            tensor = graph.tensors[index]
+            data = model.buffers[tensor.buffer].data
+            if tensor.type != schema.TensorType.FLOAT32 or index in produced or data is None or len(data) < 4096:
+                continue
+            small = copy.copy(tensor)
+            small.name = tensor.name + b"_half"
+            small.type = schema.TensorType.FLOAT16
+            buffer = schema.BufferT()
+            values = np.frombuffer(bytes(data), np.float32)
+            assert np.abs(values).max() < 65504, tensor.name
+            buffer.data = np.frombuffer(values.astype(np.float16).tobytes(), np.uint8)
+            model.buffers.append(buffer)
+            small.buffer = len(model.buffers) - 1
+            graph.tensors.append(small)
+            tensor.buffer = 0
+            op = schema.OperatorT()
+            op.opcodeIndex = len(model.operatorCodes) - 1
+            op.inputs, op.outputs = [len(graph.tensors) - 1], [index]
+            start.append(op)
+        graph.operators = start + list(graph.operators)
+        count += len(start)
+    # What the old tensors pointed at is no longer used by any of them.
+    used = {t.buffer for g in model.subgraphs for t in g.tensors} | {m.buffer for m in model.metadata or []}
+    for i, buffer in enumerate(model.buffers):
+        if i not in used:
+            buffer.data = None
+    flatbuffer_utils.write_model(model, str(out))
+    print(f"  {count} weight tables halved", flush=True)
 
 
 def run_tflite(path, xs):
