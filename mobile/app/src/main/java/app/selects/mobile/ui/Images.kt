@@ -25,7 +25,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.core.net.toUri
 import app.selects.mobile.MediaAccess
 import app.selects.mobile.Photo
@@ -108,12 +110,26 @@ object Images {
         }
 }
 
+/**
+ * The longest side, in pixels, a photo needs to fill a box without being stretched: cropping to the
+ * box's shape leaves only part of it. In steps, so boxes of nearly one size share a picture.
+ */
+internal fun sharpSide(aspect: Double, width: Int, height: Int): Int {
+    if (width <= 0 || height <= 0) return 0
+    val shape = if (aspect > 0) aspect else 4.0 / 3
+    val shown = max(width.toDouble(), height * shape)
+    val longest = if (shape >= 1) shown else shown / shape
+    return ((longest / 256).toInt() + 1).coerceAtMost(10) * 256
+}
+
 /** A photo thumbnail that fades in once and shows a quiet placeholder while loading. */
 @Composable
 fun Thumb(
     photo: Photo,
     modifier: Modifier = Modifier,
     size: Int = 384,
+    /** Android's small copy first, then the photo itself at the size of this box. For the few large pictures, not for grids. */
+    sharp: Boolean = false,
     contentScale: ContentScale = ContentScale.Crop,
     placeholder: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
@@ -123,15 +139,19 @@ fun Thumb(
     LaunchedEffect(photo.uri, size) {
         if (image == null) image = Images.thumbnail(context, photo, size)
     }
+    var box by remember { mutableStateOf(IntSize.Zero) }
+    val side = if (sharp) sharpSide(photo.aspect, box.width, box.height) else 0
+    var full by remember(photo.uri, side) { mutableStateOf(if (side > 0) Images.cachedFull(photo, side) else null) }
+    if (side > 0) LaunchedEffect(photo.uri, side) { if (full == null) full = Images.full(context, photo, side) }
     // Cached images appear instantly; new ones fade in rather than pop.
     val alpha by
         animateFloatAsState(
-            if (image != null) 1f else 0f,
+            if (image != null || full != null) 1f else 0f,
             animationSpec = if (cached != null) tween(0) else tween(Motion.StandardMs, easing = Motion.Standard),
             label = "thumb",
         )
-    Box(modifier.background(placeholder)) {
-        image?.let {
+    Box(modifier.background(placeholder).then(if (sharp) Modifier.onSizeChanged { box = it } else Modifier)) {
+        (full ?: image)?.let {
             Image(
                 it,
                 contentDescription = null,

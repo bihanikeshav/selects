@@ -68,6 +68,8 @@ data class TripCull(
     val closeCalls = verdicts.filter { it.closeCall && it.pile != Pile.BEST }.sortedWith(compareBy<Verdict> { it.photo.taken }.thenBy { it.photo.id })
     /** The same photos, the one that should stand for the trip first; [best] is in trip order. */
     val covers: List<Photo> by lazy { Covers.rank(best, signals, tilt) }
+    /** [best] in the order of [covers]: the most beautiful first. */
+    val strongest: List<Verdict> by lazy { best.associateBy { it.photo.id }.let { by -> covers.mapNotNull { by[it.id] } } }
     val review = verdicts.filter { it.pile == Pile.REVIEW }
     val rejected = verdicts.filter { it.pile == Pile.REJECTED }
     val toReview: Int
@@ -836,7 +838,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         // Faces, once found, replace the tag-based guess: real counts, the owner, closed eyes.
         val faces = runCatching { Faces.faceSignals(app, tripPhotos.distinctBy { it.id }) }.getOrDefault(emptyMap())
         cullCache.keys.retainAll(trips.map { it.key }.toSet())
-        // The owner's learned taste ("Which do you like more?"), once they have taught it enough.
+        // The owner's learned taste, once they have taught it enough.
+        if (runCatching { TasteTeacher.outdated(app) }.getOrDefault(false)) runCatching { TasteTeacher.refit(app, tasteDecisions(), tasteFeatures(), forget = true) }
         val learned = runCatching { TasteTeacher.model(app) }.getOrNull()
         val tasteStamp = runCatching { TasteTeacher.stamp(app) }.getOrDefault(0L)
         return trips.associate { album ->
@@ -1154,8 +1157,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         withContext(Dispatchers.Default) {
             val culls = state.value.culls
             val seen = runCatching { TasteTeacher.seen(app) }.getOrDefault(emptySet())
-            if (key != null) culls[key]?.let { TasteRounds.pick(key, it, seen = seen) }.orEmpty()
-            else TasteRounds.across(state.value.albums.filter { it.key in culls && it.group.kind == GroupKind.TRIP }.sortedByDescending { it.group.end }.take(6).map { it.key to culls.getValue(it.key) }, seen = seen)
+            val trips = state.value.albums.filter { it.key in culls && it.group.kind == GroupKind.TRIP }
+            val titles = trips.associate { it.key to it.title }
+            (if (key != null) culls[key]?.let { TasteRounds.pick(key, it, seen = seen) }.orEmpty() else TasteRounds.across(trips.map { it.key to culls.getValue(it.key) }, seen = seen))
+                .map { it.copy(title = titles[it.tripKey].orEmpty()) }
         }
 
     /** What the taste is learned from, per photo id: also for photos that are no longer on the phone. */
@@ -1179,22 +1184,22 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             lock.withLock {
                 withContext(Dispatchers.Default) {
                     val was = runCatching { TasteTeacher.snapshot(app) }.getOrNull()
+                    if (answers.isNotEmpty()) tasteBefore = was
                     // Half saved is put back, so answering again does not count twice.
                     runCatching { TasteTeacher.learn(app, answers, tasteDecisions()) { tasteFeatures() } }.onFailure { was?.let { w -> runCatching { TasteTeacher.restore(app, w) } } }
                 }
             }
         if (learned.isFailure) {
+            tasteBefore = null
             message("Your answers could not be saved. Is the phone full?")
             return null
         }
         val model = learned.getOrNull()
-        // Undo would put back files from before these answers.
-        if (answers.isNotEmpty()) tasteBefore = null
         refresh(force = true).join()
         val after = state.value.culls
-        val keys = key?.let(::listOf) ?: answers.map { it.round.tripKey }.distinct()
-        val outcomes = keys.map { TasteRounds.outcome(before[it], after[it], 0, 0.0) }
-        return TasteOutcome(outcomes.flatMap { it.added }, outcomes.flatMap { it.removed }, model?.answers ?: 0, model?.weight ?: 0.0)
+        // Taste works on every trip, so all of them are looked at, not only those on the screens.
+        val changes = state.value.albums.filter { it.group.kind == GroupKind.TRIP && it.key in before }.mapNotNull { TasteRounds.change(it.title, before[it.key], after[it.key]) }
+        return TasteOutcome(changes, model?.answers ?: 0, model?.weight ?: 0.0, model?.proof)
     }
 
     /** The owner left a session half way: what they answered still counts. */
@@ -1208,7 +1213,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             ids.mapNotNull(byId::get)
         }
 
-    /** Files as they were before the last removal or clearing, so it can be undone. */
+    /** Files as they were before the last session, removal or clearing, so it can be undone. */
     private var tasteBefore: Map<String, ByteArray>? = null
 
     val canUndoTaste: Boolean
@@ -1235,6 +1240,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     suspend fun undoTaste() = changeTaste {
         tasteBefore?.let { TasteTeacher.restore(app, it) }
         tasteBefore = null
+    }
+
+    /** The same for a screen that closes at once: the work goes on without it. */
+    fun putBackTaste() {
+        viewModelScope.launch { undoTaste() }
     }
 
     fun renamePerson(personId: Long, name: String?) = people { Faces.rename(app, personId, name?.trim()?.takeIf { it.isNotEmpty() }) }

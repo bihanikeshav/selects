@@ -148,4 +148,35 @@ class TasteRoundsTest {
         val first = TasteRounds.pick("t", cull, 1, seen = views).first()
         assertTrue(first.photos.none { it.id in views })
     }
+
+    /** The same trip again, [n] years earlier, with its own photos. */
+    private fun earlier(n: Int, size: Int = photos.size): TripCull {
+        val own = photos.take(size).map { it.copy(id = it.id + n * 1000L, uri = "content://t/${it.id + n * 1000L}", taken = it.taken - n * 365L * 24 * HOUR) }
+        val sig = own.associate { it.id to signals.getValue(it.id - n * 1000L) }
+        return Culling.trip(own, sig, zone = utc).let { TripCull.of(it.verdicts, sig, it.stacks, it.moments) }
+    }
+
+    @Test
+    fun everyScreenIsFromAnotherTripAndSmallNewOnesDoNotTakeThePlaces() {
+        // The six newest have too few photos to choose from: only older trips can fill the screens.
+        val trips = (0 until 6).map { "small$it" to earlier(it, 2) } + (6 until 16).map { "trip$it" to earlier(it) }
+        val rounds = TasteRounds.across(trips)
+        assertEquals(TasteRounds.SESSION, rounds.size)
+        assertEquals(TasteRounds.SESSION, rounds.map { it.tripKey }.distinct().size)
+        // The next session goes to the trips that were left out.
+        val seen = rounds.flatMap { r -> r.photos.map { it.id } }.toSet()
+        val next = TasteRounds.across(trips, seen = seen).map { it.tripKey }
+        assertTrue(next.take(2).none { key -> rounds.any { it.tripKey == key } })
+        // With few trips, each comes up again rather than leaving the session short.
+        assertEquals(TasteRounds.SESSION, TasteRounds.across(trips.takeLast(2)).size)
+    }
+
+    @Test
+    fun theReportSaysOnlyWhatIsKnown() {
+        val few = TasteOutcome(emptyList(), 5, 0.0, LearnedTaste.Proof(0, 0))
+        assertTrue(app.selects.mobile.ui.tasteLine(few).startsWith("About 8 more likes"))
+        assertTrue("left alone" in app.selects.mobile.ui.tasteLine(few.copy(answers = 40, proof = LearnedTaste.Proof(20, 40))))
+        assertTrue("8 in 10" in app.selects.mobile.ui.tasteLine(few.copy(answers = 40, weight = 0.1, proof = LearnedTaste.Proof(32, 40))))
+        assertEquals(null, TasteRounds.change("t", cull, cull))
+    }
 }

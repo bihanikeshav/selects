@@ -75,6 +75,7 @@ import app.selects.mobile.ui.design.accentFill
 import app.selects.mobile.ui.design.intro
 import app.selects.mobile.ui.design.rememberTick
 import app.selects.mobile.ui.design.tileRows
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** The progress bar: one 4dp segment per screen, 2dp apart. */
@@ -95,6 +96,8 @@ fun TasteSession(
     load: suspend () -> List<TasteRound>,
     finish: suspend (List<TasteAnswer>) -> TasteOutcome?,
     keep: (List<TasteAnswer>) -> Unit = {},
+    /** Forgets the session just answered. */
+    putBack: (() -> Unit)? = null,
     open: (List<Photo>, Int) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
@@ -121,7 +124,20 @@ fun TasteSession(
     BackHandler(onBack = leave)
     val done = outcome
     when {
-        done != null -> TasteDoneScreen(done, contentPadding, back, again = { session++ }, open = open)
+        done != null -> TasteDoneScreen(
+                done,
+                contentPadding,
+                back,
+                again = { session++ },
+                putBack =
+                    putBack?.let { undo ->
+                        {
+                            undo()
+                            back()
+                        }
+                    },
+                open = open,
+            )
         // While loading or saving, the screen's own geometry waits in place: nothing moves when it lands.
         saving -> RoundFrame(contentPadding, leave, "Updating Best", list?.size ?: 0, list?.size ?: 0, null)
         list == null -> RoundFrame(contentPadding, leave, "Finding photos", 0, 0, null)
@@ -164,8 +180,8 @@ fun TasteSession(
 }
 
 @Composable
-private fun TasteBar(contentPadding: PaddingValues, back: () -> Unit) {
-    GlassTopBar("Your taste", topInset = contentPadding.calculateTopPadding(), scrolledUnder = false, showTitle = true, navigation = back)
+private fun TasteBar(contentPadding: PaddingValues, back: () -> Unit, title: String = "") {
+    GlassTopBar(title.ifEmpty { "Your taste" }, topInset = contentPadding.calculateTopPadding(), scrolledUnder = false, showTitle = true, navigation = back)
 }
 
 /** One screen: six whole photos, uncropped so the framing can be judged. Tap the ones you like, hold to see one large. */
@@ -219,7 +235,7 @@ private fun RoundFrame(
     val scheme = MaterialTheme.colorScheme
     GlassScaffold(
         contentPadding,
-        topBar = { TasteBar(contentPadding, back) },
+        topBar = { TasteBar(contentPadding, back, round?.title.orEmpty()) },
         actionBar = {
             GlassActionBar {
                 SelectsButton("Undo", { undo?.invoke() }, Modifier.weight(1f), kind = ButtonKind.Secondary, size = ButtonSize.L, enabled = undo != null)
@@ -409,56 +425,66 @@ fun ClearTasteSheet(dismiss: () -> Unit, clear: () -> Unit) {
     }
 }
 
-/** After a session: how Best moved, with the photos that came in and went out. */
+/** What the app makes of the owner's likes so far, in one line. */
+internal fun tasteLine(outcome: TasteOutcome): String {
+    val likes = (LearnedTaste.MIN_LABELS - outcome.answers + 1) / 2
+    val proof = outcome.proof
+    return when {
+        outcome.answers < LearnedTaste.MIN_LABELS -> "About %,d more like%s and it can start to help.".format(likes, if (likes == 1) "" else "s")
+        proof == null || outcome.weight <= 0.0 -> "Your likes don't follow one line yet, so Best is left alone."
+        else -> "It now guesses %d in 10 of your choices. The better it guesses, the more it counts.".format((10.0 * proof.right / proof.asked).roundToInt())
+    }
+}
+
+/**
+ * After a session: what the app learned, and the photos it would now pick differently, trip by trip.
+ * [putBack] forgets this session's answers, and Best is as it was.
+ */
 @Composable
-fun TasteDoneScreen(outcome: TasteOutcome, contentPadding: PaddingValues, back: () -> Unit, again: () -> Unit, open: (List<Photo>, Int) -> Unit = { _, _ -> }) {
+fun TasteDoneScreen(
+    outcome: TasteOutcome,
+    contentPadding: PaddingValues,
+    back: () -> Unit,
+    again: () -> Unit,
+    putBack: (() -> Unit)? = null,
+    open: (List<Photo>, Int) -> Unit = { _, _ -> },
+) {
     val scheme = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
-    val left = LearnedTaste.MIN_LABELS - outcome.answers
     val titlePx = with(LocalDensity.current) { LargeTitleBlock.toPx() }
+    val swapped = outcome.swapped
+    val title = if (swapped == 0) "Best stays the same" else "%,d photo%s swapped".format(swapped, if (swapped == 1) "" else "s")
     GlassScaffold(
         contentPadding,
-        topBar = {
-            GlassTopBar(
-                "Best changed",
-                topInset = contentPadding.calculateTopPadding(),
-                scrolledUnder = scroll.value > 0,
-                showTitle = scroll.value > titlePx,
-                navigation = back,
-            )
-        },
+        topBar = { GlassTopBar(title, topInset = contentPadding.calculateTopPadding(), scrolledUnder = scroll.value > 0, showTitle = scroll.value > titlePx, navigation = back) },
         actionBar = {
             GlassActionBar {
-                SelectsButton("Teach more", again, Modifier.weight(1f), kind = ButtonKind.Secondary, size = ButtonSize.L)
-                SelectsButton("Done", back, Modifier.weight(1f), size = ButtonSize.L)
+                if (swapped > 0 && putBack != null) SelectsButton("Put back", putBack, Modifier.weight(1f), kind = ButtonKind.Secondary, size = ButtonSize.L)
+                else SelectsButton("Teach more", again, Modifier.weight(1f), kind = ButtonKind.Secondary, size = ButtonSize.L)
+                SelectsButton(if (swapped > 0) "Keep" else "Done", back, Modifier.weight(1f), size = ButtonSize.L)
             }
         },
     ) { inner ->
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(inner)) {
-            LargeTitle("Best changed")
+            LargeTitle(title)
             Text(
-                "%,d came in, %,d went out.".format(outcome.added.size, outcome.removed.size),
-                style = Selects.type.numeric(Selects.type.bodyLarge),
+                tasteLine(outcome),
+                style = Selects.type.bodyLarge,
                 color = scheme.onSurface,
-                maxLines = 1,
                 modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xxs),
             )
-            Text(
-                if (left > 0) "Like a few more photos to start shaping Best."
-                else "Your taste is %d%% of the ranking now.".format((outcome.weight * 100).toInt()),
-                style = Selects.type.bodyMedium,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xxs),
-            )
-            if (outcome.added.isNotEmpty()) Moved("Came in", outcome.added, open)
-            if (outcome.removed.isNotEmpty()) Moved("Went out", outcome.removed, open)
-            if (outcome.added.isEmpty() && outcome.removed.isEmpty() && left <= 0)
+            if (swapped > 0)
                 Text(
-                    "Best already matched your answers.",
-                    style = Selects.type.bodyLarge,
-                    color = scheme.onSurface,
-                    modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.l),
+                    "Best in these trips, after your likes. No photo is deleted, and what you added yourself stays.",
+                    style = Selects.type.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xxs),
                 )
+            outcome.changes.forEach { c ->
+                SectionHeader(c.title)
+                if (c.added.isNotEmpty()) Moved("Now in Best", c.added, open)
+                if (c.removed.isNotEmpty()) Moved("No longer in Best", c.removed, open)
+            }
         }
     }
 }
@@ -469,12 +495,17 @@ private val LargeTitleBlock = 40.dp
 /** Photos that moved, four to a row in fixed 4:5 slots (no second carousel on the page). */
 @Composable
 private fun Moved(title: String, photos: List<Photo>, open: (List<Photo>, Int) -> Unit) {
-    SectionHeader(title, count = photos.size)
+    Text(
+        "%s · %,d".format(title, photos.size),
+        style = Selects.type.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xs, bottom = Space.xs),
+    )
     Column(Modifier.padding(horizontal = Space.Gutter), verticalArrangement = Arrangement.spacedBy(Space.Related)) {
         photos.chunked(4).forEachIndexed { r, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(Space.Related)) {
                 row.forEachIndexed { c, p ->
-                    PhotoTile(p, Modifier.weight(1f), aspect = 4f / 5f, shape = Corners.Card, onClick = { open(photos, r * 4 + c) })
+                    PhotoTile(p, Modifier.weight(1f), aspect = 4f / 5f, shape = Corners.Card, sharp = true, onClick = { open(photos, r * 4 + c) })
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }

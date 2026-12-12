@@ -399,7 +399,7 @@ private fun TripCard(album: Album, glance: Glance, open: () -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(interactionSource = source, indication = null, onClick = open)
     ) {
-        cover?.let { Thumb(it, Modifier.fillMaxSize(), size = 720) }
+        cover?.let { Thumb(it, Modifier.fillMaxSize(), size = 720, sharp = true) }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to colors.photoScrim)))
         Column(Modifier.align(Alignment.BottomStart).padding(Space.m)) {
             Text(album.title, style = Selects.type.titleLarge, color = colors.onPhoto, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -430,10 +430,10 @@ internal fun journeyCovers(places: List<Pair<Album, Glance>>): List<Photo> {
 @Composable
 private fun Mosaic(photos: List<Photo>, modifier: Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.Grid)) {
-        Thumb(photos[0], Modifier.weight(if (photos.size == 2) 1.4f else 1.9f).fillMaxHeight(), size = 720)
+        Thumb(photos[0], Modifier.weight(if (photos.size == 2) 1.4f else 1.9f).fillMaxHeight(), size = 720, sharp = true)
         if (photos.size > 1)
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Space.Grid)) {
-                photos.drop(1).forEach { Thumb(it, Modifier.weight(1f).fillMaxWidth(), size = 512) }
+                photos.drop(1).forEach { Thumb(it, Modifier.weight(1f).fillMaxWidth(), size = 512, sharp = true) }
             }
     }
 }

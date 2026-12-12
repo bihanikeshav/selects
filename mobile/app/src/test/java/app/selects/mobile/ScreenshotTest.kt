@@ -477,7 +477,7 @@ class ScreenshotTest {
         val (album, _) = selectionTrip()
         val all = album.photos
         reprime(all.take(6))
-        shot("wave2-taste-done") { TasteDoneScreen(TasteOutcome(all.take(3), all.subList(3, 5), 24, 0.18), insets, {}, {}) }
+        shot("wave2-taste-done") { TasteDoneScreen(TasteOutcome(listOf(TasteChange("Rome", all.take(3), all.subList(3, 6)), TasteChange("Ladakh", all.take(1), all.subList(1, 2))), 64, 0.18, app.selects.mobile.ml.LearnedTaste.Proof(51, 64)), insets, {}, {}, {}) }
     }
 
     @Test
@@ -1070,7 +1070,7 @@ class ScreenshotTest {
         val (album, _) = selectionTrip()
         val all = album.photos
         reprime(all.take(6))
-        pushedShot(name) { pad -> TasteDoneScreen(TasteOutcome(all.take(3), all.subList(3, 5), 24, 0.18), pad, {}, {}) }
+        pushedShot(name) { pad -> TasteDoneScreen(TasteOutcome(listOf(TasteChange("Rome", all.take(3), all.subList(3, 6)), TasteChange("Ladakh", all.take(1), all.subList(1, 2))), 64, 0.18, app.selects.mobile.ml.LearnedTaste.Proof(51, 64)), pad, {}, {}, {}) }
     }
 
     @Test fun glassTasteDoneLight() = glassTasteDone("taste-done-light")

@@ -86,6 +86,7 @@ fun PhotoTile(
     aspect: Float = 1f,
     shape: Shape = Corners.Tile,
     size: Int = 384,
+    sharp: Boolean = false,
     selected: Boolean = false,
     dimmed: Boolean = false,
     /** Marked to go to the trash: springs to dimmed and desaturated, and back when unmarked. */
@@ -125,6 +126,7 @@ fun PhotoTile(
                 .graphicsLayer { alpha = 1f - (1f - Motion.GoingAlpha) * gone }
                 .saturation { 1f - (1f - Motion.GoingSaturation) * gone },
             size = size,
+            sharp = sharp,
         )
         overlay?.invoke(this)
         if (badge != null) Box(Modifier.align(Alignment.TopStart).padding(Space.xs)) { badge() }

@@ -519,6 +519,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             load = { model.tasteRounds(current.key.ifEmpty { null }) },
                             finish = { answers -> model.teach(current.key.ifEmpty { null }, answers) },
                             keep = { answers -> model.teachLater(current.key.ifEmpty { null }, answers) },
+                            putBack = model::putBackTaste,
                             open = { photos, index -> openPhotos(photos, index) },
                         )
                     Route.Liked -> {

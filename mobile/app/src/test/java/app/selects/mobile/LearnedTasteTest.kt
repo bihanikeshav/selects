@@ -68,26 +68,27 @@ class LearnedTasteTest {
     @Test
     fun weightRampsWithLabels() {
         assertEquals(0.0, LearnedTaste.ramp(0.0), 0.0)
-        assertEquals(0.0, LearnedTaste.ramp(9.0), 0.0)
-        assertTrue(LearnedTaste.ramp(10.0) > 0.0)
-        assertTrue(LearnedTaste.ramp(10.0) < LearnedTaste.ramp(30.0))
-        assertEquals(LearnedTaste.MAX_WEIGHT, LearnedTaste.ramp(50.0), 1e-9)
+        assertEquals(0.0, LearnedTaste.ramp(19.0), 0.0)
+        assertTrue(LearnedTaste.ramp(20.0) > 0.0)
+        assertTrue(LearnedTaste.ramp(20.0) < LearnedTaste.ramp(60.0))
+        assertEquals(LearnedTaste.MAX_WEIGHT, LearnedTaste.ramp(100.0), 1e-9)
         assertEquals(LearnedTaste.MAX_WEIGHT, LearnedTaste.ramp(500.0), 1e-9)
         // Decisions count a quarter each.
-        assertEquals(0.0, LearnedTaste.Model(FloatArray(2), 5, 16).weight, 0.0)
-        assertTrue(LearnedTaste.Model(FloatArray(2), 5, 24).weight > 0.0)
+        assertEquals(0.0, LearnedTaste.Model(FloatArray(2), 15, 16).weight, 0.0)
+        assertTrue(LearnedTaste.Model(FloatArray(2), 15, 24).weight > 0.0)
     }
 
     @Test
     fun modelAndAnswersSurviveARoundTrip() {
         val dir = Files.createTempDirectory("taste").toFile()
-        val model = LearnedTaste.Model(floatArrayOf(0.5f, -1.25f, 3f, 0f), 23, 7)
+        val model = LearnedTaste.Model(floatArrayOf(0.5f, -1.25f, 3f, 0f), 23, 7, LearnedTaste.Proof(30, 40))
         val file = File(dir, "learned.bin")
         LearnedTaste.save(file, model)
         val back = LearnedTaste.load(file)!!
         assertArrayEquals(model.w, back.w, 0f)
         assertEquals(23, back.answers)
         assertEquals(7, back.decisions)
+        assertEquals(LearnedTaste.Proof(30, 40), back.proof)
         assertEquals(model.weight, back.weight, 0.0)
         assertNull(LearnedTaste.load(File(dir, "missing.bin")))
         File(dir, "junk.bin").writeText("not a model")
@@ -134,7 +135,7 @@ class LearnedTasteTest {
         val plain = best(photos, signals, null)
         // The owner loves axis 3 and nothing else.
         val w = FloatArray(16 + LearnedTaste.EXTRA).also { it[3] = 5f }
-        val model = LearnedTaste.Model(w, 80, 0)
+        val model = LearnedTaste.Model(w, 100, 0)
         val blend = TasteTeacher.blend(model, photos, signals)!!
         assertEquals(LearnedTaste.MAX_WEIGHT, blend.weight, 1e-9)
         val taught = best(photos, signals, blend)
@@ -160,5 +161,34 @@ class LearnedTasteTest {
         val top = photos.maxBy { model.score(signals[it.id])!! }
         assertEquals(5L, top.id % 16)
         assertNull(model.score(PhotoSignals()))
+    }
+
+    /** 24 screens of six looks: the two further along [direction] are liked, or any two when it is null. */
+    private fun screens(seed: Long, direction: FloatArray?): Pair<List<LearnedTaste.Label>, (Long) -> FloatArray?> {
+        val r = Random(seed)
+        val looks = HashMap<Long, FloatArray>()
+        val labels = ArrayList<LearnedTaste.Label>()
+        repeat(24) { s ->
+            val ids = (0 until 6).map { s * 10L + it }.onEach { looks[it] = unit(r, 24) }
+            val order = if (direction == null) ids.shuffled(r) else ids.sortedByDescending { dot(looks.getValue(it), direction) }
+            for (liked in order.take(2)) for (passed in order.drop(2).shuffled(r).take(2)) labels += LearnedTaste.Label(liked, passed, 0.75)
+        }
+        return labels to { looks[it] }
+    }
+
+    @Test
+    fun tapsThatFollowNoTasteBarelyCount() {
+        val (clear, clearLooks) = screens(1, unit(Random(99), 24))
+        val taught = LearnedTaste.train(clear, emptyList(), clearLooks)!!
+        assertTrue("${taught.proof}", taught.proof.right > 0.7 * taught.proof.asked)
+        assertTrue("weight ${taught.weight}", taught.weight > 0.2)
+        val random = (1L..8L).map { seed -> screens(seed, null).let { (labels, looks) -> LearnedTaste.train(labels, emptyList(), looks)!!.weight } }
+        assertTrue("weights $random", random.average() < 0.06)
+    }
+
+    @Test
+    fun fewScreensProveNothing() {
+        val (labels, looks) = screens(1, unit(Random(99), 24))
+        assertEquals(0.0, LearnedTaste.train(labels.take(8), emptyList(), looks)!!.proof.trust, 0.0)
     }
 }
