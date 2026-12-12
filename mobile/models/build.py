@@ -109,12 +109,20 @@ def qualcomm(name):
 
 
 def face_detect():
-    def run(m, x):
-        out = m(x)
-        print("face-detect outputs", [tuple(o.shape) for o in out] if isinstance(out, (tuple, list)) else tuple(out.shape), flush=True)
-        return torch.cat(list(out), dim=1) if isinstance(out, (tuple, list)) else out
+    grey = torch.tensor([0.2125, 0.7154, 0.0721]).view(1, 3, 1, 1)  # skimage's rgb2gray, as in Qualcomm's demo
 
-    return Wrap(qualcomm("face_det_lite"), run), [image(p, 1024, "squash") for p in photos()]
+    def run(m, x):
+        faces, box, landmarks = m((x * grey).sum(1, keepdim=True))
+        # One output: how likely a face is, its box, its five landmarks.
+        return torch.cat([faces if m.phase == "test" else torch.sigmoid(faces), box, landmarks], dim=1)
+
+    xs = [image(p, 1024, "squash") for p in photos()]
+    w = Wrap(qualcomm("face_det_lite"), run)
+    with torch.no_grad():
+        best = [float(w(x)[0, 0].max()) for x in xs]
+    # The first test photo is a portrait, the third a cup of coffee.
+    assert w(xs[0]).shape == (1, 15, 128, 128) and best[0] > 0.6 > best[2], best
+    return w, xs
 
 
 def face_embed():
@@ -123,12 +131,8 @@ def face_embed():
 
 
 def face_attrib():
-    def run(m, x):
-        out = m(x)
-        print("face-attrib outputs", [tuple(o.shape) for o in out] if isinstance(out, (tuple, list)) else tuple(out.shape), flush=True)
-        return out
-
-    return Wrap(qualcomm("face_attrib_net"), run), [image(p, 128, "crop") for p in photos()]
+    # Left eye open, right eye open, glasses, mask, sunglasses: the order the app reads.
+    return Wrap(qualcomm("face_attrib_net"), lambda m, x: m.forward_intermediate(x)[1]), [image(p, 128, "crop") for p in photos()]
 
 
 MODELS = {"siglip2-image": siglip2_image, "siglip2-text": siglip2_text, "topiq-quality": topiq_quality, "face-detect": face_detect, "face-embed": face_embed, "face-attrib": face_attrib}
