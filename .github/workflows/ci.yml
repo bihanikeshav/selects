@@ -3,10 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
-    # The phone app has its own checks (android.yml).
-    paths-ignore: &phone ["mobile/app/**", "mobile/gradle/**", "mobile/*.kts", "mobile/gradle.properties", ".github/workflows/android.yml"]
   pull_request:
-    paths-ignore: *phone
 
 # A newer push makes the run before it pointless.
 concurrency:
@@ -14,15 +11,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A merge whose files are exactly what its pull request passed with is not tested again.
-  tested:
-    if: github.event_name == 'push'
+  # Decides, in a few seconds, which checks this change can affect. The rest are skipped.
+  plan:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
-      already: ${{ steps.look.outputs.already }}
+      python: ${{ steps.look.outputs.python }}
+      frontend: ${{ steps.look.outputs.frontend }}
+      e2e: ${{ steps.look.outputs.e2e }}
+      lint: ${{ steps.look.outputs.lint }}
+      test_on: ${{ steps.look.outputs.test_on }}
+      e2e_on: ${{ steps.look.outputs.e2e_on }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,19 +32,16 @@ jobs:
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          branch="$(git rev-parse -q --verify HEAD^2 || true)"
-          [ -n "$branch" ] || exit 0
-          [ "$(git rev-parse "HEAD^{tree}")" = "$(git rev-parse "$branch^{tree}")" ] || exit 0
-          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$branch&event=pull_request&status=success" --jq .total_count || echo 0)"
-          if [ "$passed" -gt 0 ]; then echo "already=yes" >> "$GITHUB_OUTPUT"; echo "Passed in its pull request"; fi
+          BEFORE: ${{ github.event.before }}
+        run: bash .github/scripts/plan_checks.sh >> "$GITHUB_OUTPUT"
+
   test:
-    needs: tested
-    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
+    needs: plan
+    if: needs.plan.outputs.python == 'yes'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.test_on) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -80,8 +79,8 @@ jobs:
         run: pytest -q
 
   lint:
-    needs: tested
-    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
+    needs: plan
+    if: needs.plan.outputs.lint == 'yes'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,8 +94,8 @@ jobs:
         run: ruff check .
 
   frontend:
-    needs: tested
-    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
+    needs: plan
+    if: needs.plan.outputs.frontend == 'yes'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -113,12 +112,12 @@ jobs:
           npm run build
 
   e2e:
-    needs: tested
-    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
+    needs: plan
+    if: needs.plan.outputs.e2e == 'yes'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(needs.plan.outputs.e2e_on) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
