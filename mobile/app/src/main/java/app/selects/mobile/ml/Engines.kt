@@ -47,6 +47,9 @@ object Engines {
         if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER.equals("QTI", true) || Build.SOC_MODEL.startsWith("SM", true)
         else Build.HARDWARE.equals("qcom", true)
 
+    /** The chip's own name, like "SM8650"; empty before Android 12, which does not say. */
+    fun socModel(): String = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL.takeIf { it != Build.UNKNOWN }.orEmpty() else ""
+
     fun chip(): String = if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
 
     fun open(context: Context, spec: ModelSpec, file: File, prefer: List<Accelerator> = Accelerator.entries): Engine {

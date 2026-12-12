@@ -1,0 +1,40 @@
+name: Phone models
+
+# Builds the Android app's models from their original weights. Runs when the recipe changes.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["mobile/models/**", ".github/workflows/phone-models.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [siglip2-image, siglip2-text, topiq-quality, face-detect, face-embed, face-attrib]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install litert-torch ai-edge-quantizer ai-edge-litert transformers sentencepiece scikit-image pooch pillow
+          case "${{ matrix.model }}" in
+            topiq-quality) pip install pyiqa ;;
+            face-*) pip install qai-hub-models ;;
+          esac
+          pip list | grep -iE "torch|litert|edge|transformers|pyiqa|qai"
+      - name: Build
+        run: yes | python mobile/models/build.py out ${{ matrix.model }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.model }}
+          path: out

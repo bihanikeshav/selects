@@ -73,7 +73,7 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             rebuild()
             health()
-            if (store.catalog() == null) check()
+            if (store.stale()) check()
         }
     }
 

@@ -126,7 +126,7 @@ fun ModelsScreen(contentPadding: PaddingValues, back: () -> Unit, model: ModelsV
             if (state.rows.isEmpty())
                 item(key = "none") {
                     Text(
-                        "No model list yet. Check the model server is running, then check for updates.",
+                        "No model list yet. Check your connection, then check for updates.",
                         style = Selects.type.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = Space.Gutter),

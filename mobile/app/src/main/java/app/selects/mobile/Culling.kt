@@ -253,7 +253,7 @@ object Culling {
         val analysis = analyse(unique, signals, taste)
         val sorted = analysis.sorted
         val model = analysis.model
-        val hasAesthetic = sorted.any { signals[it.id]?.aesthetic != null }
+        val hasAesthetic = sorted.any { signals[it.id]?.let { s -> s.taste != null || s.aesthetic != null } == true }
         val verdicts = HashMap<Long, Verdict>(sorted.size * 2)
         fun g(id: Long) = model.g[model.index.getValue(id)]
 

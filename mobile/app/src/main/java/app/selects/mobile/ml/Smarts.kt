@@ -11,8 +11,13 @@ object Smarts {
     const val SIGLIP_IMAGE = "siglip2-image"
     const val SIGLIP_TEXT = "siglip2-text"
     const val QUALITY = "topiq-quality"
+    /**
+     * No longer downloaded: the light-and-composition scores on the SigLIP embedding replaced it. A
+     * phone that still has it listed keeps using it.
+     */
     const val AESTHETIC = "topiq-aesthetics"
     val IMAGE_MODELS = listOf(SIGLIP_IMAGE, QUALITY, AESTHETIC)
+    val NEEDED_IMAGE_MODELS = listOf(SIGLIP_IMAGE, QUALITY)
     val ALL_MODELS = IMAGE_MODELS + SIGLIP_TEXT
 
     /** Stored rows for these photos (absent when not read yet). */
@@ -68,6 +73,6 @@ object Smarts {
     fun imageModelsReady(context: Context): Boolean {
         val store = ModelStore(context)
         val catalog = store.catalog() ?: return false
-        return IMAGE_MODELS.all { id -> catalog.models.firstOrNull { it.id == id }?.let { installedModel(store, it) } != null }
+        return NEEDED_IMAGE_MODELS.all { id -> catalog.models.firstOrNull { it.id == id }?.let { installedModel(store, it) } != null }
     }
 }

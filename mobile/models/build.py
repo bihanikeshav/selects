@@ -1,0 +1,207 @@
+"""Build the app's models for any Android phone: the original weights, unchanged in size and shape,
+as LiteRT files with half-precision weights. Each is compared with its PyTorch original on photos.
+
+    python build.py out [model ...]
+"""
+import hashlib
+import json
+import os
+import sys
+import traceback
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from PIL import Image, ImageOps
+
+HERE = Path(__file__).parent
+TOKENIZER = HERE.parent / "app/src/test/resources/siglip_tokenizer.json"
+SIGLIP = "google/siglip2-base-patch16-224"
+VERSION = "2026.12"
+
+
+def photos():
+    from skimage import data
+
+    return [Image.fromarray(getattr(data, n)()).convert("RGB") for n in ("astronaut", "chelsea", "coffee", "rocket", "colorwheel")]
+
+
+def image(im, size, fit):
+    """As the app does it: a 512 px thumbnail, then a centre crop or the whole frame squashed."""
+    im = im.copy()
+    im.thumbnail((512, 512), Image.LANCZOS)
+    im = ImageOps.fit(im, (size, size), Image.BILINEAR) if fit == "crop" else im.resize((size, size), Image.BILINEAR)
+    return torch.from_numpy(np.asarray(im).copy()).permute(2, 0, 1)[None].float() / 255
+
+
+class Wrap(nn.Module):
+    def __init__(self, model, run):
+        super().__init__()
+        self.model = model
+        self.run = run
+
+    def forward(self, x):
+        return self.run(self.model, x)
+
+
+def siglip2_image():
+    from transformers import SiglipVisionModel
+
+    m = SiglipVisionModel.from_pretrained(SIGLIP, attn_implementation="eager").eval()
+    return Wrap(m, lambda m, x: F.normalize(m(pixel_values=x * 2 - 1).pooler_output, dim=-1)), [image(p, 224, "crop") for p in photos()]
+
+
+def siglip2_text():
+    import sentencepiece as spm
+    from huggingface_hub import hf_hub_download
+    from transformers import SiglipTextModel
+
+    m = SiglipTextModel.from_pretrained(SIGLIP, attn_implementation="eager").eval()
+    w = Wrap(m, lambda m, x: F.normalize(m(input_ids=x).pooler_output, dim=-1))
+    sp = spm.SentencePieceProcessor(hf_hub_download(SIGLIP, "tokenizer.model"))
+    old = {sp.id_to_piece(i): i for i in range(sp.get_piece_size())}
+    # The app's smaller vocabulary: English, Hindi and Hinglish words keep their exact meaning.
+    ids = [old[p[0]] for p in json.loads(TOKENIZER.read_text(encoding="utf-8"))["pieces"]]
+    new = {o: i for i, o in enumerate(ids)}
+    texts = ["a camel in the desert", "sunset over the mountains", "two friends smiling", "birthday cake with candles", "food on a plate"]
+
+    def tokens(t):
+        return (sp.encode(t.lower())[:63] + [1] + [0] * 64)[:64]
+
+    with torch.no_grad():
+        full = [w(torch.tensor([tokens(t)], dtype=torch.int32)) for t in texts]
+        table = m.get_input_embeddings()
+        small = nn.Embedding(len(ids), table.weight.shape[1])
+        small.weight.data = table.weight.data[ids].clone()
+        m.set_input_embeddings(small)
+        xs = [torch.tensor([[new[i] for i in tokens(t)]], dtype=torch.int32) for t in texts]
+        worst = min(float((w(x) * y).sum()) for x, y in zip(xs, full))
+    assert worst > 0.99999, worst
+    return w, xs
+
+
+class Gelu(nn.Module):
+    def forward(self, x):
+        return F.gelu(x, approximate="tanh")
+
+
+def topiq_quality():
+    import pyiqa
+
+    net = pyiqa.create_metric("topiq_nr-spaq", device="cpu").net.eval()
+    # The frame arrives at the model's size, so its own resizing is off.
+    net.test_img_size = None
+    for module in net.modules():
+        for name, child in module.named_children():
+            if isinstance(child, nn.GELU):
+                setattr(module, name, Gelu())
+        if getattr(module, "activation", None) is F.gelu:
+            module.activation = Gelu()
+    return Wrap(net, lambda m, x: m(x).reshape(1, 1)), [image(p, 448, "squash") for p in photos()]
+
+
+def qualcomm(name):
+    import importlib
+
+    return importlib.import_module(f"qai_hub_models.models.{name}").Model.from_pretrained().eval()
+
+
+def face_detect():
+    def run(m, x):
+        out = m(x)
+        print("face-detect outputs", [tuple(o.shape) for o in out] if isinstance(out, (tuple, list)) else tuple(out.shape), flush=True)
+        return torch.cat(list(out), dim=1) if isinstance(out, (tuple, list)) else out
+
+    return Wrap(qualcomm("face_det_lite"), run), [image(p, 1024, "squash") for p in photos()]
+
+
+def face_embed():
+    # The face and its mirror image together, as one identity.
+    return Wrap(qualcomm("cavaface"), lambda m, x: F.normalize(m(x) + m(torch.flip(x, [3])), dim=-1)), [image(p, 112, "crop") for p in photos()]
+
+
+def face_attrib():
+    def run(m, x):
+        out = m(x)
+        print("face-attrib outputs", [tuple(o.shape) for o in out] if isinstance(out, (tuple, list)) else tuple(out.shape), flush=True)
+        return out
+
+    return Wrap(qualcomm("face_attrib_net"), run), [image(p, 128, "crop") for p in photos()]
+
+
+MODELS = {"siglip2-image": siglip2_image, "siglip2-text": siglip2_text, "topiq-quality": topiq_quality, "face-detect": face_detect, "face-embed": face_embed, "face-attrib": face_attrib}
+
+
+def half(path, out):
+    """Weights as 16-bit floats: half the download, and what phone graphics chips compute in anyway."""
+    from ai_edge_quantizer import qtyping, quantizer, recipe_manager
+    from ai_edge_quantizer.algorithm_manager import AlgorithmName
+
+    q = quantizer.Quantizer(str(path))
+    rm = recipe_manager.RecipeManager()
+    rm.add_quantization_config(
+        regex=".*",
+        operation_name=qtyping.TFLOperationName.ALL_SUPPORTED,
+        op_config=qtyping.OpQuantizationConfig(
+            weight_tensor_config=qtyping.TensorQuantizationConfig(num_bits=16, dtype=qtyping.TensorDataType.FLOAT),
+            compute_precision=qtyping.ComputePrecision.FLOAT,
+        ),
+        algorithm_key=AlgorithmName.FLOAT_CASTING,
+    )
+    q.load_quantization_recipe(rm.get_quantization_recipe())
+    q.quantize().export_model(str(out), overwrite=True)
+
+
+def run_tflite(path, xs):
+    from ai_edge_litert.interpreter import Interpreter
+
+    it = Interpreter(str(path), num_threads=4)
+    it.allocate_tensors()
+    i, o = it.get_input_details(), it.get_output_details()
+    print("  in", [(d["shape"].tolist(), d["dtype"].__name__) for d in i], "out", [(d["shape"].tolist(), d["dtype"].__name__) for d in o], flush=True)
+    res = []
+    for x in xs:
+        it.set_tensor(i[0]["index"], x.numpy().astype(i[0]["dtype"]))
+        it.invoke()
+        res.append(it.get_tensor(o[0]["index"]).copy())
+    return res
+
+
+def main():
+    import litert_torch
+
+    out = Path(sys.argv[1])
+    out.mkdir(parents=True, exist_ok=True)
+    report, failed = {}, []
+    for name in sys.argv[2:] or MODELS:
+        try:
+            print("==", name, flush=True)
+            model, xs = MODELS[name]()
+            model = model.eval()
+            with torch.no_grad():
+                want = [model(x) for x in xs]
+            if isinstance(want[0], (tuple, list)):
+                raise TypeError(f"{name} has {len(want[0])} outputs")
+            full = out / f"{name}-full.tflite"
+            litert_torch.convert(model, (xs[0],)).export(str(full))
+            final = out / f"{name}.tflite"
+            half(full, final)
+            got = run_tflite(final, xs)
+            diff = max(float(np.abs(g - w.numpy()).max()) for g, w in zip(got, want))
+            cos = min(float((g.ravel() * w.numpy().ravel()).sum() / np.linalg.norm(g) / np.linalg.norm(w.numpy())) for g, w in zip(got, want))
+            report[name] = {"bytes": final.stat().st_size, "max_difference": diff, "min_cosine": cos, "sha256": hashlib.sha256(final.read_bytes()).hexdigest()}
+            print("  ", report[name], "first values", [round(float(g.ravel()[0]), 4) for g in got], [round(float(w.numpy().ravel()[0]), 4) for w in want], flush=True)
+            np.savez(out / f"{name}-check.npz", **{f"x{i}": x.numpy() for i, x in enumerate(xs)}, **{f"y{i}": w.numpy() for i, w in enumerate(want)})
+            full.unlink()
+        except Exception:
+            traceback.print_exc()
+            failed.append(name)
+    (out / "report.json").write_text(json.dumps(report, indent=2))
+    if failed:
+        sys.exit(f"Failed: {failed}")
+
+
+if __name__ == "__main__":
+    main()
