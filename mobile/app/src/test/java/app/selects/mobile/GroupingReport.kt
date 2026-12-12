@@ -37,7 +37,9 @@ class GroupingReport {
             GZIPInputStream(File("src/main/assets/places.bin").inputStream())
                 .use(OfflinePlaces::read)
         val catalog = PhotoStore(context).use { it.catalog() }
-        val tracked = catalog.filter { it.source == "gallery" && it.album in folders }
+        // SELECTS_BORROW=0: without places borrowed from photos taken around the same time.
+        val gallery = catalog.filter { it.source == "gallery" }
+        val tracked = gallery.filter { it.album in folders }.let { if (System.getenv("SELECTS_BORROW") == "0") it else BorrowedPlaces.fill(it, gallery) }
         val started = System.nanoTime()
         // SELECTS_HOMES: owner-set home towns as "lat,lon;lat,lon". SELECTS_ABROAD=city splits trips abroad per city.
         val homes =
@@ -80,6 +82,9 @@ class GroupingReport {
                 }
             }
         )
+        val map = WorldMap.read(GZIPInputStream(File("src/main/assets/map.bin").inputStream()))
+        val been = Visited.fromPhotos(map, groups.map { Album(it, "", "", "", emptyList(), 0, false) })
+        out.appendText("# visited: " + been.map { it.toString() }.sorted().joinToString() + "\n")
         println(
             "GroupingReport: ${tracked.size} tracked photos in ${folders.joinToString()}, " +
                 "${groups.size} albums in ${millis}ms -> ${out.absolutePath}"

@@ -1010,7 +1010,8 @@ class ScreenshotTest {
         val (album, cull, people) = shareTrip()
         val bundles = ShareSets.friends(cull, people, 1L)
         reprime(album.photos)
-        pushedShot(name) { pad -> FriendBundlesScreen(album, bundles, pad, {}) {} }
+        val strays = people.take(3).mapIndexed { i, c -> StrayCard(c.copy(person = c.person.copy(id = 900L + i)), album.photos.take(i + 1), if (i < 2) listOf(people[i + 1].person.id to 0.42f) else emptyList()) }
+        pushedShot(name) { pad -> FriendBundlesScreen(album, bundles, pad, {}, strays, people, 1L) {} }
     }
 
     @Test fun glassFriendsLight() = glassFriends("friends-light")

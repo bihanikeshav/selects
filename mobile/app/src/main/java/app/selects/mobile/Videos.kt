@@ -21,6 +21,8 @@ data class Video(
     val relativePath: String,
     /** When the file last changed, in seconds, as Android has it. */
     val modified: Long = 0,
+    /** Frames a second, once [FrameRates] has read it; most videos have 30. */
+    val fps: Float = 30f,
 ) {
     /** The shorter side: 2160 for 4K, 1080 for Full HD, 720 for HD, whichever way it was held. */
     val shortSide: Int
@@ -64,7 +66,7 @@ object Videos {
      * 97.7 vs 97.1), and 1.5 to 2 points better on 60 fps clips, whose originals are leaner per frame.
      * Capping 60 fps at 30 halves the frames, and the bits the same way. Never below the [ShrinkTo] floor.
      */
-    fun bitrate(video: Video, to: ShrinkTo, fps: Float = 30f): Int {
+    fun bitrate(video: Video, to: ShrinkTo, fps: Float = video.fps): Int {
         val (w, h) = targetSize(video.width, video.height, to.shortSide)
         val pixels = w.toDouble() * h / max(1L, video.width.toLong() * video.height)
         val frames = if (to.fps30 && fps > 40f) 30.0 / fps else 1.0
@@ -77,7 +79,9 @@ object Videos {
 
     /** About how much shrinking frees, or 0 when it would not be worth it. */
     fun saving(video: Video, to: ShrinkTo = ShrinkTo.P720): Long {
-        if (video.shortSide <= to.shortSide || video.durationMs < 1_000) return 0
+        // Fewer frames alone can be worth it, at the same size.
+        val fewer = to.fps30 && video.fps > 40f && video.shortSide == to.shortSide
+        if ((video.shortSide <= to.shortSide && !fewer) || video.durationMs < 1_000) return 0
         // A file already near the target bitrate (an earlier copy, a screen recording) stays as is.
         val saved = video.bytes - estimate(video, to)
         return if (saved >= MIN_BYTES && saved >= video.bytes * MIN_SHARE) saved else 0

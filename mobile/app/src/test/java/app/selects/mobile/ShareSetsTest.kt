@@ -64,7 +64,7 @@ class ShareSetsTest {
     @Test
     fun friendBundlesHoldOnlyPhotosTheFriendIsIn() {
         val me = 1L
-        val photos = (0 until 8).map { photo(10L + it, start + it * 10 * MIN) }
+        val photos = (0 until 9).map { photo(10L + it, start + it * 10 * MIN) }
         val signals =
             mapOf(
                 10L to faced(face(me, isMe = true)), // The owner alone: in no bundle.
@@ -75,6 +75,7 @@ class ShareSetsTest {
                 15L to faced(face(4)), // A stranger.
                 16L to faced(face(2)), // Rejected.
                 17L to PhotoSignals(tags = mapOf("landscape" to 0.9f)),
+                18L to faced(face(890)), // Seen once, on no People page: never a row called "P890".
             )
         val verdicts = photos.map { if (it.id == 16L) Verdict(it, Pile.REJECTED, "Very blurry") else Verdict(it, Pile.KEPT, "Kept") }
         val cull = TripCull(verdicts, signals)

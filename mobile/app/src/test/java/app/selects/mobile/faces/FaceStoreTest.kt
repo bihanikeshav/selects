@@ -245,4 +245,34 @@ class FaceStoreTest {
         // Only the photos with just the stranger; the one with the friend stays.
         assertEquals(listOf(photos[3], photos[4]), store.strangerPhotos().sorted())
     }
+
+    /** A face exactly [cosine] alike to [who]. */
+    private fun partly(who: FloatArray, cosine: Float): FloatArray {
+        val other = identity()
+        val along = FaceClustering.dot(other, who)
+        val away = FaceClustering.unit(FloatArray(128) { other[it] - along * who[it] })
+        return FloatArray(128) { cosine * who[it] + kotlin.math.sqrt(1 - cosine * cosine) * away[it] }
+    }
+
+    @Test
+    fun aFaceThatMatchedNobodyIsOfferedWithWhoItMayBe() {
+        val palak = identity()
+        val friend = identity()
+        // Palak from the side: too different to join her without asking.
+        val side = partly(palak, 0.54f)
+        store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(palak)), newFace(like(friend), x = 0.7f))) } + PhotoFaces(200, 1, listOf(newFace(side))))
+        FaceWorker.cluster(store, refine = true)
+        val palakId = store.peopleIn(listOf(100L)).getValue(100L).map { it.id }.maxBy { id -> FaceClustering.dot(store.centroids().getValue(id), palak) }
+        val stray = store.strays(listOf(200L)).single()
+        assertTrue("not on the People page", stray.person.id !in store.people().map { it.id })
+        assertEquals(listOf(200L), stray.photos)
+        assertEquals(palakId, stray.likely.first().first)
+        assertTrue("nothing in other photos", store.strays(listOf(100L)).isEmpty())
+        assertTrue("offered to merge", store.mergeSuggestions().any { it.first == palakId && it.second == stray.person.id })
+        store.notSame(palakId, stray.person.id)
+        assertTrue(store.strays(listOf(200L)).single().likely.none { it.first == palakId })
+        store.merge(palakId, stray.person.id)
+        assertTrue(200L in store.photosOf(palakId))
+        assertTrue(store.strays(listOf(200L)).isEmpty())
+    }
 }

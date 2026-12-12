@@ -203,7 +203,7 @@ fun TripMapView(
     val spots by
         produceState(emptyMap<String, Spot>(), paths, pins) {
             val map = paths?.map ?: return@produceState
-            fun find() = pins.associate { p -> p.album.key to Spot(map.countries.firstOrNull { it.contains(p.x, p.y) }, map.states.firstOrNull { it.contains(p.x, p.y) }) }
+            fun find() = pins.associate { p -> p.album.key to Spot(Visited.find(map.countries, p.x, p.y), Visited.find(map.states, p.x, p.y)) }
             value = if (preloaded != null) find() else withContext(Dispatchers.Default) { find() }
         }
     // Places added by hand have no year, so they show with all years.
