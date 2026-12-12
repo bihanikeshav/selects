@@ -33,6 +33,8 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb push app/src/androidTest/assets/dated.mp4 /data/local/tmp/dated.mp4
 adb logcat -c
 adb shell am instrument -w -e class "$APP.OldAndroidTest" "$APP.test/androidx.test.runner.AndroidJUnitRunner" | tee "$OUT/tests.txt"
+# Which tests ran, and which found nothing to test on this Android.
+adb logcat -d -s TestRunner SelectsShrink > "$OUT/test-log.txt"
 # The app is closed for real while it makes a video smaller, then started again: each run of
 # "am instrument" begins and ends by stopping the app, as a force close does.
 for step in startsAndIsClosed goesOnWhereItWas; do

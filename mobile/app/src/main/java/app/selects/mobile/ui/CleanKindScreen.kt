@@ -118,10 +118,12 @@ fun CleanKindScreen(
     preselected: Set<Long>? = null,
     /** Where a photo was taken, for the stacks' captions. */
     placeOf: (Photo) -> String? = { null },
+    /** Keeps the takes of a burst in less space; null when this phone cannot. */
+    shrink: ((List<Photo>) -> Unit)? = null,
 ) {
     // Bursts, retakes and a trip's extra takes: stacks with keep-the-best.
     if (stackKind(kind)) {
-        TakeStacksScreen(kind, groups, contentPadding, back, open, clear, signals, protect, placeOf)
+        TakeStacksScreen(kind, groups, contentPadding, back, open, clear, signals, protect, placeOf, shrink)
         return
     }
     val pile = remember(groups, kind) { Pile(kind, groups.filter { it.kind == kind }) }

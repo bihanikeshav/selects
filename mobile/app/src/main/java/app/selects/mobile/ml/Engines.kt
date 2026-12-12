@@ -57,7 +57,12 @@ object Engines {
         for (accelerator in allowed(prefer, NpuGuard.unsafe(context, spec.id), NpuGuard.unsafe(context, spec.id + NpuGuard.GPU))) {
             if (accelerator != Accelerator.CPU && !qualcomm() && spec.runtime == "onnx") continue
             // The app's way to an AI chip is Qualcomm's; asking another phone for it only wastes time.
-            if (accelerator == Accelerator.NPU && !qualcomm()) continue
+            if (accelerator == Accelerator.NPU && !ChipFiles.usable(context)) continue
+            // Not here yet is no failure of the chip: nothing is noted against it.
+            if (accelerator == Accelerator.NPU && ChipFiles.missing(context)) {
+                errors += "$accelerator: its files are not here yet"
+                continue
+            }
             if (accelerator == Accelerator.GPU && rejected(context, spec, file)) {
                 errors += "$accelerator: $DIFFERS"
                 continue
@@ -162,10 +167,11 @@ object Engines {
         return kotlin.math.sqrt(off) <= 0.25 * kotlin.math.sqrt(size)
     }
 
-    /** Qualcomm's DSP loads its helper libraries from the app's native library folder. */
-    internal fun prepareQualcomm(context: Context) {
-        val libs = context.applicationInfo.nativeLibraryDir
+    /** Qualcomm's DSP loads its helper libraries from the folder named here, which is returned. */
+    internal fun prepareQualcomm(context: Context): String {
+        val libs = ChipFiles.folder(context)
         android.system.Os.setenv("ADSP_LIBRARY_PATH", "$libs;/vendor/lib/rfsa/adsp;/vendor/dsp/cdsp;/system/lib/rfsa/adsp;/dsp", true)
+        return libs
     }
 }
 
@@ -375,11 +381,11 @@ private class LiteRtEngine(
                 when (accelerator) {
                     Accelerator.NPU -> {
                         require(Engines.qualcomm()) { "No Qualcomm NPU" }
-                        Engines.prepareQualcomm(context)
+                        val libs = Engines.prepareQualcomm(context)
                         QnnDelegate(
                                 QnnDelegate.Options().apply {
                                     setBackendType(QnnDelegate.Options.BackendType.HTP_BACKEND)
-                                    setSkelLibraryDir(context.applicationInfo.nativeLibraryDir)
+                                    setSkelLibraryDir(libs)
                                     setHtpPrecision(QnnDelegate.Options.HtpPrecision.HTP_PRECISION_FP16)
                                     setHtpPerformanceMode(QnnDelegate.Options.HtpPerformanceMode.HTP_PERFORMANCE_SUSTAINED_HIGH_PERFORMANCE)
                                     setCacheDir(File(context.cacheDir, "qnn").apply { mkdirs() }.path)

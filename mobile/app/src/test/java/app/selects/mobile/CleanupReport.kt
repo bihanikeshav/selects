@@ -27,7 +27,9 @@ class CleanupReport {
         val store = PhotoStore(context)
         val gallery = store.catalog().filter { it.source == "gallery" }
         val smarts = app.selects.mobile.ml.SmartsStore(store)
-        val groups = Cleanup.suggestions(gallery, tagsOf = { id -> smarts.tags(listOf(id))[id] })
+        val plain = Cleanup.suggestions(gallery, tagsOf = { id -> smarts.tags(listOf(id))[id] })
+        val groups = Cleanup.withBursts(plain, gallery, emptyMap())
+        println("bursts and retakes: ${plain.count { it.kind == Cleanup.SIMILAR }} sets by fingerprint, ${groups.count { it.kind == Cleanup.SIMILAR }} with bursts")
         val out = File(System.getenv("SELECTS_REPORT") ?: "build/cleanup-report.tsv")
         out.writeText(
             buildString {

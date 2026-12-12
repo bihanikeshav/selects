@@ -401,4 +401,44 @@ class OldAndroidTest {
         }
         assertTrue(Cleared.list(context).any { it.uri == items.first { i -> i.video }.uri })
     }
+
+    @Test
+    fun savesAPhotoSmaller() {
+        org.junit.Assume.assumeTrue("This phone writes HEIC", PhotoShrink.possible)
+        val bitmap = Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888)
+        val random = java.util.Random(4)
+        // Soft shapes with fine grain, like a photo.
+        for (y in 0 until 1200) for (x in 0 until 1600) {
+            val n = random.nextInt(14)
+            bitmap.setPixel(x, y, Color.rgb((x / 8 + n) and 255, (y / 6 + n) and 255, ((x + y) / 14 + n) and 255))
+        }
+        val file = File(context.cacheDir, "big.jpg").apply { outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 98, it) } }
+        ExifInterface(file).apply {
+            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2025:03:10 11:00:00")
+            setLatLong(30.33, 35.44)
+            saveAttributes()
+        }
+        val name = "burst-${System.nanoTime()}.jpg"
+        val uri = insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, name, "image/jpeg", "DCIM/Camera/", 1_741_600_000_000, file.readBytes())
+        val photo = Photo(987_654, uri.toString(), name, "ready", null, null, null, "unreviewed", null, taken = 1_741_600_000_000, bytes = file.length(), source = "gallery", relativePath = "DCIM/Camera/")
+        assertTrue("a copy was made", PhotoShrink.shrink(context, photo) {})
+        val done = Replacements.all(context).single { it.original == 987_654L }
+        assertTrue("smaller: ${done.copyBytes} of ${file.length()}", done.copyBytes in 1..(file.length() * 7 / 10))
+        val copy = if (Build.VERSION.SDK_INT >= 29) MediaStore.setRequireOriginal(done.copy.toUri()) else done.copy.toUri()
+        val exif = context.contentResolver.openInputStream(copy)!!.use { ExifInterface(it) }
+        assertEquals("2025:03:10 11:00:00", exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
+        assertEquals(30.33, exif.latLong!![0], 0.01)
+        Replacements.forget(context, listOf(done))
+    }
+
+    @Test
+    fun loadsCodeFetchedIntoItsOwnFolder() {
+        // The way the AI chip's files come: packed, unpacked into the app's folder, loaded from there.
+        val lib = File(context.applicationInfo.nativeLibraryDir).listFiles()!!.first { it.name == "libtensorflowlite_gpu_jni.so" }
+        val packed = File(context.cacheDir, "lib.gz").apply { outputStream().use { o -> java.util.zip.GZIPOutputStream(o).use { z -> lib.inputStream().use { it.copyTo(z) } } } }
+        val out = File(context.filesDir, "chip-test.so").also { it.delete() }
+        app.selects.mobile.ml.ChipFiles.unpack(packed, out)
+        app.selects.mobile.ml.ChipFiles.load(out)
+        out.delete()
+    }
 }

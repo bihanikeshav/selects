@@ -371,6 +371,54 @@ object Cleanup {
         return out
     }
 
+    /**
+     * [groups] with the bursts and retakes a trip's page finds added to the sets found by
+     * fingerprint, which alone miss a shot retaken with the camera a little moved. One set per
+     * moment: sets that share a photo become one. Only the owner's own camera folders are looked at.
+     * A [protected] photo can be what a set keeps, and never goes.
+     */
+    fun withBursts(groups: List<CleanupGroup>, photos: List<Photo>, signals: Map<Long, PhotoSignals>, protected: Set<Long> = emptySet()): List<CleanupGroup> {
+        // Copies of a file are in their own piles.
+        val copies = groups.filter { it.kind == EXACT || it.kind == RESAVED }.flatMapTo(HashSet()) { g -> g.candidates.map { it.id } }
+        val found =
+            photos
+                .filter { it.source == "gallery" && it.status == "ready" && it.id !in copies && it.decision != "reject" && AlbumSources.camera(it) }
+                .groupBy { it.albumId }
+                .values
+                .flatMap { folder -> Selection.groups(folder.sortedWith(Culling.ORDER), signals).filter { it.size >= 2 } }
+        val (sets, others) = groups.partition { it.kind == SIMILAR && it.keeper != null }
+        val all = (sets.map { listOf(it.keeper!!) + it.candidates } + found).map { set -> set.map { if (it.id in protected) it.copy(decision = "keep") else it } }
+        // Joined by the photos they share.
+        val parent = IntArray(all.size) { it }
+        fun root(i: Int): Int {
+            var r = i
+            while (parent[r] != r) r = parent[r]
+            return r
+        }
+        val home = HashMap<Long, Int>()
+        all.forEachIndexed { i, set -> set.forEach { p -> home.put(p.id, i)?.let { parent[root(it)] = root(i) } } }
+        val joined =
+            all.indices.groupBy(::root).values.mapNotNull { members ->
+                val takes = members.flatMap { all[it] }.sortedByDescending { it.decision == "keep" }.distinctBy { it.id }
+                val keeper =
+                    takes.sortedWith(
+                        compareByDescending<Photo> { it.decision == "keep" }
+                            // What the owner rejected is never what a set keeps.
+                            .thenBy { it.decision == "reject" }
+                            .thenByDescending { it.burstBest }
+                            .thenByDescending { keeperLikeness(it, signals[it.id]) ?: Double.NEGATIVE_INFINITY }
+                            .thenByDescending { it.detail ?: 0.0 }
+                            .thenBy { it.taken }
+                            .thenBy { it.id }
+                    ).first()
+                val rest = takes.filter { it.id != keeper.id && it.decision != "keep" }.sortedWith(Culling.ORDER)
+                if (rest.isEmpty()) null else CleanupGroup(SIMILAR, keeper, rest, rest.associate { it.id to retakeWhy(keeper, it) })
+            }
+        // A photo in a set is judged there, next to its other takes, and not as a soft or dark one too.
+        val taken = joined.flatMapTo(HashSet()) { g -> g.candidates.map { it.id } + g.keeper!!.id }
+        return joined + others.mapNotNull { g -> if (g.keeper != null) g else g.candidates.filter { it.id !in taken }.takeIf { it.isNotEmpty() }?.let { g.copy(candidates = it) } }
+    }
+
     private fun sameMoment(a: Photo, b: Photo, signals: (Long) -> PhotoSignals?): Boolean {
         if (a.albumId != b.albumId || abs(a.taken - b.taken) > MERGE_MS || a.taken <= 0 || b.taken <= 0) return false
         if (a.decision == "keep" && b.decision == "keep") return false

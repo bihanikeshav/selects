@@ -1,0 +1,96 @@
+{
+ "version": "2.51.0",
+ "files": [
+  {
+   "name": "libQnnHtpPrepare.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpPrepare.so.gz",
+   "sha256": "d7d42828761526306e0573a51308f47c2bcb802bb30175ffa9e2f4313c5ab0fa",
+   "bytes": 36237882,
+   "unpacked": 88106984
+  },
+  {
+   "name": "libQnnHtpV68Skel.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV68Skel.so.gz",
+   "sha256": "96a79042821d6678707e2c9c898098ca95fbe5b09abd4e79ba341d60cde26a19",
+   "bytes": 4298114,
+   "unpacked": 13136716
+  },
+  {
+   "name": "libQnnHtpV68Stub.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV68Stub.so.gz",
+   "sha256": "4509e4fdf7f5d25e16234c76591a4096f8d68682917c00028a73e1164e31e95d",
+   "bytes": 289452,
+   "unpacked": 795440
+  },
+  {
+   "name": "libQnnHtpV69Skel.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV69Skel.so.gz",
+   "sha256": "025534faae051f6943bfef55bd2b840ab29c5785520b8461e475b85b7a1346c5",
+   "bytes": 4311191,
+   "unpacked": 13180108
+  },
+  {
+   "name": "libQnnHtpV69Stub.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV69Stub.so.gz",
+   "sha256": "74db36c4fba06feb7a791de723df6e22477d6a350125a1c594aee0c3c02eb105",
+   "bytes": 289453,
+   "unpacked": 795440
+  },
+  {
+   "name": "libQnnHtpV73Skel.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV73Skel.so.gz",
+   "sha256": "e109cf3432e6404fe306dd8185f7773ef2909c00454f0e8b3234400f5e0a4c16",
+   "bytes": 4573430,
+   "unpacked": 19685168
+  },
+  {
+   "name": "libQnnHtpV73Stub.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV73Stub.so.gz",
+   "sha256": "f9e973c06c310fa9fdbedef5dfa24b603fb841eb72e952c54f1d23cedb2468b1",
+   "bytes": 292137,
+   "unpacked": 802904
+  },
+  {
+   "name": "libQnnHtpV75Skel.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV75Skel.so.gz",
+   "sha256": "daaf81bafb2ab9f7a4b082a133387cb3a986d7c2ca6208b1665859d32a180267",
+   "bytes": 4586474,
+   "unpacked": 19664660
+  },
+  {
+   "name": "libQnnHtpV75Stub.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV75Stub.so.gz",
+   "sha256": "a27917c76ddb2384150117c6d124ae77106e1edc72eac33a34184f2fcfc085de",
+   "bytes": 292135,
+   "unpacked": 802904
+  },
+  {
+   "name": "libQnnHtpV79Skel.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV79Skel.so.gz",
+   "sha256": "ba89e48bdb2d6b231376df0af4e4b3b1aa8f32750061b810e06a4cf4d60ea9a5",
+   "bytes": 4621546,
+   "unpacked": 19486584
+  },
+  {
+   "name": "libQnnHtpV79Stub.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV79Stub.so.gz",
+   "sha256": "c7bd146a6f0f8bbcd49f727edb249139bc72e7b79ff72587f28ac5b45b0923d1",
+   "bytes": 292136,
+   "unpacked": 802904
+  },
+  {
+   "name": "libQnnHtpV81Skel.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV81Skel.so.gz",
+   "sha256": "6c92108e3777c421c13b8dce567883a77b7f0280865775add43ac61237893389",
+   "bytes": 5005893,
+   "unpacked": 20677132
+  },
+  {
+   "name": "libQnnHtpV81Stub.so",
+   "url": "https://github.com/bihanikeshav/selects/releases/download/android/qnn-2.51.0-libQnnHtpV81Stub.so.gz",
+   "sha256": "6abaf531a2834746012626838181879f50f71425fdb5c101b42b2e2b2c649518",
+   "bytes": 301638,
+   "unpacked": 827328
+  }
+ ]
+}

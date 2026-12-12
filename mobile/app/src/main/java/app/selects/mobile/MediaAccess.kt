@@ -29,6 +29,12 @@ object MediaAccess {
             .mapNotNull { runCatching { AlbumSource.valueOf(it) }.getOrNull() }
             .toSet()
 
+    /** Whether [photo] is no longer in the gallery, or is in its trash. When Android does not say, it counts as gone. */
+    fun isGone(context: Context, photo: Photo): Boolean {
+        val uri = Uri.parse(photo.uri)
+        return isTrashed(context, uri) || runCatching { context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { !it.moveToFirst() } }.getOrNull() != false
+    }
+
     fun isTrashed(context: Context, uri: Uri): Boolean {
         if (Build.VERSION.SDK_INT < 30) return false
         return try {

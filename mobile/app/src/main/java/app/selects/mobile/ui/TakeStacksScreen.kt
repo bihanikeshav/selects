@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.selects.mobile.Cleanup
 import app.selects.mobile.CleanupGroup
 import app.selects.mobile.Photo
+import app.selects.mobile.PhotoShrink
 import app.selects.mobile.PhotoSignals
 import app.selects.mobile.StackWalk
 import app.selects.mobile.StoryBudget
@@ -38,9 +40,13 @@ import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.CountingActionBar
 import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassSheet
+import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.PhotoTile
 import app.selects.mobile.ui.design.PushedPage
 import app.selects.mobile.ui.design.SectionHeader
+import app.selects.mobile.ui.design.RowIcon
+import app.selects.mobile.ui.design.SheetButtons
+import app.selects.mobile.ui.design.SheetText
 import app.selects.mobile.ui.design.intro
 import java.time.Instant
 import java.time.ZoneId
@@ -84,6 +90,8 @@ fun TakeStacksScreen(
     signals: (Long) -> PhotoSignals? = { null },
     protect: ((Photo, Boolean) -> Unit)? = null,
     placeOf: (Photo) -> String? = { null },
+    /** Keeps every take, the others in less space; null when this phone cannot. */
+    shrink: ((List<Photo>) -> Unit)? = null,
     /** For previews: where the page starts ([StacksView]), and how far into the walkthrough. */
     start: String = StacksView.GRID,
     walkFrom: Int = 0,
@@ -95,6 +103,7 @@ fun TakeStacksScreen(
     var view by rememberSaveable(kind) { mutableStateOf(start) }
     var walk by remember(kind) { mutableStateOf(if (start == StacksView.WALK) (0 until walkFrom).fold(StackWalk(all)) { w, i -> if (i % 4 == 3) w.keepAll() else w.keepBest() } else null) }
     var confirm by remember(kind) { mutableStateOf<List<Photo>?>(null) }
+    var smaller by remember(kind) { mutableStateOf<List<TakeStack>?>(null) }
     val stacks = all.filter { it.key !in hidden }
     val going = TakeStacks.clearing(stacks, chosen)
     fun reasons(s: TakeStack, best: Photo): List<String> =
@@ -106,6 +115,9 @@ fun TakeStacksScreen(
         s.takes.forEach { protect?.invoke(it, true) }
         hidden = hidden + s.key
     }
+    // Only the takes that are not the best, and only of bursts: elsewhere the extra copies are no use.
+    fun shrinkable(of: List<TakeStack>): List<Photo> =
+        if (shrink == null || kind != Cleanup.SIMILAR) emptyList() else PhotoShrink.worthwhile(of.flatMap { s -> s.clears(s.bestOf(chosen[s.key])) }.distinctBy { it.id })
     fun caption(p: Photo): String {
         val time = if (p.taken > 0) Instant.ofEpochMilli(p.taken).atZone(ZoneId.systemDefault()).format(CaptionTime) else null
         return listOfNotNull(time, placeOf(p)?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { p.album }
@@ -149,6 +161,7 @@ fun TakeStacksScreen(
                     view = StacksView.GRID
                 },
                 keepBest = { confirm = opened.clears(best) },
+                shrink = if (shrinkable(listOf(opened)).isEmpty()) null else ({ smaller = listOf(opened) }),
             )
         }
         else ->
@@ -187,6 +200,17 @@ fun TakeStacksScreen(
                         top = Space.l,
                     )
                 }
+                val takes = shrinkable(stacks)
+                if (takes.isNotEmpty())
+                    item(key = "smaller") {
+                        ListRow(
+                            "Keep them all, smaller",
+                            subtitle = "Shrink the other takes instead",
+                            leading = { RowIcon(Icons.Outlined.Compress) },
+                            value = "~" + formatBytes(PhotoShrink.saving(takes)),
+                            onClick = { smaller = stacks },
+                        )
+                    }
                 stacks.chunked(2).forEach { row ->
                     item(key = "row" + row.first().key) {
                         Row(
@@ -201,6 +225,23 @@ fun TakeStacksScreen(
                     }
                 }
             }
+    }
+
+    smaller?.let { some ->
+        val takes = shrinkable(some)
+        GlassSheet(onDismiss = { smaller = null }, title = "Shrink %,d photo%s?".format(takes.size, if (takes.size == 1) "" else "s")) {
+            SheetText(
+                "Every take stays, at the same resolution, in about half the space: %s less. The best of each stack is left alone. ".format(formatBytes(PhotoShrink.saving(takes))) +
+                    "The extra brightness of HDR and the clips of motion photos are not copied.\n\nYou compare them before any original goes."
+            )
+            SheetButtons("Cancel", { smaller = null }, "Shrink") {
+                shrink?.invoke(takes)
+                // Decided: these stacks are not brought up again.
+                hidden = hidden + some.map { it.key }
+                smaller = null
+                view = StacksView.GRID
+            }
+        }
     }
 
     confirm?.let { batch ->

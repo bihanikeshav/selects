@@ -282,6 +282,8 @@ internal fun StackScreen(
     open: (Int) -> Unit,
     keepAll: () -> Unit,
     keepBest: () -> Unit,
+    /** Keeps every take, the others in less space; null when there is nothing to gain. */
+    shrink: (() -> Unit)? = null,
 ) {
     val going = stack.clears(best)
     GlassScaffold(
@@ -292,8 +294,9 @@ internal fun StackScreen(
         actionBar = {
             GlassActionBar {
                 SelectsButton("Keep all", keepAll, kind = ButtonKind.Secondary, size = ButtonSize.L)
+                if (shrink != null) SelectsButton("Shrink", shrink, kind = ButtonKind.Secondary, size = ButtonSize.L)
                 SelectsButton(
-                    if (going.isEmpty()) "Keep best" else "Keep best, clear %,d".format(going.size),
+                    if (going.isEmpty() || shrink != null) "Keep best" else "Keep best, clear %,d".format(going.size),
                     keepBest,
                     Modifier.weight(1f),
                     size = ButtonSize.L,

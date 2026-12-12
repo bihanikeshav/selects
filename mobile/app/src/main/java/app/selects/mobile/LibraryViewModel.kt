@@ -1,5 +1,7 @@
 package app.selects.mobile
 
+import app.selects.mobile.ml.ChipFiles
+import app.selects.mobile.ml.ModelStore
 import app.selects.mobile.ml.Taste
 import app.selects.mobile.ml.LearnedTaste
 import app.selects.mobile.ml.SmartsWorker
@@ -250,6 +252,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private var lastGallery: List<Photo> = emptyList()
     private var lastKept = 0
     private var lastFailed = 0
+    private var lastLeft = 0
     private var lastTracked: List<Photo> = emptyList()
     private var pendingReplaced: List<Replacements.Done> = emptyList()
     private val smartsCache = HashMap<Long, PhotoSignals>()
@@ -277,12 +280,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             refresh(force = true)
             start()
         }
+        // An update that no longer carries the AI chip's files, on a phone that uses them.
+        viewModelScope.launch(Dispatchers.IO) {
+            if (ModelStore(app).root.list()?.isNotEmpty() == true && ChipFiles.missing(app)) ChipFiles.start(app)
+        }
         viewModelScope.launch {
             val total = withContext(Dispatchers.IO) { Saved.bytes(app) }
             mutable.update { it.copy(savedTotal = total) }
         }
         viewModelScope.launch {
-            combine(work.getWorkInfosForUniqueWorkFlow(VideoShrinkWorker.WORK), work.getWorkInfosForUniqueWorkFlow(RawConvertWorker.WORK)) { a, b -> a + b }
+            combine(work.getWorkInfosForUniqueWorkFlow(VideoShrinkWorker.WORK), work.getWorkInfosForUniqueWorkFlow(RawConvertWorker.WORK), work.getWorkInfosForUniqueWorkFlow(PhotoShrinkWorker.WORK)) { a, b, c -> a + b + c }
                 .collect { infos ->
                     val running = infos.firstOrNull { it.state == WorkInfo.State.RUNNING }
                     val progress = running?.progress?.let { p -> p.getInt(VideoShrinkWorker.DONE, 0) to p.getInt(VideoShrinkWorker.TOTAL, 0) }
@@ -297,6 +304,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         val failed = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(VideoShrinkWorker.FAILED, 0) }
                         if (failed > 0 && failed != lastFailed) message("%,d video%s could not be made smaller and stay%s as before".format(failed, if (failed == 1) "" else "s", if (failed == 1) "s" else ""))
                         lastFailed = failed
+                        val left = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(PhotoShrinkWorker.LEFT, 0) }
+                        if (left > 0 && left != lastLeft) message("%,d photo%s as before: no smaller copy worth having".format(left, if (left == 1) " stays" else "s stay"))
+                        lastLeft = left
                     }
                 }
         }
@@ -360,6 +370,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val first = !mutable.value.loaded
                 if (first && groupsKey == 0) {
                     if (!mutable.value.peopleLoaded) viewModelScope.launch { loadPeople(art = false) }
+                    viewModelScope.launch { quickCleanup() }
                     quickStart()
                 }
                 val loaded =
@@ -374,12 +385,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val held = GoogleBatches.hidden(app)
                 val trackedPhotos = withContext(Dispatchers.Default) { BorrowedPlaces.fill(gallery.filter { it.albumId in tracked && it.uri !in held }, gallery) }
                 // Videos and RAW files need only the saved photo list, not the rescan below.
-                if (!mutable.value.space.loaded) loadSpace(gallery)
-                // Saved Clean up results show as soon as the photo list is read, not after sorting.
-                if (!mutable.value.cleanupReady) {
-                    val cached = withContext(Dispatchers.IO) { CleanupCache.read(app, gallery) }
-                    if (cached != null) mutable.update { it.copy(albumCleanup = cached.first, deepCleanup = cached.second, cleanupReady = true) }
-                }
+                if (!mutable.value.space.loaded || spaceSaved) loadSpace(gallery)
                 // Open straight onto the last trip list; the fresh grouping below replaces it.
                 if (first && groupsKey == 0) {
                     val saved = withContext(Dispatchers.IO) { TripsCache.read(app, trackedPhotos) }
@@ -526,6 +532,48 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
 
+    /** Free up space on screen is the saved one: RAW files and protected photos as of last time. */
+    private var spaceSaved = false
+
+    /**
+     * Opens Clean up onto what it last found, from a read of just the photos in it. The fresh count
+     * replaces it when it is done. What was starred or protected since is left out already.
+     */
+    private suspend fun quickCleanup() {
+        val saved =
+            withContext(Dispatchers.IO) {
+                CleanupCache.load(app) { ids ->
+                    val held = GoogleBatches.hidden(app)
+                    store.photosById(ids).filter { it.uri !in held }
+                }?.let { s ->
+                    val all = ((s.albums + s.deep + s.story).flatMap { it.candidates } + s.rawCopies + s.oldRaws).distinctBy { it.id }
+                    val kept = s.untouchable + favouriteIds(all) + CleanupSpared.protectedIn(CleanupSpared.read(app), all).map { it.id }
+                    val safe = kept + PhotoShrink.settled(app, all)
+                    s.copy(
+                        albums = withoutProtected(s.albums, safe), deep = withoutProtected(s.deep, safe), story = withoutProtected(s.story, safe),
+                        rawCopies = s.rawCopies.filter { it.id !in kept }, oldRaws = s.oldRaws.filter { it.id !in kept },
+                        untouchable = kept,
+                    )
+                }
+            } ?: return
+        // Until the fresh count says otherwise.
+        if (cleanupKey == 0) protectedIds = protectedIds + saved.untouchable
+        mutable.update {
+            if (it.cleanupReady) it
+            else
+                it.copy(
+                    albumCleanup = saved.albums,
+                    deepCleanup = saved.deep,
+                    storyPiles = it.storyPiles.ifEmpty { saved.story },
+                    cleanupReady = true,
+                    cleanupUpdating = true,
+                    deepRequested = Work.deepRequested(app),
+                    deepAvailable = it.deepAvailable || saved.deep.isNotEmpty(),
+                )
+        }
+        if (!mutable.value.space.loaded) loadSpace(emptyList(), saved)
+    }
+
     /**
      * Cleanup scans every photo (seconds on a big library). It runs in the background and only
      * when photos changed. Meanwhile the last results stay on screen: first from a saved copy, so
@@ -547,6 +595,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun cleanupOnce(tracked: List<Photo>, gallery: List<Photo>) {
+        // Bursts kept whole in less space: neither the originals nor the copies come up again.
+        val settled = withContext(Dispatchers.IO) { PhotoShrink.settled(app, gallery) }
         // Tags of received images (WhatsApp, downloads) feed the junk piles; they arrive
         // in the background, so how many there are is part of what decides a rerun.
         val received = gallery.filter { AlbumSources.classify(it) != AlbumSource.PERSONAL }
@@ -559,13 +609,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val best = mutable.value.culls.values.flatMapTo(HashSet()) { c -> c.best.map { it.photo.id } }
         val protected = favourites + best + CleanupSpared.protectedIn(spared, gallery).map { it.id }
         protectedIds = protected
-        mutable.update { it.copy(storyPiles = withoutProtected(it.storyPiles, protected)) }
-        val key = ((((gallery.hashCode() * 31 + tracked.size) * 31 + tags.size) * 31 + spared.ids.size) * 31 + texts.size) * 31 + protected.hashCode()
-        if (key == cleanupKey) return
-        if (!mutable.value.cleanupReady) {
-            val cached = withContext(Dispatchers.IO) { CleanupCache.read(app, gallery) }
-            if (cached != null) mutable.update { it.copy(albumCleanup = cached.first, deepCleanup = cached.second, cleanupReady = true) }
-        } else {
+        mutable.update { it.copy(storyPiles = withoutProtected(it.storyPiles, protected + settled)) }
+        // What each trip's photos show and who is in them: bursts are found by it.
+        val seen = HashMap<Long, PhotoSignals>().also { map -> mutable.value.culls.values.forEach { map += it.signals } }
+        val key = ((((((gallery.hashCode() * 31 + tracked.size) * 31 + tags.size) * 31 + spared.ids.size) * 31 + texts.size) * 31 + protected.hashCode()) * 31 + seen.size) * 31 + settled.hashCode()
+        if (key == cleanupKey) {
+            mutable.update { it.copy(cleanupUpdating = false) }
+            return
+        }
+        if (mutable.value.cleanupReady) {
             val present = gallery.mapTo(HashSet()) { it.id }
             mutable.update {
                 it.copy(albumCleanup = CleanupCache.prune(it.albumCleanup, present), deepCleanup = CleanupCache.prune(it.deepCleanup, present))
@@ -585,8 +637,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 // Junk from WhatsApp and downloads shows in both views: it is never in an album.
                 val notes = Cleanup.notes(gallery, texts, tagsOf, protected = protected)
                 // Notes, like junk, show in both views: tickets and IDs are rarely in an album.
-                val albums = Cleanup.withNotes(Cleanup.suggestions(tracked, tagsOf = tagsOf, protected = protected) + junk, notes)
-                val deep = Cleanup.withNotes(Cleanup.suggestions(gallery, tagsOf = tagsOf, protected = protected) + junk, notes)
+                fun bursts(photos: List<Photo>): List<CleanupGroup> {
+                    val open = if (settled.isEmpty()) photos else photos.filter { it.id !in settled }
+                    return Cleanup.withBursts(Cleanup.suggestions(open, tagsOf = tagsOf, protected = protected), open, seen, protected)
+                }
+                val albums = Cleanup.withNotes(bursts(tracked) + junk, notes)
+                val deep = Cleanup.withNotes(bursts(gallery) + junk, notes)
                 // What the owner chose to keep ("photos like this") stays out.
                 if (spared.ids.isEmpty()) albums to deep
                 else {
@@ -599,13 +655,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         mutable.update { it.copy(albumCleanup = result.first, deepCleanup = result.second, cleanupReady = true, cleanupUpdating = false) }
         lastGallery = gallery
         lastTracked = tracked
-        loadSpace()
+        // The RAW piles belong to these same photos: saved together.
+        loadSpace().join()
         TextWorker.start(app)
-        withContext(Dispatchers.IO) { runCatching { CleanupCache.write(app, result.first, result.second) } }
+        withContext(Dispatchers.IO) { runCatching { mutable.value.let { s -> CleanupCache.write(app, CleanupCache.Saved(result.first, result.second, s.storyPiles, s.space.rawCopies, s.space.oldRaws, s.space.protectedPhotos, protectedIds)) } } }
     }
 
     /** Re-reads videos, RAW files and finished copies for Free up space. Cheap: a MediaStore query. */
-    fun loadSpace(gallery: List<Photo> = lastGallery) =
+    fun loadSpace(gallery: List<Photo> = lastGallery, saved: CleanupCache.Saved? = null) =
         viewModelScope.launch {
             val space =
                 withContext(Dispatchers.IO) {
@@ -621,7 +678,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     // A record whose smaller copy is gone or unreadable must never send its original to the trash.
                     val checked = (replaced - originalGone.toSet()).map { r -> r to Replacements.copyInfo(app, r.copy) }
                     val copyGone = checked.filter { it.second == null }.map { it.first }
-                    Replacements.forget(app, (originalGone + copyGone).map { it.original })
+                    Replacements.forget(app, originalGone + copyGone)
                     val waiting =
                         checked.mapNotNull { (r, copy) ->
                             copy ?: return@mapNotNull null
@@ -642,13 +699,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         bigVideos = Videos.shrinkable(videos).filter { it.id !in doneVideos },
                         videos = videos.filter { it.shortSide > 480 && it.id !in doneVideos },
                         longVideos = videos.filter { it.durationMs >= VideoMoments.MIN_LENGTH_MS && it.id !in doneVideos && !it.name.contains(" cut.") }.sortedByDescending { it.bytes },
-                        rawCopies = raws.withCopy,
-                        oldRaws = raws.alone,
+                        rawCopies = (saved?.rawCopies ?: raws.withCopy).filter { it.id !in donePhotos },
+                        oldRaws = (saved?.oldRaws ?: raws.alone).filter { it.id !in donePhotos },
                         replaced = waiting,
                         cleared = Cleared.list(app),
-                        protectedPhotos = CleanupSpared.protectedIn(spared, gallery),
+                        protectedPhotos = CleanupSpared.protectedIn(spared, saved?.protectedPhotos ?: gallery),
                     )
                 }
+            // The saved one never replaces a fresh one that was quicker.
+            if (saved != null && mutable.value.space.loaded) return@launch
+            spaceSaved = saved != null
             mutable.update { it.copy(space = space.copy(working = it.space.working)) }
             readFrameRates(space.videos)
         }
@@ -705,6 +765,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         VideoShrinkWorker.shrink(app, ids, to)
         message("Shrinking %,d video%s in the background".format(ids.size, if (ids.size == 1) "" else "s"))
     }
+
+    /** Keeps every take of [photos]' bursts, in less space. */
+    fun shrinkPhotos(photos: List<Photo>) =
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { PhotoShrink.start(app, photos) }
+            // Kept, all of them: their stacks go from every list now, not only after the next count.
+            val ids = photos.mapTo(HashSet()) { it.id }
+            mutable.update { it.copy(albumCleanup = withoutProtected(it.albumCleanup, ids), deepCleanup = withoutProtected(it.deepCleanup, ids), storyPiles = withoutProtected(it.storyPiles, ids)) }
+            message("Shrinking %,d photo%s in the background".format(photos.size, if (photos.size == 1) "" else "s"))
+        }
 
     fun keepPart(video: Video, fromMs: Long, toMs: Long) {
         VideoShrinkWorker.trim(app, video.id, fromMs, toMs)
@@ -771,14 +841,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      * Asks Android to move the [chosen] originals that now have a smaller copy to the trash. Each
      * copy is checked again first: an original whose copy is gone or empty stays where it is.
      */
-    suspend fun trashReplacedRequest(chosen: Set<Long>): IntentSenderRequest? {
+    suspend fun trashReplacedRequest(chosen: Set<String>): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) {
             message("Moving originals to trash needs Android 11 or later. Delete them in your gallery app.")
             return null
         }
         val all = state.value.space.replaced
         val batch = withContext(Dispatchers.IO) { Replacements.confirmed(all, chosen) { Replacements.copyInfo(app, it.copy) != null } }.take(500)
-        val missing = all.count { it.original in chosen } - batch.size
+        val missing = all.count { it.key in chosen } - batch.size
         if (missing > 0) {
             message("%,d cop%s could not be read, so %s original%s stay%s".format(missing, if (missing == 1) "y" else "ies", if (missing == 1) "its" else "their", if (missing == 1) "" else "s", if (missing == 1) "s" else ""))
             loadSpace()
@@ -1461,7 +1531,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
         val groups = (if (scope == CleanupScope.DEEP) state.value.deepCleanup else state.value.albumCleanup) + state.value.storyPiles
         // Checked again now: a photo starred or marked "never suggest" since the count stays.
-        val protected = withContext(Dispatchers.IO) { protectedIds + favouriteIds(catalog) + CleanupSpared.protectedIn(CleanupSpared.read(app), catalog).map { it.id } }
+        val asked = groups.flatMap { it.candidates + listOfNotNull(it.keeper) }.filter { it.id in selected }.distinctBy { it.id }
+        val protected = withContext(Dispatchers.IO) { protectedIds + favouriteIds(asked) + CleanupSpared.protectedIn(CleanupSpared.read(app), asked).map { it.id } }
         val batch =
             Cleanup.allowedSelection(groups, selected, protected)
                 .filter { MediaAccess.direct(Uri.parse(it.uri)) }
@@ -1477,6 +1548,25 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             message("Android could not prepare the trash request. Try again.")
             null
         }
+    }
+
+    /**
+     * RAW files that can go because their JPEG is there. Checked again now: the list may be a saved
+     * one, and a RAW whose JPEG has gone since is the only copy.
+     */
+    suspend fun trashRawsRequest(chosen: List<Photo>): IntentSenderRequest? {
+        val still =
+            withContext(Dispatchers.IO) {
+                fun stem(p: Photo) = p.name.substringBeforeLast('.').lowercase()
+                val stems = chosen.mapTo(HashSet(), ::stem)
+                // Only their own JPEGs are looked up.
+                val gallery = store.catalog().filter { it.source == "gallery" && (stem(it) !in stems || !MediaAccess.isGone(app, it)) }
+                val protected = protectedIds + CleanupSpared.protectedIn(CleanupSpared.read(app), gallery).map { it.id }
+                Raws.split(gallery, Raws.favourites(app), protected = protected).withCopy.mapTo(HashSet()) { it.id }
+            }
+        val batch = chosen.filter { it.id in still }
+        if (batch.size < chosen.size) message("%,d RAW file%s without a copy now, or protected, stay".format(chosen.size - batch.size, if (chosen.size - batch.size == 1) "" else "s"))
+        return if (batch.isEmpty()) null else trashPhotosRequest(batch)
     }
 
     /** Android's own trash prompt for a trip's rejected photos (recoverable for 30 days). */
@@ -1517,7 +1607,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 // Recently cleared lists only what Selects put in the trash.
                 ClearedLog.record(app, moved.map { it.uri } + movedOriginals.map { it.originalUri })
                 Saved.add(app, bytes, count)
-                if (movedOriginals.isNotEmpty()) Replacements.forget(app, movedOriginals.map { it.original })
+                if (movedOriginals.isNotEmpty()) Replacements.forget(app, movedOriginals)
             }
             mutable.update { it.copy(savedTotal = Saved.bytes(app)) }
             if (count > 0)

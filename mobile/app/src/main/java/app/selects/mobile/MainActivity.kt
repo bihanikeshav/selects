@@ -704,6 +704,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             signals = signalsOf,
                             protect = if (strangers) null else { photo, on -> model.protectPhoto(photo, on) },
                             placeOf = model::placeOf,
+                            shrink = if (app.selects.mobile.PhotoShrink.possible) ({ photos -> model.shrinkPhotos(photos) }) else null,
                         )
                     }
                     is Route.Space ->
@@ -732,7 +733,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                     ::pop,
                                     open = { photos, index -> openPhotos(photos, index) },
                                 ) { chosen ->
-                                    if (copies) model.trashPhotosRequest(chosen)?.let { trash.launch(it) } else model.convertRaws(chosen.map { it.id })
+                                    if (copies) scope.launch { model.trashRawsRequest(chosen)?.let { trash.launch(it) } } else model.convertRaws(chosen.map { it.id })
                                 }
                             }
                         }

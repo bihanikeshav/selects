@@ -127,14 +127,6 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
         const val WORK = "raw-convert"
         const val IDS = "ids"
         private const val LONG_SIDE = 4080
-        private val COPIED =
-            listOf(
-                ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
-                ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
-                ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
-                ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, ExifInterface.TAG_FOCAL_LENGTH,
-            )
-
         fun convert(context: Context, ids: List<Long>) {
             val request = OneTimeWorkRequestBuilder<RawConvertWorker>().setInputData(workDataOf(IDS to ids.toLongArray())).build()
             WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
@@ -157,46 +149,12 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
                 bitmap.recycle()
                 // Date, place and camera from the RAW; the pixels are already upright.
-                runCatching {
-                    val from = resolver.openInputStream(uri)?.use { ExifInterface(it) }
-                    val to = ExifInterface(tmp)
-                    if (from != null) COPIED.forEach { tag -> from.getAttribute(tag)?.let { to.setAttribute(tag, it) } }
-                    to.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
-                    to.saveAttributes()
-                }
-                val copy = publish(context, raw, tmp, saving) ?: return
+                runCatching { PhotoCopies.copyDetails(context, uri, tmp) }
+                val copy = PhotoCopies.publish(context, raw, tmp, raw.name.substringBeforeLast('.') + ".jpg", "image/jpeg", saving) ?: return
                 Replacements.record(context, raw.id, raw.uri, copy, raw.bytes - tmp.length(), Replacements.RAW, originalBytes = raw.bytes, copyBytes = tmp.length())
             } finally {
                 tmp.delete()
             }
-        }
-
-        private fun publish(context: Context, raw: Photo, file: File, saving: (Uri) -> Unit): Uri? {
-            val resolver = context.contentResolver
-            val collection =
-                if (Build.VERSION.SDK_INT >= 29) MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            val folders = listOf(raw.relativePath, "Pictures/Selects/").filter { it.startsWith("DCIM/") || it.startsWith("Pictures/") }.distinct()
-            for (folder in folders) {
-                val values =
-                    ContentValues().apply {
-                        put(MediaStore.Images.Media.DISPLAY_NAME, raw.name.substringBeforeLast('.') + ".jpg")
-                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                        if (raw.taken > 0) put(MediaStore.Images.Media.DATE_TAKEN, raw.taken)
-                        GallerySave.place(this, folder)
-                    }
-                val uri = runCatching { resolver.insert(collection, values) }.getOrNull() ?: continue
-                saving(uri)
-                val ok =
-                    runCatching {
-                            resolver.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o) } } ?: error("no stream")
-                            GallerySave.finish(context, uri)
-                        }
-                        .isSuccess
-                if (ok) return uri
-                runCatching { resolver.delete(uri, null, null) }
-            }
-            return null
         }
     }
 }

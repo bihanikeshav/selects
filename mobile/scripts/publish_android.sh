@@ -41,6 +41,16 @@ PY
 gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 ||
   gh release create "$TAG" -R "$REPO" --prerelease --latest=false --title "Selects for Android" \
     --notes "The Android app. Download selects.apk, open it on the phone and allow the install. After that the app offers its own updates."
+# The app fetches the AI chip's files from this release: all must be there, whole, before a phone looks.
+gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | "\(.name) \(.size)"' | tr -d '\r' > "$OUT/assets.txt"
+python -I - "$OUT/assets.txt" app/src/main/assets/chip-files.json <<'PY'
+import json, sys
+from pathlib import Path
+there = {tuple(line.rsplit(" ", 1)) for line in Path(sys.argv[1]).read_text().splitlines()}
+missing = [f["url"] for f in json.loads(Path(sys.argv[2]).read_text())["files"] if (f["url"].rsplit("/", 1)[1], str(f["bytes"])) not in there]
+if missing:
+    sys.exit("Upload these first (scripts/chip_files.py says how):\n" + "\n".join(missing))
+PY
 # The APKs first, latest.json last: a phone must never be told about a file that is not there yet.
 gh release upload "$TAG" -R "$REPO" --clobber "$OUT"/selects-*.apk
 gh release upload "$TAG" -R "$REPO" --clobber "$OUT/selects.apk"
