@@ -369,7 +369,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val tracked = Folders.tracked(app) ?: Folders.defaults(gallery)
                 // Photos of a trip cut off at the end of a Google batch stay out until the rest has come.
                 val held = GoogleBatches.hidden(app)
-                val trackedPhotos = gallery.filter { it.albumId in tracked && it.uri !in held }
+                val trackedPhotos = withContext(Dispatchers.Default) { BorrowedPlaces.fill(gallery.filter { it.albumId in tracked && it.uri !in held }, gallery) }
                 // Videos and RAW files need only the saved photo list, not the rescan below.
                 if (!mutable.value.space.loaded) loadSpace(gallery)
                 // Saved Clean up results show as soon as the photo list is read, not after sorting.
