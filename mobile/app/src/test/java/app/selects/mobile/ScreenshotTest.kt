@@ -208,7 +208,7 @@ class ScreenshotTest {
 
     @Test
     fun recentlyCleared() {
-        shot("cleared") { app.selects.mobile.ui.ClearedScreen(spaceState().space.cleared, insets, {}, {}) }
+        shot("cleared") { app.selects.mobile.ui.ClearedScreen(spaceState().space.cleared, insets, {}, {}, {}) }
     }
 
     @Test
@@ -477,7 +477,7 @@ class ScreenshotTest {
         val (album, _) = selectionTrip()
         val all = album.photos
         reprime(all.take(6))
-        shot("wave2-taste-done") { TasteDoneScreen(TasteOutcome(all.take(3), all.subList(3, 5), 24, 0.18), insets, {}, {}) }
+        shot("wave2-taste-done") { TasteDoneScreen(TasteOutcome(listOf(TasteChange("Rome", all.take(3), all.subList(3, 6)), TasteChange("Ladakh", all.take(1), all.subList(1, 2))), 64, 0.18, app.selects.mobile.ml.LearnedTaste.Proof(51, 64)), insets, {}, {}, {}) }
     }
 
     @Test
@@ -847,9 +847,12 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "+night") fun cleanReplacedDark() = replaced("clean-replaced-dark")
 
-    private fun clearedShot(name: String) {
+    @Test fun cleanClearedChosen() = clearedShot("clean-cleared-chosen", some = true)
+
+    private fun clearedShot(name: String, some: Boolean = false) {
         val state = glassCleanState()
-        cleanShot(name, state.space.cleared.map { it.asPhoto() }) { pad -> ClearedScreen(state.space.cleared, pad, {}) {} }
+        val chosen = if (some) state.space.cleared.take(2).map { it.id }.toSet() else emptySet()
+        cleanShot(name, state.space.cleared.map { it.asPhoto() }) { pad -> ClearedScreen(state.space.cleared, pad, {}, start = chosen) }
     }
 
     /**
@@ -1070,7 +1073,7 @@ class ScreenshotTest {
         val (album, _) = selectionTrip()
         val all = album.photos
         reprime(all.take(6))
-        pushedShot(name) { pad -> TasteDoneScreen(TasteOutcome(all.take(3), all.subList(3, 5), 24, 0.18), pad, {}, {}) }
+        pushedShot(name) { pad -> TasteDoneScreen(TasteOutcome(listOf(TasteChange("Rome", all.take(3), all.subList(3, 6)), TasteChange("Ladakh", all.take(1), all.subList(1, 2))), 64, 0.18, app.selects.mobile.ml.LearnedTaste.Proof(51, 64)), pad, {}, {}, {}) }
     }
 
     @Test fun glassTasteDoneLight() = glassTasteDone("taste-done-light")

@@ -32,7 +32,7 @@ object Covers {
             best.indices.associate { i ->
                 val p = best[i].photo
                 val s = sig[i]
-                var v = 0.3 * known(taste[i]) + 0.2 * known(aes[i]) + 0.3 * known(comp[i]) + 0.2 * known(sharp[i])
+                var v = 0.4 * known(taste[i]) + 0.5 * known(aes[i]) + 0.3 * known(comp[i]) + 0.1 * known(sharp[i])
                 val role = Roles.role(s)
                 val view = s != null && (s.has("landscape") || s.has("city"))
                 v +=
@@ -41,13 +41,13 @@ object Covers {
                         "owner" -> 0.25
                         "people" -> 0.15
                         "animal" -> 0.0
-                        "food", "detail" -> -0.5
+                        "food", "detail" -> -0.7
                         "utility" -> -1.0
                         else -> -0.1
                     }
                 // A portrait earns its place: whole faces, eyes open.
                 if (Roles.hasFaces(s)) v += 0.6 * (Roles.people(s, eyes = true) - 0.8)
-                if (Selection.soft(p, s)) v -= 1.5
+                if (Selection.soft(p, s)) v -= 2.0
                 if ((p.clipped ?: 0.0) > 0.4) v -= 0.3
                 // Cards are wide: an upright photo loses most of itself there.
                 if (p.aspect > 0 && p.aspect < 1) v -= 0.1

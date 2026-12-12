@@ -4,13 +4,19 @@ import app.selects.mobile.ml.LearnedTaste
 import kotlin.math.abs
 
 /** A handful of photos from one trip, shown together: "Tap the ones you like." */
-data class TasteRound(val tripKey: String, val photos: List<Photo>)
+data class TasteRound(val tripKey: String, val photos: List<Photo>, val title: String = "")
 
 /** The owner's answer to one round: the photos they tapped; the rest were passed over. */
 data class TasteAnswer(val round: TasteRound, val liked: Set<Long>)
 
-/** What a session changed in a trip's Best: photos that moved in and out, and the new blend weight. */
-data class TasteOutcome(val added: List<Photo>, val removed: List<Photo>, val answers: Int, val weight: Double)
+/** What a session changed in one trip's Best. */
+data class TasteChange(val title: String, val added: List<Photo>, val removed: List<Photo>)
+
+/** What a session changed, in every trip, and how well the app knows the owner's taste by now. */
+data class TasteOutcome(val changes: List<TasteChange>, val answers: Int, val weight: Double, val proof: LearnedTaste.Proof? = null) {
+    val swapped: Int
+        get() = changes.sumOf { maxOf(it.added.size, it.removed.size) }
+}
 
 /**
  * Picks the photos that teach the most, and turns answers and decisions into labels for
@@ -36,7 +42,8 @@ object TasteRounds {
 
     /**
      * Up to [count] rounds from one trip. Every photo is decent (no rejects, failures, burst
-     * siblings or documents) and near the Best cutoff, where an answer changes something. A round
+     * siblings or documents). A round mixes photos near the Best cutoff, where an answer changes
+     * something, with clearly stronger and weaker ones: all alike in rank, they would teach little. It
      * holds one kind of photo, all clearly different shots, and no photo comes up twice. Photos in
      * [seen] were answered before and wait until nothing else is left.
      */
@@ -58,8 +65,13 @@ object TasteRounds {
         if (eligible.size < MIN) return emptyList()
         val cutoff = eligible.filter { sorted[it].id in bestIds && verdictOf[sorted[it].id]?.yours != true }.minOfOrNull { model.g[it] }
             ?: eligible.map { model.g[it] }.sorted()[eligible.size / 2]
+        fun mixed(list: List<Int>): List<Int> {
+            val near = list.sortedWith(compareBy<Int> { abs(model.g[it] - cutoff) }.thenBy { it })
+            val top = list.sortedWith(compareByDescending<Int> { model.g[it] }.thenBy { it })
+            return (near.indices).flatMap { listOf(near[it], top[it], top[top.size - 1 - it]) }.distinct()
+        }
         val byKind =
-            eligible.sortedWith(compareBy<Int> { if (sorted[it].id in seen) 1 else 0 }.thenBy { abs(model.g[it] - cutoff) }.thenBy { it })
+            eligible.groupBy { sorted[it].id in seen }.toSortedMap().values.flatMap(::mixed)
                 .groupBy { kindClass(Roles.kind(model.role[it], signals[sorted[it].id])) }
                 .values.map { it.toMutableList() }
         fun alike(a: Int, b: Int): Boolean {
@@ -93,14 +105,30 @@ object TasteRounds {
     /** Fewer photos than this make no choice. */
     private const val MIN = 3
 
-    /** Rounds drawn from several trips in turn (Settings: the most recent trips first). */
+    /**
+     * Rounds from as many trips as there are screens. Trips the owner was never asked about come
+     * first, then those asked about least; among equals they are spread over the years rather than
+     * taken from the newest. A trip with too little to choose from leaves its place to the next.
+     */
     fun across(trips: List<Pair<String, TripCull>>, count: Int = SESSION, seen: Set<Long> = emptySet()): List<TasteRound> {
-        val per = trips.map { (key, cull) -> pick(key, cull, count, seen = seen) }.filter { it.isNotEmpty() }
+        val byTime = trips.sortedBy { (_, c) -> c.verdicts.maxOfOrNull { it.photo.taken } ?: 0L }
+        fun asked(c: TripCull) = c.verdicts.count { it.photo.id in seen }
+        val order = byTime.indices.sortedWith(compareBy<Int> { asked(byTime[it].second) }.thenBy { Integer.reverse(it).toUInt() }.thenBy { it })
+        val rounds = HashMap<Int, List<TasteRound>>()
         val out = ArrayList<TasteRound>()
-        var i = 0
-        while (out.size < count && per.any { i < it.size }) {
-            per.forEach { list -> if (i < list.size && out.size < count) out += list[i] }
-            i++
+        var turn = 0
+        while (out.size < count) {
+            var any = false
+            for (i in order) {
+                if (out.size >= count) break
+                val list = rounds.getOrPut(i) { byTime[i].let { (key, c) -> pick(key, c, count, seen = seen) } }
+                if (turn < list.size) {
+                    out += list[turn]
+                    any = true
+                }
+            }
+            if (!any) break
+            turn++
         }
         return out
     }
@@ -117,7 +145,7 @@ object TasteRounds {
             val own = a.round.photos.map { it.id }.filter { it !in a.liked }
             val others = own.ifEmpty { passed }
             if (others.isEmpty()) continue
-            for (id in a.round.photos.map { it.id }.filter { it in a.liked }) repeat(minOf(AGAINST, others.size)) { out += LearnedTaste.Label(id, others[turn++ % others.size], LIKE_WEIGHT) }
+            for (id in a.round.photos.map { it.id }.filter { it in a.liked }) repeat(minOf(AGAINST, others.size)) { out += LearnedTaste.Label(id, others[turn++ % others.size], LIKE_WEIGHT, screen = a.round.photos.minOf { it.id }) }
         }
         return out
     }
@@ -144,12 +172,12 @@ object TasteRounds {
         }
     }
 
-    /** Best before and after, as photos that moved in and out. */
-    fun outcome(before: TripCull?, after: TripCull?, answers: Int, weight: Double): TasteOutcome {
+    /** Best before and after, as photos that moved in and out; null when nothing did. */
+    fun change(title: String, before: TripCull?, after: TripCull?): TasteChange? {
         val was = before?.best.orEmpty().map { it.photo }
         val now = after?.best.orEmpty().map { it.photo }
         val wasIds = was.mapTo(HashSet()) { it.id }
         val nowIds = now.mapTo(HashSet()) { it.id }
-        return TasteOutcome(now.filter { it.id !in wasIds }, was.filter { it.id !in nowIds }, answers, weight)
+        return TasteChange(title, now.filter { it.id !in wasIds }, was.filter { it.id !in nowIds }).takeIf { it.added.isNotEmpty() || it.removed.isNotEmpty() }
     }
 }

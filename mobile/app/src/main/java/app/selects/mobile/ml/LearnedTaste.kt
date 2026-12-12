@@ -22,9 +22,9 @@ import kotlin.math.sqrt
 object LearnedTaste {
     /** Scalars appended to the embedding (see [features]). */
     const val EXTRA = 5
-    /** No influence on Best below this many answers; full influence ([MAX_WEIGHT]) by [FULL_AT]. */
-    const val MIN_LABELS = 10
-    const val FULL_AT = 50
+    /** No influence on Best below this many answers (a like gives two); at most [MAX_WEIGHT], from [FULL_AT] on. */
+    const val MIN_LABELS = 20
+    const val FULL_AT = 100
     const val MAX_WEIGHT = 0.35
     /** A decision counts as a quarter of an answer towards the ramp. */
     const val WEAK_SHARE = 0.25
@@ -33,13 +33,18 @@ object LearnedTaste {
     const val STEPS = 300
 
     /** One preference: [winner] over [loser], or a tie ([tie]: "Both" or "Neither"). */
-    data class Label(val winner: Long, val loser: Long, val weight: Double = 1.0, val tie: Boolean = false)
+    data class Label(val winner: Long, val loser: Long, val weight: Double = 1.0, val tie: Boolean = false,
+        /** Answers given on one screen share this; 0 when it is not known (older answers). */
+        val screen: Long = 0)
 
     /** A fitted preference. [answers] strong comparisons, [decisions] weak pairs it was fitted on. */
-    class Model(val w: FloatArray, val answers: Int, val decisions: Int) {
-        /** Share of keepability the learned score takes, 0 below [MIN_LABELS] answers. */
+    class Model(val w: FloatArray, val answers: Int, val decisions: Int, val proof: Proof = PROVED) {
+        /**
+         * Share of keepability the learned score takes: 0 below [MIN_LABELS] answers, and only as
+         * much as it has proved ([Proof.trust]). Taps that follow no taste change nothing.
+         */
         val weight: Double
-            get() = ramp(answers + WEAK_SHARE * decisions)
+            get() = ramp(answers + WEAK_SHARE * decisions) * proof.trust
 
         fun score(x: FloatArray): Double {
             if (x.size != w.size) return Double.NaN
@@ -49,6 +54,56 @@ object LearnedTaste {
         }
 
         fun score(s: PhotoSignals?): Double? = s?.let(::features)?.let(::score)?.takeIf { it.isFinite() }
+    }
+
+    /** Of [asked] choices the owner made on screens the model had not seen, it would have made [right] as they did. */
+    data class Proof(val right: Int, val asked: Int) {
+        /** 0 for guessing, 1 from about 8 in 10. A few choices prove little, so they count towards guessing. */
+        val trust: Double
+            get() = (((right + DOUBT / 2) / (asked + DOUBT) - 0.5) / 0.3).coerceIn(0.0, 1.0)
+    }
+
+    private const val DOUBT = 20.0
+    internal val PROVED = Proof(1000, 1000)
+    private const val FOLDS = 5
+
+    /**
+     * Holds back a fifth of the screens at a time, learns from the rest and lets the model choose on
+     * those held back. Photos that were compared with each other belong to one screen. The first
+     * [strong] labels are answers; the rest are decisions, which take part in learning as they do in
+     * the model itself, except those about a photo that is held back.
+     */
+    internal fun prove(pairs: List<Pair<FloatArray, FloatArray>>, labels: List<Label>, strong: Int = labels.size): Proof {
+        val answers = labels.take(strong)
+        val root = HashMap<Long, Long>()
+        fun find(id: Long): Long {
+            var r = id
+            while (true) r = root[r]?.takeIf { it != r } ?: return r
+        }
+        answers.forEach {
+            root[find(it.winner)] = find(it.loser)
+            // Below zero, so a screen is never taken for a photo.
+            if (it.screen != 0L) root[find(it.winner)] = find(-it.screen)
+        }
+        val screens = answers.map { find(it.winner) }
+        val fold = screens.distinct().withIndex().associate { (i, s) -> s to i % FOLDS }
+        if (fold.size < 3) return Proof(0, 0)
+        var right = 0
+        var asked = 0
+        for (f in 0 until FOLDS) {
+            val (held, others) = answers.indices.partition { fold[screens[it]] == f }
+            if (held.isEmpty() || others.isEmpty()) continue
+            val hidden = held.flatMapTo(HashSet()) { listOf(labels[it].winner, labels[it].loser) }
+            val kept = others + (strong until labels.size).filter { labels[it].winner !in hidden && labels[it].loser !in hidden }
+            val w = fit(kept.map(pairs::get), kept.map(labels::get)) ?: continue
+            for (i in held) if (!labels[i].tie) {
+                var z = 0.0
+                for (j in w.indices) z += w[j] * (pairs[i].first[j] - pairs[i].second[j])
+                asked++
+                if (z > 0) right++
+            }
+        }
+        return Proof(right, asked)
     }
 
     /** 0 below [MIN_LABELS], rising linearly to [MAX_WEIGHT] at [FULL_AT] labels. */
@@ -133,21 +188,25 @@ object LearnedTaste {
             if (isStrong) answers++ else decisions++
         }
         val w = fit(pairs, used) ?: return null
-        return Model(w, answers, decisions)
+        return Model(w, answers, decisions, prove(pairs, used, answers))
     }
 
     // ---- Persistence: one file of weights, one of answers -------------------------------------
 
     private const val MAGIC = 0x5441_5354 // "TAST"
+    /** 2: says how well it knows the owner. An older file is learned again from the answers. */
+    private const val VERSION = 2
 
     fun save(file: File, model: Model) {
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         DataOutputStream(tmp.outputStream().buffered()).use { out ->
             out.writeInt(MAGIC)
-            out.writeInt(1)
+            out.writeInt(VERSION)
             out.writeInt(model.answers)
             out.writeInt(model.decisions)
+            out.writeInt(model.proof.right)
+            out.writeInt(model.proof.asked)
             out.writeInt(model.w.size)
             model.w.forEach(out::writeFloat)
         }
@@ -160,16 +219,17 @@ object LearnedTaste {
     fun load(file: File): Model? =
         runCatching {
             DataInputStream(file.inputStream().buffered()).use { input ->
-                if (input.readInt() != MAGIC || input.readInt() != 1) return@use null
+                if (input.readInt() != MAGIC || input.readInt() != VERSION) return@use null
                 val answers = input.readInt()
                 val decisions = input.readInt()
+                val proof = Proof(input.readInt(), input.readInt())
                 val n = input.readInt()
                 if (n !in 1..100_000) return@use null
-                Model(FloatArray(n) { input.readFloat() }, answers, decisions)
+                Model(FloatArray(n) { input.readFloat() }, answers, decisions, proof)
             }
         }.getOrNull()
 
-    /** Answers, one per line: winner, loser, tie (0/1), weight. */
+    /** Answers, one per line: winner, loser, tie (0/1), weight, screen. */
     fun appendAnswers(file: File, labels: List<Label>) {
         if (labels.isEmpty()) return
         file.parentFile?.mkdirs()
@@ -184,7 +244,7 @@ object LearnedTaste {
         }
     }
 
-    private fun lines(labels: List<Label>) = labels.joinToString("") { "${it.winner}\t${it.loser}\t${if (it.tie) 1 else 0}\t${it.weight}\n" }
+    private fun lines(labels: List<Label>) = labels.joinToString("") { "${it.winner}\t${it.loser}\t${if (it.tie) 1 else 0}\t${it.weight}\t${it.screen}\n" }
 
     fun readAnswers(file: File): List<Label> =
         if (!file.isFile) emptyList()
@@ -194,7 +254,7 @@ object LearnedTaste {
                 if (p.size < 4) return@mapNotNull null
                 val a = p[0].toLongOrNull() ?: return@mapNotNull null
                 val b = p[1].toLongOrNull() ?: return@mapNotNull null
-                Label(a, b, p[3].toDoubleOrNull() ?: 1.0, p[2] == "1")
+                Label(a, b, p[3].toDoubleOrNull() ?: 1.0, p[2] == "1", p.getOrNull(4)?.toLongOrNull() ?: 0)
             }
 
     /** Cosine between two vectors, for tests and checks. */

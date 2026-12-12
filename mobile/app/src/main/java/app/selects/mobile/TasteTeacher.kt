@@ -82,6 +82,9 @@ object TasteTeacher {
         return model
     }
 
+    /** Whether there are answers but no model that can be read: one from an older version of the app. */
+    fun outdated(context: Context) = modelFile(context).isFile && model(context) == null
+
     /** Changes whenever the model does, for cache keys. */
     fun stamp(context: Context): Long = modelFile(context).let { if (it.isFile) it.lastModified() xor it.length() else 0L }
 

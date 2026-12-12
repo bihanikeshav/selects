@@ -58,6 +58,10 @@ object Engines {
             if (accelerator != Accelerator.CPU && !qualcomm() && spec.runtime == "onnx") continue
             // The app's way to an AI chip is Qualcomm's; asking another phone for it only wastes time.
             if (accelerator == Accelerator.NPU && !qualcomm()) continue
+            if (accelerator == Accelerator.GPU && rejected(context, spec, file)) {
+                errors += "$accelerator: $DIFFERS"
+                continue
+            }
             try {
                 fun load(): Engine =
                     when (spec.runtime) {
@@ -69,7 +73,7 @@ object Engines {
                 // The first run is part of it: a driver can accept a model and still fall over running it.
                 return when (accelerator) {
                     Accelerator.NPU -> NpuGuard.compile(context, spec.id) { proven(load(), spec.input) }
-                    Accelerator.GPU -> NpuGuard.compile(context, spec.id + NpuGuard.GPU) { proven(load(), spec.input) }
+                    Accelerator.GPU -> NpuGuard.compile(context, spec.id + NpuGuard.GPU) { agreed(context, spec, file, proven(load(), spec.input)) }
                     Accelerator.CPU -> load()
                 }
             } catch (error: Throwable) {
@@ -87,13 +91,76 @@ object Engines {
     /** [engine] after one run on an empty input; closed again when that fails. */
     private fun proven(engine: Engine, input: InputSpec): Engine =
         try {
-            if (input.kind == "tokens") engine.runTokens(IntArray(input.length.coerceAtLeast(1)))
-            else if (input.width > 0 && input.height > 0) engine.run(FloatArray(3 * input.width * input.height) { 0.5f })
+            val answer =
+                if (input.kind == "tokens") engine.runTokens(IntArray(input.length.coerceAtLeast(1)))
+                else if (input.width > 0 && input.height > 0) engine.run(FloatArray(3 * input.width * input.height) { 0.5f })
+                else null
+            check(answer == null || answer.all { it.isFinite() }) { "Its answers are not numbers" }
             engine
         } catch (error: Throwable) {
             runCatching { engine.close() }
             throw error
         }
+
+    /**
+     * Graphics chips differ, and one can run a model fast and answer nonsense. The first time a model
+     * runs on this phone's, its answer to a made-up picture is held against the main processor's. The
+     * verdict is kept for as long as the model's file stays the same.
+     */
+    private fun agreed(context: Context, spec: ModelSpec, file: File, engine: Engine): Engine {
+        val input = spec.input
+        if (input.kind == "tokens" || input.width <= 0 || input.height <= 0) return engine
+        val prefs = verdicts(context)
+        val key = verdictKey(spec, file)
+        try {
+            if (!prefs.contains(key)) {
+                val picture = pattern(input.width, input.height)
+                val fast = engine.run(picture)
+                val sure = LiteRtEngine.open(context, file, Accelerator.CPU).use { it.run(picture) }
+                prefs.edit().putBoolean(key, agree(fast, sure)).apply()
+            }
+            check(prefs.getBoolean(key, false)) { DIFFERS }
+            return engine
+        } catch (error: Throwable) {
+            runCatching { engine.close() }
+            throw error
+        }
+    }
+
+    private const val DIFFERS = "Its answers differ from the main processor's"
+
+    private fun verdicts(context: Context) = context.applicationContext.getSharedPreferences("answers", Context.MODE_PRIVATE)
+
+    private fun verdictKey(spec: ModelSpec, file: File) = "${spec.id}|${spec.version}|${file.length()}"
+
+    /** Found wanting before: not even loaded again. */
+    private fun rejected(context: Context, spec: ModelSpec, file: File) = !verdicts(context).getBoolean(verdictKey(spec, file), true)
+
+    /** Slopes, stripes and blocks of colour: something for every part of a model to react to. */
+    internal fun pattern(width: Int, height: Int) =
+        FloatArray(3 * width * height) { i ->
+            val p = i % (width * height)
+            val x = p % width / width.toFloat()
+            val y = p / width / height.toFloat()
+            when (i / (width * height)) {
+                0 -> x
+                1 -> if ((x * 8).toInt() % 2 == (y * 8).toInt() % 2) 0.85f else 0.15f
+                else -> (0.5 + 0.5 * kotlin.math.sin(40.0 * x * y)).toFloat()
+            }
+        }
+
+    /** The same answer, give or take what half-precision numbers cost. A short answer is compared value by value, a long one by how far it is off as a whole, in direction and in size. */
+    internal fun agree(fast: FloatArray, sure: FloatArray): Boolean {
+        if (fast.size != sure.size || fast.any { !it.isFinite() }) return false
+        if (fast.size < 16) return fast.indices.all { kotlin.math.abs(fast[it] - sure[it]) <= 0.05f * maxOf(1f, kotlin.math.abs(sure[it])) }
+        var off = 0.0
+        var size = 0.0
+        for (i in fast.indices) {
+            off += (fast[i].toDouble() - sure[i]).let { it * it }
+            size += sure[i].toDouble() * sure[i]
+        }
+        return kotlin.math.sqrt(off) <= 0.25 * kotlin.math.sqrt(size)
+    }
 
     /** Qualcomm's DSP loads its helper libraries from the app's native library folder. */
     internal fun prepareQualcomm(context: Context) {

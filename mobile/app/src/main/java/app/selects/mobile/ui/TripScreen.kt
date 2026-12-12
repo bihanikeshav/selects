@@ -148,7 +148,8 @@ fun TripScreen(
             cull?.best.orEmpty().mapNotNull { placeOf(it.photo) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(8)
         }
     fun List<Verdict>.at(): List<Verdict> = if (place == null) this else filter { placeOf(it.photo) == place }
-    val best = cull?.best.orEmpty().at()
+    // The strongest first: what opens the page is the best the trip has.
+    val best = remember(cull) { cull?.strongest.orEmpty() }.at()
     val closeCalls = cull?.closeCalls.orEmpty().at()
     val moments = cull?.moments.orEmpty()
     val needs = cull?.review.orEmpty().at()
@@ -271,7 +272,7 @@ fun TripScreen(
                     Row(Modifier.padding(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.Related)) {
                         needs.take(3).forEachIndexed { i, v ->
                             Column(Modifier.weight(1f)) {
-                                PhotoTile(v.photo, Modifier.fillMaxWidth(), aspect = 1f, shape = Corners.Card, onClick = { open(needs.map { it.photo }, i) })
+                                PhotoTile(v.photo, Modifier.fillMaxWidth(), aspect = 1f, shape = Corners.Card, sharp = true, onClick = { open(needs.map { it.photo }, i) })
                                 TileCaption(v.reason)
                             }
                         }
@@ -289,6 +290,7 @@ fun TripScreen(
                                 Modifier.weight(1f),
                                 aspect = 1f,
                                 shape = Corners.Card,
+                                sharp = true,
                                 onClick = { openBurst(i) },
                                 badge = { Badge("%,d takes".format(s.photos.size)) },
                             )
@@ -418,7 +420,7 @@ internal fun Hero(album: Album, cover: Photo?, scrolled: () -> Float, pull: () -
                 scaleY = grow
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
-        if (cover != null) Thumb(cover, photo, size = 1024)
+        if (cover != null) Thumb(cover, photo, size = 1024, sharp = true)
         else Box(photo.background(MaterialTheme.colorScheme.surfaceContainerHigh))
         // A soft wash under the status bar for the bar's buttons.
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to ground.copy(alpha = if (dark) 0.55f else 0.35f), 0.14f to Color.Transparent)))
@@ -500,6 +502,7 @@ internal fun BestCard(v: Verdict, reason: String, revealed: Boolean, onOpen: () 
         aspect = Portrait,
         shape = Corners.Card,
         size = 512,
+        sharp = true,
         onClick = onOpen,
         onLongClick = onReveal,
         overlay = if (revealed) ({ Reveal(reason, onRemove) }) else null,
@@ -542,6 +545,7 @@ private fun CloseCallCard(v: Verdict, onOpen: () -> Unit, onAdd: () -> Unit) {
             Modifier.fillMaxWidth(),
             aspect = Portrait,
             shape = Corners.Card,
+            sharp = true,
             onClick = onOpen,
             overlay = { TileAction(Icons.Outlined.Add, "Add to Best", onAdd) },
         )
@@ -653,6 +657,7 @@ private fun Coverage(
                                 Modifier.fillMaxWidth(),
                                 aspect = Portrait,
                                 shape = Corners.Card,
+                                sharp = true,
                                 onClick = { open(top.map { it.photo }, i) },
                                 overlay = { TileAction(Icons.Outlined.Add, "Add to Best", { addToBest(v.photo) }) },
                             )

@@ -49,6 +49,6 @@ Reference: [MediaStore access](https://developer.android.com/training/data-stora
 
 ## Publishing an update
 
-Raise `versionCode` and `versionName` in `app/build.gradle.kts`, build with `./gradlew assembleRelease`, then run `scripts/publish_android.sh "What is new"`. It uploads the APK and `latest.json` to the GitHub release tagged `android`. Installed apps check that file at most twice a day (and from Settings), and offer the update. The release stays a prerelease so the desktop app's own "latest" is not affected.
+Raise `versionCode` and `versionName` in `app/build.gradle.kts`, build with `./gradlew -Pphones assembleRelease`, then run `scripts/publish_android.sh "What is new"`. It uploads the APK and `latest.json` to the GitHub release tagged `android`. Installed apps check that file at most twice a day (and from Settings), and offer the update. The release stays a prerelease so the desktop app's own "latest" is not affected.
 
 Every build has to be signed with the same key, or phones refuse the update. Release builds use this computer's `~/.android/debug.keystore`: keep a copy of it.

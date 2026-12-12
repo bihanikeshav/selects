@@ -137,11 +137,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+      # The Android app has its own versions and its own release (mobile/scripts/publish_android.sh).
+      # Its newest build comes along, so the latest release has every app.
+      - name: Bring the Android app
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download android -R "$GITHUB_REPOSITORY" -p selects.apk -O selects-android.apk
       - name: Create GitHub release with artifacts
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
-          files: "*.zip"
+          files: |
+            *.zip
+            selects-android.apk
           generate_release_notes: true
           draft: false  # publish immediately, not as a draft
           prerelease: ${{ contains(inputs.release_tag || github.ref_name, '-') }}
