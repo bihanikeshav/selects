@@ -1358,4 +1358,113 @@ class ScreenshotTest {
     @Test fun storySwapLight() = storySwap("story-swap-light")
 
     @Test @Config(qualifiers = "+night") fun storySwapDark() = storySwap("story-swap-dark")
+
+    // ---- The website's pictures, from public-domain photos in SELECTS_SITE -------------------------
+
+    private class Site(val state: UiState, val place: (Photo) -> String)
+
+    private fun site(): Site {
+        val dir = System.getenv("SELECTS_SITE")?.let(::File)
+        assumeTrue(dir?.isDirectory == true)
+        val names = HashMap<Long, String>()
+        val culls = HashMap<String, TripCull>()
+        fun trip(key: String, title: String, dates: String, year: Int, start: LocalDateTime, vararg spots: Triple<String, Double, Double>): Album {
+            val files = dir!!.listFiles { f -> f.name.startsWith(key) && f.name.endsWith(".jpg") }!!.sortedBy { it.name }
+            val best =
+                files.mapIndexed { i, f ->
+                    val bitmap = BitmapFactory.decodeFile(f.path)
+                    val spot = spots[i % spots.size]
+                    Photo(
+                        id = (key.hashCode().toLong() and 0xffff) * 1000 + i, uri = "content://site/${f.name}", name = f.name, status = "ready", preview = null, score = 80,
+                        reason = null, decision = "unreviewed", error = null, taken = start.plusHours(i * 9L).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                        album = "Camera", albumId = "camera", bytes = 3_000_000, latitude = spot.second, longitude = spot.third, source = "gallery", aspect = bitmap.width.toDouble() / bitmap.height,
+                    ).also {
+                        bitmaps[it.uri] = bitmap.asImageBitmap()
+                        names[it.id] = spot.first
+                    }
+                }
+            // A real trip has hundreds of photos: the samples again, as the ones that were only kept.
+            val rest = (0 until 90 + (title.length * 37) % 160).map { i -> best[i % best.size].let { it.copy(id = it.id + 100_000L * (i + 1)) } }
+            rest.forEachIndexed { i, p -> names[p.id] = names.getValue(best[i % best.size].id) }
+            val photos = best + rest
+            val album = Album(SmartGroup("trip:$key", GroupKind.TRIP, photos, dates, dates, title), title, dates, dates, photos.take(4), year, false)
+            culls[album.key] = TripCull(best.map { Verdict(it, Pile.BEST, "One of the best of this trip") } + rest.map { Verdict(it, Pile.KEPT, "Kept") })
+            return album
+        }
+        fun journey(title: String, dates: String, year: Int, vararg stops: Album): Album {
+            val photos = stops.flatMap { it.photos }.sortedBy { it.taken }
+            val group = SmartGroup("journey:$title", GroupKind.JOURNEY, photos, dates, dates, title, stops.map { it.key }, "${stops.size} countries")
+            return Album(group, title, "$dates \u00b7 ${stops.size} countries", dates, photos.take(4), year, false).also { a -> culls[a.key] = TripCull(photos.map { Verdict(it, Pile.BEST, "One of the best of this trip") }) }
+        }
+        val jordan = trip("jordan", "Jordan", "14\u201319 Nov", 2025, LocalDateTime.of(2025, 11, 14, 9, 0), Triple("Petra", 30.33, 35.44), Triple("Wadi Rum", 29.58, 35.42), Triple("Petra", 30.33, 35.44), Triple("Wadi Rum", 29.58, 35.42))
+        val egypt = trip("egypt", "Egypt", "20\u201327 Nov", 2025, LocalDateTime.of(2025, 11, 20, 9, 0), Triple("Giza", 29.98, 31.13), Triple("Luxor", 25.70, 32.64), Triple("Luxor", 25.70, 32.64), Triple("Giza", 29.98, 31.13), Triple("Aswan", 24.09, 32.90))
+        val japan = trip("japan", "Japan", "2\u20139 Apr", 2026, LocalDateTime.of(2026, 4, 2, 9, 0), Triple("Kyoto", 34.97, 135.77), Triple("Kyoto", 34.97, 135.77), Triple("Fujinomiya", 35.22, 138.62))
+        val portugal = trip("portugal", "Portugal", "3\u20138 May", 2025, LocalDateTime.of(2025, 5, 3, 9, 0), Triple("Lisbon", 38.71, -9.14), Triple("Porto", 41.14, -8.61), Triple("Porto", 41.14, -8.61))
+        val spain = trip("spain", "Spain", "9\u201314 May", 2025, LocalDateTime.of(2025, 5, 9, 9, 0), Triple("Granada", 37.18, -3.59), Triple("Barcelona", 41.40, 2.17), Triple("Granada", 37.18, -3.59))
+        val france = trip("france", "France", "15\u201318 May", 2025, LocalDateTime.of(2025, 5, 15, 9, 0), Triple("Paris", 48.86, 2.29))
+        val ladakh = trip("ladakh", "Ladakh", "6\u201312 Sep", 2024, LocalDateTime.of(2024, 9, 6, 9, 0), Triple("Leh", 34.16, 77.58))
+        val east = journey("Middle East", "14\u201327 Nov", 2025, jordan, egypt)
+        val europe = journey("Western Europe", "3\u201318 May", 2025, portugal, spain, france)
+        val albums = listOf(japan, east, jordan, egypt, europe, portugal, spain, france, ladakh)
+        return Site(UiState(loaded = true, hasAccess = true, fullAccess = true, locationAccess = true, albums = albums, culls = culls, cleanupReady = true, peopleLoaded = true), { names[it.id].orEmpty() })
+    }
+
+    /** Each size at its real pixels, so a screen's worth of photos fits the test's small cache. */
+    private fun primeScaled(photos: List<Photo>, sizes: List<Int>) =
+        photos.distinctBy { it.uri }.forEach { p ->
+            val full = bitmaps.getValue(p.uri).asAndroidBitmap()
+            sizes.forEach { size ->
+                val k = minOf(1f, size * 1.2f / maxOf(full.width, full.height))
+                val scaled = Bitmap.createScaledBitmap(full, (full.width * k).toInt(), (full.height * k).toInt(), true)
+                Images.prime(p, scaled.asImageBitmap(), listOf(size))
+            }
+        }
+
+    private fun Site.trips() = state.albums.filter { it.group.kind == GroupKind.TRIP }
+
+    private fun siteHome(name: String, map: Boolean, scrollDp: Float = 0f) {
+        val site = site()
+        primeScaled(site.trips().map { it.photos.first() }, listOf(192, 384, 512, 720))
+        val world = WorldMap.read(java.util.zip.GZIPInputStream(File("src/main/assets/map.bin").inputStream()))
+        shellShot(name, 0, scrollDp) { pad -> AlbumsScreen(site.state, pad, {}, {}, {}, {}, {}, {}, startOnMap = map, worldMap = world) }
+    }
+
+    @Test @Config(qualifiers = "+night") fun siteTrips() = siteHome("site-trips", false)
+
+    @Test @Config(qualifiers = "+night") fun siteMap() = siteHome("site-map", true)
+
+    @Test @Config(qualifiers = "+night") fun siteTrip() {
+        val site = site()
+        val jordan = site.trips().first { it.title == "Jordan" }
+        primeScaled(jordan.photos, listOf(320, 384, 512))
+        primeScaled(jordan.photos.take(1), listOf(1024))
+        shellShot("site-trip", 0) { pad -> TripScreen(jordan, site.state.culls[jordan.key], pad, site.place, {}, { _, _ -> }, {}, {}, {}, {}) }
+    }
+
+    @Test @Config(qualifiers = "+night") fun siteStory() {
+        val site = site()
+        // The whole Middle East trip, without the repeated samples, so every frame is a different photo.
+        val trip = site.state.albums.first { it.title == "Middle East" }
+        val best = trip.photos.distinctBy { it.uri }
+        primeScaled(best, listOf(192, 384, 512))
+        val cull = TripCull(best.map { Verdict(it, Pile.BEST, "One of the best of this trip") })
+        pushedShot("site-story") { pad -> StoryScreen(trip.copy(group = trip.group.copy(photos = best)), cull, pad, site.place, {}) { _, _ -> } }
+    }
+
+    @Test @Config(qualifiers = "+night") fun siteCleanup() {
+        val site = site()
+        val p = site.trips().flatMap { it.photos.take(3) }.distinctBy { it.uri }
+        val videos = (0 until 6).map { i -> Video(9000L + i, p[i].uri, "VID_$i.mp4", (400L + i * 90) * 1024 * 1024, (40L + i * 30) * 1000, 3840, 2160, p[i].taken, "Camera", "DCIM/Camera/") }
+        fun many(from: Int, n: Int) = (0 until n).map { i -> p[(from + i % 4) % p.size].let { it.copy(id = it.id + 900_000_000L + from * 1000L + i, bytes = 4_200_000) } }
+        val groups =
+            listOf(
+                CleanupGroup(Cleanup.SIMILAR, p[0], many(0, 128)),
+                CleanupGroup(Cleanup.EXACT, p[4], many(4, 86)),
+                CleanupGroup(Cleanup.LOW_DETAIL, null, many(8, 41)),
+                CleanupGroup(Cleanup.RESAVED, p[12], many(12, 37)),
+            )
+        val state = site.state.copy(albumCleanup = groups, space = Space(loaded = true, bigVideos = videos), savedTotal = 3_900_000_000)
+        primeScaled(p, listOf(192, 240, 256, 320, 384))
+        shellShot("site-cleanup", 2) { pad -> CleanupScreen(state, pad, {}, {}, {}, openKind = { _, _ -> }) }
+    }
 }
