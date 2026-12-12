@@ -595,6 +595,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 withContext(Dispatchers.IO) {
                     val access = MediaAccess.videos(app)
                     val videos = if (access) Videos.list(app) else emptyList()
+                    runCatching { VideoPlace.repair(app) }
                     val replaced = Replacements.all(app)
                     // Originals already gone (trashed here or elsewhere) are forgotten. Video ids are
                     // MediaStore's, RAW ids are Selects' own photo rows: each is checked against its own list.

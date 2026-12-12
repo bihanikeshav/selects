@@ -29,6 +29,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import java.io.File
+import java.io.RandomAccessFile
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -72,6 +73,12 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                 }
             }
             if (ok && out.length() > 0) {
+                withContext(Dispatchers.IO) {
+                    VideoPlace.read(applicationContext, video.uri)?.let { place ->
+                        val carried = runCatching { RandomAccessFile(out, "rw").use { VideoPlace.put(it.channel, it.channel, place) } }.getOrDefault(false)
+                        if (!carried) Log.w(TAG, "${video.name}: the copy has no place")
+                    }
+                }
                 val name = if (cuts != null) video.name.substringBeforeLast('.') + " cut.mp4" else Videos.copyName(video.name, to)
                 val copy = withContext(Dispatchers.IO) { publish(applicationContext, video, out, name) }
                 // A cut keeps only part of the video: recorded apart, so its original is never cleared with the shrunk ones.
