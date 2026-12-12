@@ -232,15 +232,16 @@ object GoogleBatches {
 
     // ---- Folders -------------------------------------------------------------------------------
 
-    /** Restored (while a batch is open) and DCIM/Selects join the albums, once each: turning one off in Folders lasts. */
+    /** Restored joins the albums while a batch is open. DCIM/Selects joins once: turning it off in Folders lasts. */
     fun track(context: Context, entries: List<MediaEntry>, tracked: Set<String>): Set<String> {
         val open = read(context).batch != null
-        val mine = entries.filter { kept(it.relativePath) || (open && restored(it.relativePath)) }.mapTo(HashSet()) { it.albumId }
         val prefs = context.getSharedPreferences("google", Context.MODE_PRIVATE)
         val known = prefs.getStringSet("folders", emptySet()).orEmpty()
-        val fresh = mine - known
+        val selects = entries.filter { kept(it.relativePath) }.mapTo(HashSet()) { it.albumId } - known
+        // An open batch cannot be sorted without Restored, whatever was chosen before.
+        val fresh = selects + (if (open) entries.filter { restored(it.relativePath) }.mapTo(HashSet()) { it.albumId } - tracked else emptySet())
         if (fresh.isEmpty()) return tracked
-        prefs.edit().putStringSet("folders", known + fresh).apply()
+        prefs.edit().putStringSet("folders", known + selects).apply()
         return (tracked + fresh).also { Folders.setTracked(context, it) }
     }
 }

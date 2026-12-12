@@ -108,7 +108,8 @@ object MediaAccess {
                     it.last().toLongOrNull() != null
             }
 
-    fun images(context: Context): List<MediaEntry> {
+    /** Every photo in the gallery, or those [where] selects. */
+    fun images(context: Context, where: String? = null): List<MediaEntry> {
         val collection =
             if (Build.VERSION.SDK_INT >= 29)
                 MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -126,7 +127,7 @@ object MediaAccess {
                 if (Build.VERSION.SDK_INT >= 29) arrayOf(MediaStore.MediaColumns.RELATIVE_PATH)
                 else arrayOf(MediaStore.MediaColumns.DATA)
         return context.contentResolver
-            .query(collection, columns, null, null, "${MediaStore.Images.Media._ID} ASC")
+            .query(collection, columns, where, null, "${MediaStore.Images.Media._ID} ASC")
             ?.use { c ->
                 buildList {
                     while (c.moveToNext()) {

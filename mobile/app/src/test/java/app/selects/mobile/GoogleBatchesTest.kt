@@ -181,4 +181,19 @@ class GoogleBatchesTest {
         assertTrue(AlbumSources.camera(restored) && AlbumSources.camera(kept))
         assertFalse(AlbumSources.camera(story))
     }
+
+    @Test
+    fun theFoldersJoinTheAlbums() {
+        fun entry(path: String, id: String) = MediaEntry("content://media/external/images/media/$id", "a.jpg", 1, path.trimEnd('/').substringAfterLast('/'), id, 1, 1, relativePath = path)
+        val entries = listOf(entry("DCIM/Camera/", "1"), entry("DCIM/Restored/", "2"), entry("DCIM/Selects/", "3"))
+        context.getSharedPreferences("google", 0).edit().clear().commit()
+        GoogleBatches.write(context, GoogleBatches.Saved())
+        assertEquals(setOf("1", "3"), GoogleBatches.track(context, entries, setOf("1")))
+        // Turned off by the owner: it stays off.
+        assertEquals(setOf("1"), GoogleBatches.track(context, entries, setOf("1")))
+        // A batch needs Restored every time, even if it was turned off in between.
+        GoogleBatches.write(context, GoogleBatches.Saved(batch))
+        repeat(2) { assertEquals(setOf("1", "2"), GoogleBatches.track(context, entries, setOf("1"))) }
+        GoogleBatches.write(context, GoogleBatches.Saved())
+    }
 }

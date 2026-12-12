@@ -58,6 +58,8 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<GoogleUi> = mutable
     private var verdicts: Map<Long, Verdict> = emptyMap()
     private var lastCount = -1
+    /** The count and time of the last reading asked for, so files that cannot be read are not asked for over and over. */
+    private var asked = 0 to 0L
     private var kept = 0
     private var freed = 0L
     /** What Android is being asked right now, and what is still to ask. */
@@ -78,7 +80,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
         saved.batch?.let { save(saved.copy(batch = edit(it))) }
     }
 
-    private fun images() = MediaAccess.images(context).filter { GoogleBatches.restored(it.relativePath) }
+    private fun images() = MediaAccess.images(context, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE '%Restored/'").filter { GoogleBatches.restored(it.relativePath) }
 
     /** Starts a batch. What Restored already holds stays out of it unless [include]. */
     fun start(month: YearMonth?, include: Boolean, scan: () -> Unit) =
@@ -120,7 +122,11 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
             }
         val unread = if (batch == null) 0 else photos.count { it.uri !in known }
         mutable.update { it.copy(arrived = photos.size, bytes = photos.sumOf { p -> p.bytes }, videos = videos, unread = unread, free = free) }
-        if (unread > 0 && !busy && photos.size == lastCount) scan()
+        val time = System.currentTimeMillis()
+        if (unread > 0 && !busy && photos.size == lastCount && (asked.first != photos.size || time - asked.second > 60_000)) {
+            asked = photos.size to time
+            scan()
+        }
         lastCount = photos.size
     }
 
