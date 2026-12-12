@@ -128,14 +128,14 @@ class OldAndroidTest {
     /** The smaller copy stands where the original stood: same folder, same moment, same place. */
     @Test
     fun aSmallerCopyKeepsTheDateAndPlace() {
-        val bytes = instrumentation.context.assets.open("dated.mp4").use { it.readBytes() }
         val taken = 1_741_770_930_000 // As in the file: 12 March 2025, 09:15:30.
         // Put there by someone else, like the camera's: Android hides the place of such a file.
         val file0 = "dated-${System.nanoTime()}.mp4"
-        val here = File(context.getExternalFilesDir(null), file0).apply { writeBytes(bytes) }
         fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
         shell("mkdir -p /sdcard/DCIM/Camera")
-        shell("cp ${here.path} /sdcard/DCIM/Camera/$file0")
+        // scripts/old_android_check.sh puts it there: the shell may not read the app's own folder.
+        shell("cp /data/local/tmp/dated.mp4 /sdcard/DCIM/Camera/$file0")
+        assertTrue("copied", file0 in shell("ls /sdcard/DCIM/Camera"))
         android.media.MediaScannerConnection.scanFile(context, arrayOf("/storage/emulated/0/DCIM/Camera/$file0"), null, null)
         eventually("the video in the gallery") { Videos.list(context).any { it.name == file0 && it.durationMs > 0 && it.width > 0 } }
         val original = Videos.list(context).first { it.name == file0 }

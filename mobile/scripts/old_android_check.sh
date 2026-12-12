@@ -9,8 +9,10 @@ trap 'adb logcat -d > "$OUT/logcat.txt" || true' EXIT
 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb push app/src/androidTest/assets/dated.mp4 /data/local/tmp/dated.mp4
 adb logcat -c
 adb shell am instrument -w -e class "$APP.OldAndroidTest" "$APP.test/androidx.test.runner.AndroidJUnitRunner" | tee "$OUT/tests.txt"
+adb logcat -d -s VIDEOPLACE | tee "$OUT/place.txt"
 adb pull "/sdcard/Android/data/$APP/files/home.png" "$OUT/home-debug.png" || true
 for i in 0 1 2; do adb pull "/sdcard/Android/data/$APP/files/reel-$i.png" "$OUT/" || true; done
 grep -q "^OK (" "$OUT/tests.txt"
