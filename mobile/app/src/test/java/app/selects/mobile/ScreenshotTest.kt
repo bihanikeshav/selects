@@ -561,17 +561,6 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "+night") fun foldedDark() = foldedShot("folded-dark")
 
-    private fun visitedShot(name: String) {
-        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        Visited.save(context, setOf(PlaceId("NP"), PlaceId("IN", "Kerala"), PlaceId("FR")))
-        val map = WorldMap.read(java.util.zip.GZIPInputStream(File("src/main/assets/map.bin").inputStream()))
-        shellShot(name, 0) { pad -> app.selects.mobile.ui.VisitedScreen(journeyState(), pad, {}, map) }
-    }
-
-    @Test fun visitedLight() = visitedShot("visited-light")
-
-    @Test @Config(qualifiers = "+night") fun visitedDark() = visitedShot("visited-dark")
-
     @Test @Config(qualifiers = "+night") fun mapDark() = mapShot("map-dark")
 
     /** The owner's own trips, without their photos: checks the list and the map at real size. Needs SELECTS_DB. */

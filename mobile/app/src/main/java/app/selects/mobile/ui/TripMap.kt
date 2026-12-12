@@ -181,8 +181,6 @@ fun TripMapView(
     head: @Composable () -> Unit,
     /** The outlines, when already at hand (tests); otherwise read in the background. */
     preloaded: WorldMap? = null,
-    /** The whole travel record, as a list. */
-    openVisited: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -414,8 +412,7 @@ fun TripMapView(
                 Row(
                     Modifier.align(Alignment.BottomCenter)
                         .glass(Corners.Pill)
-                        .clickable(role = Role.Button, onClickLabel = "Places you've been", onClick = openVisited)
-                        .padding(start = Space.m, end = Space.xs, top = Space.xs, bottom = Space.xs),
+                        .padding(horizontal = Space.m, vertical = Space.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -424,7 +421,6 @@ fun TripMapView(
                         color = scheme.onSurface,
                         maxLines = 1,
                     )
-                    RowChevron()
                 }
             } else
                 LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {

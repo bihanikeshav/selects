@@ -105,7 +105,6 @@ fun AlbumsScreen(
     resume: () -> Unit,
     openHomeTowns: () -> Unit = openSettings,
     openEveryday: () -> Unit = {},
-    openVisited: () -> Unit = {},
     /** An update waiting, or downloading; nothing otherwise. */
     notice: (@Composable () -> Unit)? = null,
     startOnMap: Boolean = false,
@@ -203,7 +202,6 @@ fun AlbumsScreen(
                             )
                         }
                     )
-                add(HomeItem("visited", null) { ListRow("Places you've been", subtitle = "Your travel record", leading = { RowIcon(Icons.Outlined.Place) }, onClick = openVisited) })
             }
         }
     }
@@ -227,7 +225,6 @@ fun AlbumsScreen(
             TripMapView(
                 trips = remember(state.albums) { state.albums.filter { it.group.kind == GroupKind.TRIP } },
                 albums = state.albums,
-                openVisited = openVisited,
                 journeys = remember(state.albums) { state.albums.filter { it.group.kind == GroupKind.JOURNEY } },
                 coverOf = { album -> glance(album, state).picks.firstOrNull() ?: album.covers.firstOrNull() },
                 contentPadding = inner,

@@ -42,13 +42,11 @@ class MapTouchTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val map = WorldMap.read(GZIPInputStream(File("src/main/assets/map.bin").inputStream()))
         val trips = listOf(trip(1, "Luxor", 25.69, 32.64), trip(2, "Delhi", 28.6, 77.2))
-        var listed = false
         compose.setContent {
-            SelectsTheme { TripMapView(trips, trips, emptyList(), { null }, PaddingValues(top = 80.dp, bottom = 100.dp), {}, {}, preloaded = map, openVisited = { listed = true }) }
+            SelectsTheme { TripMapView(trips, trips, emptyList(), { null }, PaddingValues(top = 80.dp, bottom = 100.dp), {}, {}, preloaded = map) }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("2 trips · 2 countries · 2 states").performClick()
-        assertTrue(listed)
+        compose.onNodeWithText("2 trips · 2 countries · 2 states").assertExists()
 
         // A tap, then one year and back, must not leave the map deaf to the next tap.
         fun tap(down: Float) {
