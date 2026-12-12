@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getFaceQuality } from "../api/faceQuality";
 import type { FaceQuality } from "../api/faceQuality";
 import "./CompareView.css";
+import { previewUrl } from "../api/images";
 
 /**
  * Side-by-side compare for 2-4 burst frames with SYNCED pan + zoom.
@@ -144,7 +145,7 @@ function Pane({ frame, view, quality, decision, zoomAt, panBy, onDecision }: Pan
           onError={(e) => {
             const img = e.currentTarget;
             if (img.src.includes("/api/preview/")) return;
-            img.src = `/api/preview/${frame.sha256}`;
+            img.src = previewUrl(frame.sha256);
           }}
           style={{
             transform: `translate(${view.tx * 100}%, ${view.ty * 100}%) scale(${view.s})`,

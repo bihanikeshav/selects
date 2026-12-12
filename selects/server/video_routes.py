@@ -37,6 +37,7 @@ from selects.db.models import (
 from selects.pipeline import PipelineCancelled
 from selects.server.schemas import require_sha256
 from selects.video import frames_dir_for, run_video_stage
+from selects.util import thumb_url
 
 PublishFn = Callable[[dict], None]
 
@@ -130,7 +131,7 @@ def _video_to_out(
         duration_sec=v.duration_sec,
         fps=v.fps,
         taken_at=v.taken_at.isoformat() if v.taken_at else None,
-        thumb_url=f"/api/thumb/{v.sha256}" if v.sha256 else None,
+        thumb_url=thumb_url(v.sha256) if v.sha256 else None,
         processed=v.processed_at is not None,
         sharpness=v.sharpness,
         exposure=v.exposure,

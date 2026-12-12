@@ -21,6 +21,7 @@ import EyesBadge from "../components/EyesBadge";
 import ScoresCard from "../components/ScoresCard";
 import ReviewHeaderControls from "../components/ReviewHeaderControls";
 import type { ReviewQuality, ReviewSortMode } from "../components/ReviewHeaderControls";
+import { enhanceUrl, previewUrl, resultUrl } from "../api/images";
 
 type LoadState = "loading" | "error" | "empty" | "loaded";
 
@@ -47,6 +48,14 @@ const compareSelBadgeStyle: React.CSSProperties = {
   pointerEvents: "none",
 };
 
+const SORT_KEY = "tc-review-sort";
+
+/** The order picked last time. Time by default, so shots taken together sit together. */
+function savedSort(): ReviewSortMode {
+  const saved = localStorage.getItem(SORT_KEY);
+  return saved === "aesthetic" || saved === "random" ? saved : "taken_at";
+}
+
 interface UndoEntry {
   sha: string;
   /** Verdict this session had previously recorded for the sha, if any. */
@@ -61,7 +70,7 @@ export default function BurstCull() {
   const [idx, setIdx] = useState(0);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [summary, setSummary] = useState<SwipeSummary | null>(null);
-  const [sortMode, setSortMode] = useState<ReviewSortMode>("aesthetic");
+  const [sortMode, setSortMode] = useState<ReviewSortMode>(savedSort);
   // Quality filter: restrict the review queue to photos with a given issue so
   // they can be looked at and rejected fast.
   const [quality, setQuality] = useState<ReviewQuality>(null);
@@ -180,6 +189,8 @@ export default function BurstCull() {
       });
     return () => { cancelled = true; };
   }, [sortMode, quality]);
+
+  useEffect(() => localStorage.setItem(SORT_KEY, sortMode), [sortMode]);
 
   // Reset moment expansion when navigating to a different photo/group.
   // compareSel is kept across idx so V / shift-click can span nearby frames.
@@ -441,7 +452,7 @@ export default function BurstCull() {
     () =>
       compareSel.map((sha, i) => ({
         sha256: sha,
-        previewUrl: `/api/editor/result/${sha}`,
+        previewUrl: resultUrl(sha),
         label: `${i + 1} · ${sha.slice(0, 8)}`,
       })),
     [compareSel],
@@ -496,8 +507,8 @@ export default function BurstCull() {
 
   const activePreviewUrl = activeShaForUrl
     ? (enhancedOn || straightenOn
-        ? `/api/enhance/${activeShaForUrl}?preset=film&grade=${enhancedOn ? "true" : "false"}&straighten=${straightenOn ? "true" : "false"}`
-        : `/api/editor/result/${activeShaForUrl}`)
+        ? enhanceUrl(activeShaForUrl, enhancedOn, straightenOn)
+        : resultUrl(activeShaForUrl))
     : "";
   const activeFilename = activeMember
     ? activeMember.sha256.slice(0, 8)
@@ -567,7 +578,7 @@ export default function BurstCull() {
                 onError={(e) => {
                   const img = e.currentTarget;
                   if (!activeShaForUrl || img.src.includes("/api/preview/")) return;
-                  img.src = `/api/preview/${activeShaForUrl}`;
+                  img.src = previewUrl(activeShaForUrl);
                 }}
                 onMouseMove={(e) => {
                   // Remember the cursor point (fraction of the un-zoomed

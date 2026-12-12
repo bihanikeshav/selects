@@ -84,8 +84,8 @@ test("real highlights keep rejected photos excluded when switching to all qualif
     await page.goto("/best/library/all");
     const initialResponse = await initial;
     expect(initialResponse.ok()).toBe(true);
-    await expect(page.locator(`img[src="/api/thumb/${keeper.sha256}"]`)).toBeVisible();
-    await expect(page.locator(`img[src="/api/thumb/${rejected.sha256}"]`)).toHaveCount(0);
+    await expect(page.locator(`img[src^="/api/thumb/${keeper.sha256}"]`)).toBeVisible();
+    await expect(page.locator(`img[src^="/api/thumb/${rejected.sha256}"]`)).toHaveCount(0);
 
     const all = page.waitForResponse((response) =>
       response.url().includes("/api/curate?") && !new URL(response.url()).searchParams.has("budget"));
@@ -94,8 +94,8 @@ test("real highlights keep rejected photos excluded when switching to all qualif
     expect(response.ok()).toBe(true);
     const body = await response.json();
     expect(body.photos.map((photo: { sha256: string }) => photo.sha256)).not.toContain(rejected.sha256);
-    await expect(page.locator(`img[src="/api/thumb/${keeper.sha256}"]`)).toBeVisible();
-    await expect(page.locator(`img[src="/api/thumb/${rejected.sha256}"]`)).toHaveCount(0);
+    await expect(page.locator(`img[src^="/api/thumb/${keeper.sha256}"]`)).toBeVisible();
+    await expect(page.locator(`img[src^="/api/thumb/${rejected.sha256}"]`)).toHaveCount(0);
   } finally {
     await request.delete(`/api/swipes/${keeper.sha256}`);
     await request.delete(`/api/swipes/${rejected.sha256}`);

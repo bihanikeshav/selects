@@ -162,7 +162,7 @@ def test_thumb_url_only_for_active_library(tmp_path):
 
     (group,) = report["groups"]
     by_lib = {m["library_id"]: m for m in group["members"]}
-    assert by_lib["a"]["thumb_url"] == "/api/thumb/same"
+    assert by_lib["a"]["thumb_url"] == "/api/thumb/same?v=2"
     assert by_lib["b"]["thumb_url"] is None
 
 

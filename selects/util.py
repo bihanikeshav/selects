@@ -31,3 +31,16 @@ def utcnow() -> datetime:
     the timezone it is derived from.
     """
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# Thumbs and previews are cached by the browser for a year. Raise this when a fix
+# redraws them for files that have not changed. Keep in step with frontend/src/api/images.ts.
+IMAGE_VERSION = 2
+
+
+def thumb_url(sha256: str) -> str:
+    return f"/api/thumb/{sha256}?v={IMAGE_VERSION}"
+
+
+def preview_url(sha256: str) -> str:
+    return f"/api/preview/{sha256}?v={IMAGE_VERSION}"

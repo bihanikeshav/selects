@@ -25,6 +25,18 @@ def write_previews(
     return thumb_path, preview_path
 
 
+def same_picture(img: np.ndarray, thumb_path: Path) -> bool:
+    """Whether *thumb_path* already shows *img* the same way up."""
+    from PIL import Image
+
+    with Image.open(thumb_path) as thumb:
+        if (thumb.width > thumb.height) != (img.shape[1] > img.shape[0]):
+            return False
+        old = np.asarray(thumb.convert("L").resize((32, 32)), dtype=np.int16)
+    new = np.asarray(Image.fromarray(img).convert("L").resize((32, 32)), dtype=np.int16)
+    return float(np.abs(new - old).mean()) < 4.0
+
+
 def _resize_and_save(img: np.ndarray, long_edge: int, out_path: Path) -> None:
     from PIL import Image
 

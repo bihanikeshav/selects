@@ -17,8 +17,8 @@ const QUALITY_OPTIONS: { value: string; label: string }[] = [
 ];
 
 const SORT_OPTIONS: { value: ReviewSortMode; label: string }[] = [
-  { value: "aesthetic", label: "Best" },
   { value: "taken_at", label: "Time" },
+  { value: "aesthetic", label: "Best" },
   { value: "random", label: "Random" },
 ];
 

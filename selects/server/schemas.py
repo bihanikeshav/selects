@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Optional
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
+from selects.util import preview_url, thumb_url
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}", re.I)
 
@@ -83,8 +84,8 @@ def photo_out(photo, score=None, emb=None, **extra) -> PhotoOut:
         width=photo.width,
         height=photo.height,
         taken_at=photo.taken_at.isoformat() if photo.taken_at else None,
-        thumb_url=f"/api/thumb/{photo.sha256}",
-        preview_url=f"/api/preview/{photo.sha256}",
+        thumb_url=thumb_url(photo.sha256),
+        preview_url=preview_url(photo.sha256),
         blur=score.blur if score else None,
         exposure=score.exposure if score else None,
         faces_count=score.faces_count if score else None,

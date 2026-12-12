@@ -286,7 +286,7 @@ class TestVideoRoutes:
         sharp, black = by_sha["a" * 64], by_sha["b" * 64]
         assert sharp["dead_footage"] is False
         assert sharp["dead_footage"] is False
-        assert sharp["thumb_url"] == f"/api/thumb/{'a' * 64}"
+        assert sharp["thumb_url"] == f"/api/thumb/{'a' * 64}?v=2"
         assert sharp["sampled_frames"] >= 1
         assert black["dead_footage"] is True
         assert black["highlight_count"] == 0

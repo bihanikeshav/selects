@@ -16,7 +16,7 @@ from selects.server.schemas import (
     MomentMemberOut, MomentOut, PhotoList, QualityBucket, StatusRequest, photo_out,
     require_sha256,
 )
-from selects.util import KEEP_DECISIONS, chunked
+from selects.util import KEEP_DECISIONS, chunked, preview_url, thumb_url
 
 log = logging.getLogger(__name__)
 
@@ -293,8 +293,8 @@ def register_photos_routes(app: FastAPI, cfg: FolderConfig) -> None:
                     photo_id=p.id,
                     sha256=p.sha256,
                     rank=m.rank,
-                    thumb_url=f"/api/thumb/{p.sha256}",
-                    preview_url=f"/api/preview/{p.sha256}",
+                    thumb_url=thumb_url(p.sha256),
+                    preview_url=preview_url(p.sha256),
                     taken_at=p.taken_at.isoformat() if p.taken_at else None,
                 )
                 for m, p in member_rows
@@ -420,8 +420,8 @@ def register_photos_routes(app: FastAPI, cfg: FolderConfig) -> None:
                     "photo_id": photo.id,
                     "sha256": photo.sha256,
                     "taken_at": photo.taken_at.isoformat() if photo.taken_at else None,
-                    "thumb_url": f"/api/thumb/{photo.sha256}",
-                    "preview_url": f"/api/preview/{photo.sha256}",
+                    "thumb_url": thumb_url(photo.sha256),
+                    "preview_url": preview_url(photo.sha256),
                     "combined": iqa_f,
                     "iqa": iqa_f,
                     "ap25": None,

@@ -8,12 +8,12 @@ from sqlalchemy import delete, func, select, update
 
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
-from selects.db.models import Person, PhotoPerson, PipelineState, Photo, Video
-from selects.decode import decode
+from selects.db.models import FaceEmbedding, Person, PhotoPerson, PipelineState, Photo, Video
+from selects.decode import decode, has_rotation
 from selects.decode.video import decode_first_frame, probe
 from selects.indexer.exif import read_exif
 from selects.indexer.metadata import METADATA_VERSION
-from selects.indexer.preview import write_previews
+from selects.indexer.preview import same_picture, write_previews
 from selects.indexer.walker import FileKind, classify_paths, sha256_of, walk_supported
 from selects.util import chunked
 
@@ -64,6 +64,7 @@ def index_folder(
     total = len(files)
     added = 0
     recovered = 0
+    rotated = 0
     failed = 0
 
     Session = init_db(cfg.db_path)
@@ -104,6 +105,8 @@ def index_folder(
                     rel and (cfg.state_dir / rel).is_file() for rel in existing[3:]
                 ):
                     if (existing[2] or 0) < METADATA_VERSION:
+                        if _fix_rotation(cfg, Session, path, existing[0], sha, kind):
+                            rotated += 1
                         recovered += _backfill_photo_metadata(Session, path, existing[0], sha)
                     continue
                 photo_id = existing[0] if existing is not None else None
@@ -136,7 +139,38 @@ def index_folder(
         if on_progress:
             on_progress(total, total, f"Recovered missing metadata for {recovered} file(s)")
 
-    return added + recovered
+    if rotated:
+        log.info("Fixed the rotation of %d photo(s)", rotated)
+        if on_progress:
+            on_progress(total, total, f"Fixed the rotation of {rotated} photo(s)")
+
+    return added + recovered + rotated
+
+
+def _fix_rotation(
+    cfg: FolderConfig, Session, path: Path, photo_id: int, sha: str, kind: FileKind
+) -> bool:
+    """Redraw a preview that an earlier version turned the wrong way.
+
+    Only a photo whose picture really changes is analysed again: its scores and
+    faces were read from the sideways preview. Verdicts and edits are kept.
+    """
+    if not has_rotation(path, kind):
+        return False
+    img = decode(path, kind)
+    with session_scope(Session) as s:
+        photo = s.get(Photo, photo_id)
+        if photo is None or photo.sha256 != sha:
+            return False
+        if same_picture(img, cfg.state_dir / photo.thumb_path):
+            return False
+        write_previews(img, sha, cfg.thumbs_dir, cfg.previews_dir)
+        photo.width, photo.height = img.shape[1], img.shape[0]
+        _reset_pipeline(s, photo_id)
+        s.execute(delete(FaceEmbedding).where(FaceEmbedding.photo_id == photo_id))
+    for stale in (cfg.state_dir / "enhanced").glob(f"*/{sha}-*.jpg"):
+        stale.unlink(missing_ok=True)
+    return True
 
 
 def _backfill_photo_metadata(Session, path: Path, photo_id: int, sha: str) -> int:

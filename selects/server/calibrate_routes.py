@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import AestheticScore, Embedding, Photo, PhotoRating
-from selects.util import utcnow
+from selects.util import preview_url, thumb_url, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -87,8 +87,8 @@ def register_calibrate_routes(app: FastAPI, cfg: FolderConfig) -> None:
                     "photo_id": r[0],
                     "sha256": r[1],
                     "taken_at": r[2].isoformat() if r[2] else None,
-                    "thumb_url": f"/api/thumb/{r[1]}",
-                    "preview_url": f"/api/preview/{r[1]}",
+                    "thumb_url": thumb_url(r[1]),
+                    "preview_url": preview_url(r[1]),
                     "scores": {
                         "iqa": r[3],
                         "nima": r[4],
@@ -319,8 +319,8 @@ def register_calibrate_routes(app: FastAPI, cfg: FolderConfig) -> None:
                     "photo_id": r[0],
                     "sha256": r[1],
                     "taken_at": r[2].isoformat() if r[2] else None,
-                    "thumb_url": f"/api/thumb/{r[1]}",
-                    "preview_url": f"/api/preview/{r[1]}",
+                    "thumb_url": thumb_url(r[1]),
+                    "preview_url": preview_url(r[1]),
                     "scores": {
                         "iqa": r[3],
                         "nima": r[4],
