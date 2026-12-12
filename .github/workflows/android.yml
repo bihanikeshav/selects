@@ -22,6 +22,21 @@ jobs:
           packages: platform-tools platforms;android-36 build-tools;35.0.0
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
+      # Robolectric fetches whole Android versions by itself, without retrying. Kept between runs.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.16-28-35
+      - name: Fetch the Android versions the tests run on
+        working-directory: .
+        run: |
+          for version in 9-robolectric-4913185-2-i7 15-robolectric-13954326-i7; do
+            for attempt in 1 2 3 4 5; do
+              mvn -q -B dependency:get -Dtransitive=false -Dartifact=org.robolectric:android-all-instrumented:$version && break
+              [ "$attempt" = 5 ] && exit 1
+              sleep $((attempt * 15))
+            done
+          done
       - run: bash gradlew assembleDebug testDebugUnitTest lintDebug
       - uses: actions/upload-artifact@v4
         with:

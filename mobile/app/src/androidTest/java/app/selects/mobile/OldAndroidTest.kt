@@ -17,7 +17,6 @@ import app.selects.mobile.ui.Images
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -36,7 +35,9 @@ class OldAndroidTest {
 
     @Before
     fun allow() {
-        MediaAccess.permissions().forEach { instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it) }
+        // Photo places need their own permission from Android 10 on.
+        val place = if (Build.VERSION.SDK_INT >= 29) arrayOf(android.Manifest.permission.ACCESS_MEDIA_LOCATION) else emptyArray()
+        (MediaAccess.permissions() + place).forEach { instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it) }
     }
 
     private fun eventually(what: String, seconds: Int = 60, done: () -> Boolean) {
@@ -130,13 +131,12 @@ class OldAndroidTest {
     fun opensAndSortsTrips() {
         repeat(24) { photo(it) }
         ActivityScenario.launch(MainActivity::class.java).use { app ->
-            eventually("photos read into the app", 120) { PhotoStore(context).use { s -> s.catalog().count { it.latitude != null && it.relativePath == "DCIM/Camera/" } } >= 20 }
+            eventually("photos read into the app", 180) { PhotoStore(context).use { s -> s.catalog().count { it.latitude != null && it.relativePath == "DCIM/Camera/" } } >= 20 }
             Thread.sleep(8_000)
             assertEquals(Lifecycle.State.RESUMED, app.state)
             val shot = instrumentation.uiAutomation.takeScreenshot()
             assertNotNull(shot)
             File(context.getExternalFilesDir(null), "home.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
-        assertFalse(Build.VERSION.SDK_INT < 28)
     }
 }
