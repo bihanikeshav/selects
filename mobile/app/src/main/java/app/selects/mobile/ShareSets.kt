@@ -111,9 +111,10 @@ object ShareSets {
         return byPerson.entries
             .filter { (id, list) ->
                 val card = cards[id]
-                list.size >= minPhotos && (card == null || (!card.person.hidden && card.person.kind == null && !card.person.isMe))
+                // Only people on the People page: a face or two that matched nobody is asked about instead ([StrayCard]).
+                list.size >= minPhotos && card != null && !card.person.hidden && card.person.kind == null && !card.person.isMe
             }
-            .map { (id, list) -> FriendBundle(id, cards[id]?.person?.name ?: "P$id", cards[id], list.distinctBy { it.id }) }
+            .map { (id, list) -> FriendBundle(id, cards.getValue(id).person.name, cards[id], list.distinctBy { it.id }) }
             .sortedWith(compareByDescending<FriendBundle> { it.photos.size }.thenBy { it.personId })
     }
 

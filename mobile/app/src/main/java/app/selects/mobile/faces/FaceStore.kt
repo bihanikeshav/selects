@@ -107,6 +107,12 @@ data class Person(
 }
 
 /**
+ * A face or two that matched nobody well enough to join them: too few for People, but often someone
+ * the owner knows, seen from the side or in bad light. [likely] are the people they resemble, most alike first.
+ */
+class Stray(val person: Person, val photos: List<Long>, val likely: List<Pair<Long, Float>>)
+
+/**
  * faces.db: the app's own database for faces and people, separate from selects.db.
  *
  * - faces: one row per detected face, with a float16 identity embedding (L2-normalised).
@@ -496,7 +502,47 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
             if (pa.any { it in pb }) continue
             out += Triple(a, b, s)
         }
+        // And strays next to the person they resemble most: nowhere else could they be put together.
+        strays(null).forEach { s -> s.likely.firstOrNull()?.takeIf { it.second >= MERGE_HINT }?.let { out += Triple(it.first, s.person.id, it.second) } }
         return out.sortedByDescending { it.third }.take(limit)
+    }
+
+    /** The strays clearly seen in [photoIds] (null: in any photo), those most like someone known first. */
+    fun strays(photoIds: Collection<Long>?): List<Stray> {
+        val within = photoIds?.toHashSet()
+        val shown = people().map { it.id }.toHashSet()
+        val few = people(all = true).filter { it.id !in shown && !it.hidden && it.kind == null && it.faces in 1 until FaceClustering.MIN_FACES }.associateBy { it.id }
+        if (few.isEmpty()) return emptyList()
+        val faces = HashMap<Long, ArrayList<Face>>()
+        few.keys.chunked(900).forEach { chunk ->
+            readableDatabase.rawQuery("SELECT $faceColumns,embedding FROM faces WHERE embedding IS NOT NULL AND person_id IN (${chunk.joinToString(",")})", null).use { c ->
+                while (c.moveToNext()) face(c, true).let { faces.getOrPut(it.personId!!) { ArrayList() } += it }
+            }
+        }
+        val seen = faces.filterValues { list -> list.any { it.px >= CLEAR_FACE_PX && (within == null || it.photoId in within) } }
+        if (seen.isEmpty()) return emptyList()
+        val known = centroids().filterKeys { it in shown }
+        // Who else is in the strays' photos: one person is never in a photo twice.
+        val beside = HashMap<Long, HashSet<Long>>()
+        seen.values.flatten().map { it.photoId }.distinct().chunked(900).forEach { chunk ->
+            readableDatabase.rawQuery("SELECT photo_id,person_id FROM faces WHERE person_id IS NOT NULL AND photo_id IN (${chunk.joinToString(",")})", null).use { c ->
+                while (c.moveToNext()) beside.getOrPut(c.getLong(0)) { HashSet() } += c.getLong(1)
+            }
+        }
+        val rejected = HashSet<Pair<Long, Long>>()
+        readableDatabase.rawQuery("SELECT a,b FROM not_same", null).use { c -> while (c.moveToNext()) rejected += c.getLong(0) to c.getLong(1) }
+        return seen
+            .map { (id, list) ->
+                val first = list.first().embedding!!
+                val look = FaceClustering.unit(FloatArray(first.size) { i -> list.sumOf { it.embedding!![i].toDouble() }.toFloat() })
+                val others = list.flatMapTo(HashSet()) { beside[it.photoId].orEmpty() }
+                val likely =
+                    known.filter { (p, c) -> c.size == look.size && p !in others && (minOf(p, id) to maxOf(p, id)) !in rejected }
+                        .map { (p, c) -> p to FaceClustering.dot(look, c) }
+                        .sortedByDescending { it.second }
+                Stray(few.getValue(id), list.map { it.photoId }.distinct().filter { within == null || it in within }, likely)
+            }
+            .sortedByDescending { it.likely.firstOrNull()?.second ?: -1f }
     }
 
     /**

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -64,13 +66,16 @@ import app.selects.mobile.Album
 import app.selects.mobile.Culling
 import app.selects.mobile.FriendBundle
 import app.selects.mobile.InstaFrames
+import app.selects.mobile.PersonCard
 import app.selects.mobile.Photo
 import app.selects.mobile.PhotoRole
 import app.selects.mobile.PhotoSignals
 import app.selects.mobile.Selection
 import app.selects.mobile.ShareSets
+import app.selects.mobile.StrayCard
 import app.selects.mobile.TripCull
 import app.selects.mobile.ui.design.Badge
+import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.Carousel
 import app.selects.mobile.ui.design.CarouselWidth
@@ -337,7 +342,25 @@ fun Cropped45(photo: Photo, signals: PhotoSignals?, modifier: Modifier = Modifie
 
 /** One row per friend in the trip, opening a preview to send them their photos. */
 @Composable
-fun FriendBundlesScreen(album: Album, bundles: List<FriendBundle>, contentPadding: PaddingValues, back: () -> Unit, openBundle: (FriendBundle) -> Unit) {
+fun FriendBundlesScreen(
+    album: Album,
+    bundles: List<FriendBundle>,
+    contentPadding: PaddingValues,
+    back: () -> Unit,
+    /** Faces in the trip that matched nobody. */
+    strays: List<StrayCard> = emptyList(),
+    people: List<PersonCard> = emptyList(),
+    meId: Long? = null,
+    /** (stray, person): they are the same. */
+    isThem: (Long, Long) -> Unit = { _, _ -> },
+    isNobody: (Long) -> Unit = {},
+    openBundle: (FriendBundle) -> Unit,
+) {
+    // Answered ones leave at once; the list itself follows a moment later.
+    var answered by remember(album.key) { mutableStateOf(emptySet<Long>()) }
+    var asking by remember(album.key) { mutableStateOf<StrayCard?>(null) }
+    val open = strays.filter { it.card.person.id !in answered }
+    fun nameOf(id: Long) = if (id == meId) "you" else people.firstOrNull { it.person.id == id }?.person?.name
     val list = rememberLazyListState()
     val topInset = contentPadding.calculateTopPadding()
     GlassScaffold(
@@ -374,9 +397,67 @@ fun FriendBundlesScreen(album: Album, bundles: List<FriendBundle>, contentPaddin
                     onClick = { openBundle(b) },
                 )
             }
+            if (open.isNotEmpty()) {
+                item(key = "strays") { SectionHeader("Who is this?", count = open.size, top = Space.l) }
+                items(open.size, key = { "s" + open[it].card.person.id }) { i ->
+                    val s = open[i]
+                    val guess = s.likely.firstOrNull()?.takeIf { it.second >= GUESS }?.let { nameOf(it.first) }
+                    ListRow(
+                        if (guess == null) "Someone" else "Maybe $guess",
+                        Modifier.animateItem(),
+                        subtitle = "In %,d photo%s".format(s.photos.size, if (s.photos.size == 1) "" else "s"),
+                        leading = { FaceAvatar(s.card.cover, s.card.face, 48.dp) },
+                        onClick = { asking = s },
+                    )
+                }
+            }
+        }
+    }
+    asking?.let { s ->
+        fun answer(then: () -> Unit) {
+            answered = answered + s.card.person.id
+            asking = null
+            then()
+        }
+        GlassSheet(onDismiss = { asking = null }, title = "Who is this?") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                FaceAvatar(s.card.cover, s.card.face, 72.dp)
+                Spacer(Modifier.weight(1f))
+                SelectsButton("Nobody I know", { answer { isNobody(s.card.person.id) } }, kind = ButtonKind.Secondary, size = ButtonSize.M)
+            }
+            val order = s.likely.withIndex().associate { it.value.first to it.index }
+            val choices = people.sortedBy { order[it.person.id] ?: Int.MAX_VALUE }
+            LazyVerticalGrid(
+                GridCells.Fixed(4),
+                contentPadding = PaddingValues(horizontal = Space.Gutter, vertical = Space.s),
+                verticalArrangement = Arrangement.spacedBy(Space.m),
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                modifier = Modifier.heightIn(max = 420.dp),
+            ) {
+                items(choices.size, key = { choices[it].person.id }) { i ->
+                    val p = choices[i]
+                    Column(
+                        Modifier.clip(Corners.Thumb).clickable(role = Role.Button) { answer { isThem(s.card.person.id, p.person.id) } },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        FaceAvatar(p.cover, p.face, 56.dp)
+                        Text(
+                            if (p.person.id == meId) "You" else p.person.name,
+                            style = Selects.type.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = Space.xxs),
+                        )
+                    }
+                }
+            }
         }
     }
 }
+
+/** A stray this alike to someone gets their name as a guess: well under what joins them without asking. */
+private const val GUESS = 0.35f
 
 /** A friend's photos from the trip, all chosen to start; tap the circle to leave one out, then send. */
 @Composable

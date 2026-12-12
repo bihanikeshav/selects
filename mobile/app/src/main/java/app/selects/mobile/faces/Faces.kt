@@ -151,6 +151,9 @@ object Faces {
 
     fun similarTo(context: Context, personId: Long): List<Pair<Long, Float>> = FaceStore(context).use { it.similarTo(personId) }
 
+    /** Faces in [photoIds] too rare for People, with who they may be. */
+    fun strays(context: Context, photoIds: Collection<Long>): List<Stray> = FaceStore(context).use { it.strays(photoIds) }
+
     fun notSame(context: Context, a: Long, b: Long) = FaceStore(context).use { it.notSame(a, b) }
 
     /** Takes one face out of its person (null) or gives it to another; clustering leaves it there. */

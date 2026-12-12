@@ -549,7 +549,25 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                         val album = state.albums.firstOrNull { it.key == current.key }
                         val bundles = remember(state.culls, state.people) { state.culls[current.key]?.let { app.selects.mobile.ShareSets.friends(it, state.people, state.meId) }.orEmpty() }
                         if (album == null) LaunchedEffect(Unit) { pop() }
-                        else FriendBundlesScreen(album, bundles, insets, ::pop) { push(Route.Friend(album.key, it.personId)) }
+                        else {
+                            var strays by remember(current.key) { mutableStateOf(emptyList<app.selects.mobile.StrayCard>()) }
+                            LaunchedEffect(current.key, state.people) {
+                                strays = model.straysIn(state.culls[current.key]?.verdicts.orEmpty().filter { it.pile != app.selects.mobile.Pile.REJECTED }.map { it.photo })
+                            }
+                            FriendBundlesScreen(
+                                album,
+                                bundles,
+                                insets,
+                                ::pop,
+                                strays = strays,
+                                people = state.people,
+                                meId = state.meId,
+                                isThem = { stray, person -> model.mergePeople(person, stray) },
+                                isNobody = { model.markPeople(listOf(it), app.selects.mobile.faces.Person.STRANGER) },
+                            ) {
+                                push(Route.Friend(album.key, it.personId))
+                            }
+                        }
                     }
                     is Route.Friend -> {
                         val bundle = remember(state.culls, state.people) { state.culls[current.key]?.let { app.selects.mobile.ShareSets.friends(it, state.people, state.meId) }?.firstOrNull { it.personId == current.id } }

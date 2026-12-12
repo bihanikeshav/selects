@@ -98,6 +98,9 @@ data class TripCull(
 data class PersonCard(val person: app.selects.mobile.faces.Person, val cover: Photo?, val face: app.selects.mobile.faces.Face?)
 
 
+/** A face seen once or twice that matched nobody well enough: [likely] are people it resembles, most alike first. */
+data class StrayCard(val card: PersonCard, val photos: List<Photo>, val likely: List<Pair<Long, Float>>)
+
 /** Two people who are probably one: the owner says "same" (merge) or "different". */
 data class MergeHint(val a: PersonCard, val b: PersonCard, val similarity: Float)
 
@@ -1062,10 +1065,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         val people = persons.map(::card)
                         val hidden = hiddenPersons.map(::card)
                         val cards = people.associateBy { it.person.id }
+                        val pairs = Faces.mergeSuggestions(app)
+                        // One of a pair may be a stray, which People does not list.
+                        val strays = pairs.flatMap { listOf(it.first, it.second) }.filter { it !in cards }.distinct()
+                        val strayCards = if (strays.isEmpty()) emptyMap() else Faces.people(app, all = true).filter { it.id in strays }.associate { p -> p.id to Faces.cover(app, p.id).let { f -> PersonCard(p, f?.let { byId[it.photoId] }, f) } }
                         val usual =
-                            Faces.mergeSuggestions(app).mapNotNull { (a, b, s) ->
-                                val ca = cards[a] ?: return@mapNotNull null
-                                val cb = cards[b] ?: return@mapNotNull null
+                            pairs.mapNotNull { (a, b, s) ->
+                                val ca = cards[a] ?: strayCards[a] ?: return@mapNotNull null
+                                val cb = cards[b] ?: strayCards[b] ?: return@mapNotNull null
                                 MergeHint(ca, cb, s)
                             }
                         val follow =
@@ -1140,6 +1147,20 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val byId = catalog.associateBy { it.id }
         return runCatching { Faces.onlyPhotosOf(app, personId) }.getOrDefault(emptyList()).mapNotNull(byId::get).sortedByDescending { it.taken }
     }
+
+    /** Faces in [photos] that matched nobody, to ask who they are. */
+    suspend fun straysIn(photos: List<Photo>): List<StrayCard> =
+        withContext(Dispatchers.IO) {
+            val byId = photos.associateBy { it.id }
+            runCatching {
+                    Faces.strays(app, byId.keys).map { s ->
+                        val face = Faces.cover(app, s.person.id)
+                        val shots = s.photos.mapNotNull(byId::get).sortedBy { it.taken }
+                        StrayCard(PersonCard(s.person, face?.let { f -> byId[f.photoId] ?: catalog.firstOrNull { it.id == f.photoId } }, face), shots, s.likely)
+                    }
+                }
+                .getOrDefault(emptyList())
+        }
 
     /** Photo ids where this person appears, newest first. */
     fun photosOf(personId: Long): List<Photo> {
