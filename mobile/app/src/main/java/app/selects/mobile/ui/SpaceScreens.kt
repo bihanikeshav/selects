@@ -209,7 +209,7 @@ fun BigVideosScreen(videos: List<Video>, contentPadding: PaddingValues, back: ()
     val to = app.selects.mobile.ShrinkTo.ALL[size].copy(fps30 = fps30)
     val now = remember { System.currentTimeMillis() }
     val shown =
-        remember(videos, age, size) {
+        remember(videos, age, size, fps30) {
             val cutoff = now - AGES[age].second * 86_400_000L
             Videos.shrinkable(videos.filter { AGES[age].second == 0L || it.taken in 1 until cutoff }, to)
         }

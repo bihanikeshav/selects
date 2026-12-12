@@ -607,7 +607,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val space =
                 withContext(Dispatchers.IO) {
                     val access = MediaAccess.videos(app)
-                    val videos = if (access) Videos.list(app) else emptyList()
+                    val videos = if (access) FrameRates.on(app, Videos.list(app)) else emptyList()
                     runCatching { VideoPlace.repair(app) }
                     val replaced = Replacements.all(app)
                     // Originals already gone (trashed here or elsewhere) are forgotten. Video ids are
@@ -647,6 +647,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             mutable.update { it.copy(space = space.copy(working = it.space.working)) }
+            readFrameRates(space.videos)
+        }
+
+    /** The first time a video is seen its frame rate is read from the file, the biggest first; the sizes on show follow. */
+    private suspend fun readFrameRates(videos: List<Video>) =
+        withContext(Dispatchers.IO) {
+            FrameRates.missing(app, videos).sortedByDescending { it.bytes }.chunked(50).forEach { some ->
+                FrameRates.read(app, some)
+                mutable.update { s -> s.copy(space = s.space.copy(videos = FrameRates.on(app, s.space.videos), bigVideos = FrameRates.on(app, s.space.bigVideos))) }
+            }
         }
 
     /** Ids of the phone's favourites (starred in the gallery) among [gallery]. */
