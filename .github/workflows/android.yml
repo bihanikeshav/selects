@@ -5,6 +5,9 @@ on:
     paths: ["mobile/**", ".github/workflows/android.yml"]
   pull_request:
     paths: ["mobile/**", ".github/workflows/android.yml"]
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,6 +25,9 @@ jobs:
           packages: platform-tools platforms;android-36 build-tools;35.0.0
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # A pull request keeps what it built, so its next push only builds what changed.
+          cache-read-only: false
       # Robolectric fetches whole Android versions by itself, without retrying. Kept between runs.
       - uses: actions/cache@v4
         with:
@@ -37,7 +43,7 @@ jobs:
               sleep $((attempt * 15))
             done
           done
-      - run: bash gradlew assembleDebug testDebugUnitTest lintDebug
+      - run: bash gradlew --build-cache --parallel assembleDebug testDebugUnitTest lintDebug
       - uses: actions/upload-artifact@v4
         with:
           name: selects-android-debug
@@ -60,7 +66,10 @@ jobs:
           packages: platform-tools platforms;android-36 build-tools;35.0.0
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v4
-      - run: bash gradlew assembleDebug assembleDebugAndroidTest assembleRelease
+        with:
+          # A pull request keeps what it built, so its next push only builds what changed.
+          cache-read-only: false
+      - run: bash gradlew --build-cache --parallel assembleDebug assembleDebugAndroidTest assembleRelease
         working-directory: mobile
       - name: Let the emulator use the machine's virtualization
         run: |
