@@ -106,6 +106,9 @@ data class Person(
     fun ref() = PersonRef(id, name, isMe, known)
 }
 
+/** Photo ids without the chosen people: certainly, and perhaps. */
+class Without(val sure: List<Long>, val unsure: List<Long>)
+
 /**
  * A face or two that matched nobody well enough to join them: too few for People, but often someone
  * the owner knows, seen from the side or in bad light. [likely] are the people they resemble, most alike first.
@@ -133,6 +136,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
             // What a person is, when the owner says (statue, stranger); added after the first release.
             val hasKind = db.rawQuery("PRAGMA table_info(people)", null).use { c -> generateSequence { if (c.moveToNext()) c.getString(1) else null }.any { it == "kind" } }
             if (!hasKind) db.execSQL("ALTER TABLE people ADD COLUMN kind TEXT")
+            // The photo the owner chose for a person's face; a photo, since faces get new ids when it is read again.
+            val hasCover = db.rawQuery("PRAGMA table_info(people)", null).use { c -> generateSequence { if (c.moveToNext()) c.getString(1) else null }.any { it == "cover_photo" } }
+            if (!hasCover) db.execSQL("ALTER TABLE people ADD COLUMN cover_photo INTEGER")
         }
     }
 
@@ -409,6 +415,42 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         writableDatabase.execSQL("UPDATE people SET name=? WHERE id=?", arrayOf<Any?>(name?.trim()?.takeIf { it.isNotEmpty() }, personId))
     }
 
+    /** The owner's choice of photo for this person's face. */
+    fun setCover(personId: Long, photoId: Long) = tx {
+        execSQL("UPDATE people SET cover_photo=? WHERE id=?", arrayOf<Any>(photoId, personId))
+        refreshCountsIn(this)
+    }
+
+    /**
+     * Photos of people in which none of [chosen] was found. In [Without.sure] every face is someone
+     * else the owner can see on the People page (or hid, or called a stranger). One face that matched
+     * nobody, or someone who looks like a chosen person, is enough for [Without.unsure].
+     */
+    fun without(chosen: Set<Long>): Without {
+        if (chosen.isEmpty()) return Without(emptyList(), emptyList())
+        val all = people(all = true).associateBy { it.id }
+        val shown = people().map { it.id }.toHashSet()
+        val alike = chosen.flatMap { similarTo(it, Int.MAX_VALUE) }.mapTo(HashSet()) { it.first }
+        class Seen(var clear: Boolean = false, var chosen: Boolean = false, var doubt: Boolean = false)
+        val photos = LinkedHashMap<Long, Seen>()
+        readableDatabase.rawQuery("SELECT photo_id,person_id,px FROM faces", null).use { c ->
+            while (c.moveToNext()) {
+                val id = if (c.isNull(1)) null else c.getLong(1)
+                val person = id?.let(all::get)
+                // A statue is nobody.
+                if (person?.art == true) continue
+                val seen = photos.getOrPut(c.getLong(0)) { Seen() }
+                if (c.getInt(2) >= CLEAR_FACE_PX) seen.clear = true
+                if (id != null && id in chosen) seen.chosen = true
+                val told = person != null && (person.hidden || person.kind != null || person.id in shown)
+                if (!told || id in alike) seen.doubt = true
+            }
+        }
+        val without = photos.entries.filter { it.value.clear && !it.value.chosen }
+        val (unsure, sure) = without.partition { it.value.doubt }
+        return Without(sure.map { it.key }, unsure.map { it.key })
+    }
+
     /** Marks the owner (null clears it). Only one person is the owner. */
     fun setMe(personId: Long?) = tx {
         execSQL("UPDATE people SET is_me=0")
@@ -458,6 +500,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         if (a.number == null || (b.number != null && b.number < a.number)) b.number?.let { values.put("number", it) }
         if (a.hidden && !b.hidden) values.put("hidden", 0)
         if (values.size() > 0) db.update("people", values, "id=?", arrayOf(keep.toString()))
+        db.execSQL("UPDATE people SET cover_photo=COALESCE(cover_photo,(SELECT cover_photo FROM people WHERE id=?)) WHERE id=?", arrayOf<Any>(drop, keep))
         db.delete("people", "id=?", arrayOf(drop.toString()))
         refreshCountsIn(db)
     }
@@ -648,7 +691,8 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         db.execSQL(
             """UPDATE people SET faces=(SELECT COUNT(*) FROM faces WHERE person_id=people.id),
             photos=(SELECT COUNT(DISTINCT photo_id) FROM faces WHERE person_id=people.id),
-            cover_face_id=(SELECT id FROM faces WHERE person_id=people.id ORDER BY (yaw<0.35) DESC,px*det_score DESC LIMIT 1)"""
+            cover_face_id=COALESCE((SELECT id FROM faces WHERE person_id=people.id AND photo_id=people.cover_photo ORDER BY px DESC LIMIT 1),
+            (SELECT id FROM faces WHERE person_id=people.id ORDER BY (yaw<0.35) DESC,px*det_score DESC LIMIT 1))"""
         )
         var next =
             db.rawQuery("SELECT COALESCE(MAX(number),0) FROM people", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 } + 1

@@ -151,6 +151,10 @@ object Faces {
 
     fun similarTo(context: Context, personId: Long): List<Pair<Long, Float>> = FaceStore(context).use { it.similarTo(personId) }
 
+    fun setCover(context: Context, personId: Long, photoId: Long) = FaceStore(context).use { it.setCover(personId, photoId) }
+
+    fun without(context: Context, chosen: Set<Long>): Without = FaceStore(context).use { it.without(chosen) }
+
     /** Faces in [photoIds] too rare for People, with who they may be. */
     fun strays(context: Context, photoIds: Collection<Long>): List<Stray> = FaceStore(context).use { it.strays(photoIds) }
 

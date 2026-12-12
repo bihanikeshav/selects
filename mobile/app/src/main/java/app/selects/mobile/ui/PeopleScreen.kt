@@ -42,6 +42,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonOff
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,7 +96,10 @@ import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.PageIntro
 import app.selects.mobile.ui.design.PhotoTile
 import app.selects.mobile.ui.design.RowChevron
+import app.selects.mobile.ui.design.Chip
 import app.selects.mobile.ui.design.RowIcon
+import app.selects.mobile.ui.design.SegmentedControl
+import app.selects.mobile.ui.design.SheetButtons
 import app.selects.mobile.ui.design.SectionHeader
 import app.selects.mobile.ui.design.SelectionMark
 import app.selects.mobile.ui.design.SelectsButton
@@ -168,6 +174,7 @@ fun PeopleScreen(
     strangers: (List<Long>) -> Unit = {},
     hide: (List<Long>) -> Unit = {},
     openStrangerPhotos: () -> Unit = {},
+    openWithout: () -> Unit = {},
 ) {
     var merging by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -266,6 +273,16 @@ fun PeopleScreen(
                         subtitle = "Stories are built around you.",
                         leading = { FaceAvatar(me.cover, me.face, AvatarSize.Row) },
                         trailing = { SelectsButton("Yes", { setMe(me.person.id) }, kind = ButtonKind.Secondary, size = ButtonSize.S) },
+                    )
+                }
+            if (state.people.isNotEmpty() && !selecting)
+                item(span = { GridItemSpan(maxLineSpan) }, key = "without") {
+                    ListRow(
+                        "Clear photos without someone",
+                        Modifier.bleed().padding(top = Space.xs).animateItem(),
+                        subtitle = "Choose who matters, see the rest",
+                        leading = { RowIcon(Icons.Outlined.PersonOff) },
+                        onClick = openWithout,
                     )
                 }
             if (state.artHints.isNotEmpty() && !selecting)
@@ -508,7 +525,21 @@ fun PersonScreen(
     mark: (String) -> Unit,
     only: Int,
     openOnly: () -> Unit,
+    /** Of [photos], the ones the owner is in too. */
+    together: Set<Long> = emptySet(),
+    /** Photos of them (and of the owner, when true), best first. */
+    best: suspend (List<Photo>, Boolean) -> List<Photo> = { list, _ -> list },
+    setCover: (Photo) -> Unit = {},
+    openFlipbook: () -> Unit = {},
 ) {
+    var sort by rememberSaveable(card.person.id) { mutableIntStateOf(0) }
+    var withMe by rememberSaveable(card.person.id) { mutableStateOf(false) }
+    val some = remember(photos, together, withMe) { if (withMe) photos.filter { it.id in together } else photos }
+    var ranked by remember(some) { mutableStateOf<List<Photo>?>(null) }
+    LaunchedEffect(some, sort) { if (sort == 1 && ranked == null) ranked = best(some, withMe) }
+    // Until the best are worked out, the order stays as it was.
+    val listed = if (sort == 1) ranked ?: some else some
+    var covering by remember { mutableStateOf<Photo?>(null) }
     var renaming by remember { mutableStateOf(false) }
     var merging by remember { mutableStateOf(false) }
     var columns by remember { mutableIntStateOf(4) }
@@ -604,15 +635,45 @@ fun PersonScreen(
                             leading = { RowIcon(Icons.Outlined.Person) },
                             onClick = openOnly,
                         )
+                    if (photos.size >= app.selects.mobile.Flipbook.FEWEST && card.person.kind == null)
+                        ListRow(
+                            "Flipbook",
+                            Modifier.bleed(),
+                            subtitle = if (isMe) "Your face stays still, the years fly by" else "Their face stays still, the years fly by",
+                            leading = { RowIcon(Icons.Outlined.PlayCircle) },
+                            onClick = openFlipbook,
+                        )
+                    Row(Modifier.fillMaxWidth().padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
+                        SegmentedControl(listOf("By date", "Best first"), sort, { sort = it }, Modifier.weight(1f))
+                        if (!isMe && together.isNotEmpty()) Chip("With you", withMe, { withMe = !withMe })
+                    }
+                    Text(
+                        "Hold a photo to make it the cover.",
+                        style = Selects.type.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = Space.s),
+                    )
                 }
             }
-            items(photos.size, key = { photos[it].id }) { i ->
+            items(listed.size, key = { listed[it].id }) { i ->
                 PhotoTile(
-                    photos[i],
+                    listed[i],
                     Modifier.animateItem().pinchTile(pinch),
-                    photoModifier = Modifier.sharedPhoto(photos[i].id),
-                    onClick = { open(photos, i) },
+                    photoModifier = Modifier.sharedPhoto(listed[i].id),
+                    onClick = { open(listed, i) },
+                    onLongClick = { covering = listed[i] },
                 )
+            }
+        }
+    }
+    covering?.let { photo ->
+        GlassSheet(onDismiss = { covering = null }, title = if (isMe) "Use as your cover?" else "Use as the cover?") {
+            PhotoTile(photo, Modifier.padding(horizontal = Space.Gutter, vertical = Space.s).size(160.dp))
+            SheetButtons("Cancel", { covering = null }, "Use this photo") {
+                covering = null
+                setCover(photo)
             }
         }
     }

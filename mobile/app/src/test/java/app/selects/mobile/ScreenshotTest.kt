@@ -975,7 +975,27 @@ class ScreenshotTest {
         val card = state.people[1]
         val photos = state.albums.flatMap { it.photos }.take(24)
         reprime(photos + listOfNotNull(card.cover))
-        pushedShot(name) { pad -> PersonScreen(card, state, pad, photos, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, 6, {}) }
+        pushedShot(name) { pad -> PersonScreen(card, state, pad, photos, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, 6, {}, together = photos.take(5).map { it.id }.toSet()) }
+    }
+
+    private fun withoutShot(name: String) {
+        val state = fixture()
+        val photos = state.albums.flatMap { it.photos }.distinctBy { it.id }.take(18)
+        reprime(photos + state.people.mapNotNull { it.cover })
+        pushedShot(name) { pad -> app.selects.mobile.ui.WithoutScreen(state.people, state.people.first().person.id, pad, {}, { photos.take(14) to photos.drop(14) }, { _, _ -> }, {}) }
+    }
+
+    @Test fun withoutLight() = withoutShot("without-light")
+
+    @Test @Config(qualifiers = "+night") fun withoutDark() = withoutShot("without-dark")
+
+    @Test
+    fun flipbookLight() {
+        val state = fixture()
+        val photos = state.albums.flatMap { it.photos }.distinctBy { it.id }.take(8)
+        val face = app.selects.mobile.faces.Face(1, 1, 0.4f, 0.4f, 0.2f, 0.2f, 1f, 200, 0f, 0f, null, 1)
+        val page = Bitmap.createBitmap(405, 720, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(90, 120, 150)) }
+        pushedShot("flipbook-light") { pad -> app.selects.mobile.ui.FlipbookScreen("Tsering", pad, {}, { photos.map { app.selects.mobile.Flipbook.Page(it, face, "2024") } }, listOf(page)) }
     }
 
     @Test fun glassPersonLight() = glassPerson("person-light")

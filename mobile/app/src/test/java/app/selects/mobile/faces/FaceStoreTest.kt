@@ -275,4 +275,48 @@ class FaceStoreTest {
         assertTrue(200L in store.photosOf(palakId))
         assertTrue(store.strays(listOf(200L)).isEmpty())
     }
+
+    @Test
+    fun theOwnersCoverStaysWhateverIsReadLater() {
+        val me = identity()
+        val ids = library(listOf(me), listOf(me), listOf(me), listOf(me))
+        val id = store.people().single().id
+        val automatic = store.face(store.person(id)!!.coverFaceId!!)!!.photoId
+        val wanted = ids.first { it != automatic }
+        store.setCover(id, wanted)
+        fun cover() = store.face(store.person(id)!!.coverFaceId!!)!!.photoId
+        assertEquals(wanted, cover())
+        FaceWorker.cluster(store, refine = true)
+        assertEquals(wanted, cover())
+        // Its file went: back to the automatic choice.
+        store.forget(listOf(wanted))
+        FaceWorker.cluster(store, refine = true)
+        store.rename(id, "Me")
+        store.setKind(id, null)
+        store.moveFace(store.facesOf(id).first().id, id)
+        assertTrue(cover() != wanted)
+    }
+
+    @Test
+    fun aPhotoWithAnUnknownFaceIsNeverSurelyWithoutYou() {
+        val me = identity()
+        val friend = identity()
+        val other = identity()
+        val ids = library(
+            listOf(me), listOf(me), listOf(me, friend), listOf(me),
+            listOf(friend), listOf(friend, other), listOf(friend), listOf(other), listOf(other), listOf(other),
+        )
+        // The friend with a face nobody could place: it may be the owner from the side.
+        store.save(listOf(PhotoFaces(300, 1, listOf(newFace(like(friend)), newFace(partly(me, 0.4f), x = 0.8f))), PhotoFaces(301, 1, emptyList()), PhotoFaces(302, 1, listOf(newFace(null, px = 12)))))
+        FaceWorker.cluster(store, refine = true)
+        val people = store.peopleIn(ids)
+        val meId = people.getValue(ids[0]).single().id
+        val friendId = people.getValue(ids[4]).single().id
+        val mine = store.without(setOf(meId))
+        assertEquals(ids.subList(4, 10).toSet(), mine.sure.toSet())
+        assertEquals(listOf(300L), mine.unsure)
+        // With the friend chosen too, the photos with either stay.
+        assertEquals(ids.subList(7, 10).toSet(), store.without(setOf(meId, friendId)).sure.toSet())
+        assertTrue("nobody chosen, nothing offered", store.without(emptySet()).let { it.sure.isEmpty() && it.unsure.isEmpty() })
+    }
 }

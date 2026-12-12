@@ -84,6 +84,7 @@ fun BurstScreen(
     back: () -> Unit,
     keepOnly: (keep: Photo, others: List<Photo>) -> Unit,
     keepAll: (List<Photo>) -> Unit,
+    signals: Map<Long, app.selects.mobile.PhotoSignals> = emptyMap(),
 ) {
     var index by rememberSaveable(album.key) { mutableIntStateOf(start.coerceIn(0, (stacks.size - 1).coerceAtLeast(0))) }
     if (stacks.isEmpty() || index >= stacks.size) {
@@ -135,13 +136,13 @@ fun BurstScreen(
             label = "burst",
             modifier = Modifier.fillMaxSize().padding(inner),
         ) { i ->
-            BurstPicker(stacks[i], onShow = { shown = it })
+            BurstPicker(stacks[i], signals, onShow = { shown = it })
         }
     }
 }
 
 @Composable
-private fun BurstPicker(stack: Stack, onShow: (Int) -> Unit) {
+private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.PhotoSignals>, onShow: (Int) -> Unit) {
     val photos = stack.photos
     val pager = rememberPagerState(initialPage = photos.indexOf(stack.pick).coerceAtLeast(0)) { photos.size }
     val scope = rememberCoroutineScope()
@@ -176,8 +177,10 @@ private fun BurstPicker(stack: Stack, onShow: (Int) -> Unit) {
                 Icon(mark.first, contentDescription = null, tint = Selects.colors.link, modifier = Modifier.size(20.dp))
                 Text(mark.second, style = Selects.type.labelLarge, color = Selects.colors.link, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = Space.xxs, end = Space.xs))
             }
+            val eyes = app.selects.mobile.PeoplePicks.eyes(signals[current.id])
+            val group = if (eyes.faces >= app.selects.mobile.PeoplePicks.GROUP) "%d of %d with eyes open".format(eyes.open, eyes.faces) else null
             Text(
-                stack.why[current.id].orEmpty().joinToString(", ").ifEmpty { "Take %,d of %,d".format(page + 1, photos.size) },
+                (listOfNotNull(group) + stack.why[current.id].orEmpty().filter { group == null || "eyes" !in it.lowercase() }).joinToString(", ").ifEmpty { "Take %,d of %,d".format(page + 1, photos.size) },
                 style = Selects.type.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,

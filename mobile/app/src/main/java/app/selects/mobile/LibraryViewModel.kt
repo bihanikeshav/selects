@@ -1148,6 +1148,41 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         return runCatching { Faces.onlyPhotosOf(app, personId) }.getOrDefault(emptyList()).mapNotNull(byId::get).sortedByDescending { it.taken }
     }
 
+    /** Photos of people without any of [chosen], newest first: (surely, perhaps). Photos the owner kept, starred or protected never appear. */
+    suspend fun withoutPeople(chosen: Set<Long>): Pair<List<Photo>, List<Photo>> =
+        withContext(Dispatchers.IO) {
+            val gallery = catalog.filter { it.source == "gallery" && it.decision != "keep" }
+            val starred = favouriteIds(gallery)
+            val spared = CleanupSpared.read(app)
+            val byId = gallery.filter { it.id !in starred && !spared.has(it) }.associateBy { it.id }
+            fun photos(ids: List<Long>) = ids.mapNotNull(byId::get).sortedByDescending { it.taken }
+            runCatching { Faces.without(app, chosen).let { photos(it.sure) to photos(it.unsure) } }.getOrDefault(emptyList<Photo>() to emptyList())
+        }
+
+    /** [photos] of the people in [who], best first. */
+    suspend fun bestOf(photos: List<Photo>, who: Set<Long>): List<Photo> =
+        withContext(Dispatchers.IO) {
+            val ids = photos.mapTo(HashSet()) { it.id }
+            val signals = HashMap<Long, PhotoSignals>()
+            state.value.culls.values.forEach { c -> c.signals.forEach { (id, s) -> if (id in ids) signals[id] = s } }
+            runCatching { signals += Smarts.signals(app, photos.filter { it.id !in signals }) }
+            val faces = runCatching { Faces.facesIn(app, ids) }.getOrDefault(emptyMap())
+            PeoplePicks.best(photos, who, faces, signals)
+        }
+
+    suspend fun flipbook(personId: Long): List<Flipbook.Page> =
+        withContext(Dispatchers.IO) {
+            val photos = photosOf(personId)
+            Flipbook.pages(photos, runCatching { Faces.facesIn(app, photos.map { it.id }) }.getOrDefault(emptyMap()), personId)
+        }
+
+    fun setCover(personId: Long, photo: Photo) =
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { Faces.setCover(app, personId, photo.id) } }
+            loadPeople(art = false)
+            message("Cover photo changed")
+        }
+
     /** Faces in [photos] that matched nobody, to ask who they are. */
     suspend fun straysIn(photos: List<Photo>): List<StrayCard> =
         withContext(Dispatchers.IO) {

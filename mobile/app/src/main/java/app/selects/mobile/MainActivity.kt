@@ -132,6 +132,11 @@ private sealed interface Route {
 
     data class Person(val id: Long) : Route
 
+    /** Photos without the people who matter. */
+    data object Without : Route
+
+    data class Flipbook(val id: Long) : Route
+
     data class OnlyThem(val id: Long) : Route
 
     data class CleanKind(val kind: String, val deep: Boolean) : Route
@@ -171,6 +176,8 @@ private fun encode(route: Route) =
         Route.Search -> "search"
         Route.People -> "people"
         is Route.Person -> "person|${route.id}"
+        Route.Without -> "without"
+        is Route.Flipbook -> "flipbook|${route.id}"
         is Route.OnlyThem -> "only|${route.id}"
         is Route.CleanKind -> "clean|${if (route.deep) 1 else 0}|${route.kind}"
         is Route.Space -> "space|${route.kind}"
@@ -198,6 +205,8 @@ private fun decode(value: String): Route? {
         "search" -> Route.Search
         "people" -> Route.People
         "person" -> parts[1].toLongOrNull()?.let { Route.Person(it) }
+        "without" -> Route.Without
+        "flipbook" -> parts[1].toLongOrNull()?.let { Route.Flipbook(it) }
         "only" -> parts[1].toLongOrNull()?.let { Route.OnlyThem(it) }
         "clean" -> Route.CleanKind(parts[2], parts[1] == "1")
         "space" -> Route.Space(parts[1])
@@ -450,7 +459,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                         // The list is fixed while choosing, so decisions do not reshuffle it.
                         val stacks = remember(current.key) { state.culls[current.key]?.stacks.orEmpty() }
                         if (album == null) LaunchedEffect(Unit) { pop() }
-                        else BurstScreen(album, stacks, current.index, insets, ::pop, model::keepOnly, model::keepAll)
+                        else BurstScreen(album, stacks, current.index, insets, ::pop, model::keepOnly, model::keepAll, state.culls[current.key]?.signals.orEmpty())
                     }
                     is Route.Rejected -> {
                         val album = state.albums.firstOrNull { it.key == current.key }
@@ -601,6 +610,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             strangers = { model.markPeople(it, app.selects.mobile.faces.Person.STRANGER) },
                             hide = model::hidePeople,
                             openStrangerPhotos = { push(Route.CleanKind(app.selects.mobile.Cleanup.STRANGERS, false)) },
+                                openWithout = { push(Route.Without) },
                         )
                     is Route.Person -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
@@ -632,8 +642,28 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 },
                                 only = only,
                                 openOnly = { push(Route.OnlyThem(card.person.id)) },
+                                together = remember(card, state.meId, state.albums) { state.meId?.takeIf { it != card.person.id && state.meConfirmed }?.let { me -> model.photosOf(me).mapTo(HashSet()) { it.id }.apply { retainAll(photos.mapTo(HashSet()) { it.id }) } }.orEmpty() },
+                                best = { list, both -> model.bestOf(list, setOfNotNull(card.person.id, state.meId.takeIf { both })) },
+                                setCover = { model.setCover(card.person.id, it) },
+                                openFlipbook = { push(Route.Flipbook(card.person.id)) },
                             )
                         }
+                    }
+                    Route.Without ->
+                        app.selects.mobile.ui.WithoutScreen(
+                            state.people,
+                            state.meId.takeIf { state.meConfirmed },
+                            insets,
+                            ::pop,
+                            find = model::withoutPeople,
+                            open = { list, index -> openPhotos(list, index) },
+                            trash = { list -> model.trashPhotosRequest(list)?.let { trash.launch(it) } },
+                            version = state.galleryCount to state.people,
+                        )
+                    is Route.Flipbook -> {
+                        val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
+                        if (card == null) LaunchedEffect(Unit) { pop() }
+                        else app.selects.mobile.ui.FlipbookScreen(card.person.name.takeIf { card.person.id != state.meId || !state.meConfirmed }, insets, ::pop, load = { model.flipbook(card.person.id) })
                     }
                     is Route.OnlyThem -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
@@ -723,6 +753,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 strangers = { model.markPeople(it, app.selects.mobile.faces.Person.STRANGER) },
                                 hide = model::hidePeople,
                                 openStrangerPhotos = { push(Route.CleanKind(app.selects.mobile.Cleanup.STRANGERS, false)) },
+                                openWithout = { push(Route.Without) },
                             )
                         else if (target == "tab2")
                             CleanupScreen(
