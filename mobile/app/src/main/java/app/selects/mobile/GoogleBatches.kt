@@ -6,6 +6,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,6 +15,7 @@ import org.json.JSONObject
  * Google Photos, sorted a batch at a time. The owner downloads photos in Google Photos itself (the
  * only way that keeps the place), which puts them in the phone's "Restored" folder. Selects sorts
  * what arrived, moves the chosen ones to DCIM/Selects and takes the rest off the phone again.
+ * Videos come along: they are not judged, so they go unless the owner keeps them.
  *
  * Only files that came into Restored during the batch are ever touched: what was there before, and
  * every other folder, is never moved or removed.
@@ -31,6 +34,7 @@ object GoogleBatches {
     /** One download session. [before]: what Restored already held, never touched. [carried]: photos an earlier batch left waiting. */
     data class Batch(
         val id: Long,
+        /** Set when the batch is one whole month: only then can a trip be cut off at its edge. */
         val month: YearMonth? = null,
         val before: Set<String> = emptySet(),
         val carried: Set<String> = emptySet(),
@@ -40,7 +44,31 @@ object GoogleBatches {
         val choices: Map<String, Boolean> = emptyMap(),
         /** Sort the trips at the edges too, without waiting for the next batch. */
         val noWaiting: Boolean = false,
+        /** What was searched for in Google Photos: "Germany June 2024". Null for photos that were here already. */
+        val query: String? = null,
+        /** Videos could be read when the batch began, so [before] knows the older ones and new ones may be touched. */
+        val videos: Boolean = false,
     )
+
+    /** The search for a [place] (a country or city, or blank) and a time, as it is typed in Google Photos. Null when both are open. */
+    fun query(place: String, year: Int?, month: YearMonth?): String? =
+        listOfNotNull(place.trim().ifEmpty { null }, month?.let(::label) ?: year?.toString()).joinToString(" ").ifEmpty { null }
+
+    fun label(month: YearMonth): String = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
+
+    /** The whole months a finished batch leaves done. A place's photos are only part of a month. */
+    fun covered(batch: Batch): Set<YearMonth> =
+        batch.month?.let(::setOf) ?: batch.query?.takeIf { it.matches(Regex("[0-9]{4}")) }?.let { y -> (1..12).mapTo(LinkedHashSet()) { YearMonth.of(y.toInt(), it) } }.orEmpty()
+
+    /** The batch's videos, shown and chosen like its photos. Their ids are negative: a photo may have the same number. */
+    fun films(batch: Batch, videos: List<Video>): List<Photo> =
+        if (!batch.videos) emptyList()
+        else
+            videos
+                .filter { restored(it.relativePath) && it.uri !in batch.before }
+                .map { v -> Photo(id = -v.id, uri = v.uri, name = v.name, status = "ready", preview = null, score = null, reason = null, decision = "unreviewed", error = null, taken = v.taken, source = VIDEO, relativePath = v.relativePath, bytes = v.bytes) }
+
+    const val VIDEO = "video"
 
     data class Saved(val batch: Batch? = null, val waiting: Set<String> = emptySet(), val months: Set<YearMonth> = emptySet())
 
@@ -63,7 +91,8 @@ object GoogleBatches {
      * trip waits once: if nothing new joined it this time, it is sorted as it is.
      */
     fun waiting(batch: Batch, members: List<Photo>, trips: List<SmartGroup>, done: Set<YearMonth>, zone: ZoneId, today: LocalDate): Set<Long> {
-        if (batch.noWaiting) return emptySet()
+        // A place or a year was asked for as a whole: nothing more of it is coming.
+        if (batch.noWaiting || (batch.query != null && batch.month == null)) return emptySet()
         fun day(p: Photo) = Instant.ofEpochMilli(p.taken).atZone(zone).toLocalDate()
         val dated = members.filter { it.taken > 0 }
         val fresh = dated.filter { it.uri !in batch.carried }
@@ -99,6 +128,7 @@ object GoogleBatches {
             val chosen = batch.choices[p.uri]
             when {
                 chosen != null -> if (chosen) keep += p else remove += p
+                p.source == VIDEO -> remove += p
                 p.id in waiting -> wait += p
                 // Not judged (no reading yet, or a file that cannot be read): it stays.
                 v == null || p.status != "ready" -> keep += p
@@ -169,8 +199,8 @@ object GoogleBatches {
         cached = file.path to saved
     }
 
-    /** Photos kept out of the trips until their trip is whole. While a batch is open everything shows. */
-    fun hidden(context: Context): Set<String> = read(context).let { if (it.batch == null) it.waiting else emptySet() }
+    /** Photos kept out of the trips until their trip is whole. The ones an open batch took on are in the trips again. */
+    fun hidden(context: Context): Set<String> = read(context).waiting
 
     /** Written as each group is moved or removed, so a batch stopped half way is still on the list. */
     fun record(context: Context, batch: Batch, photos: List<Photo>, kept: Boolean, verdicts: Map<Long, Verdict>) {
@@ -203,6 +233,8 @@ object GoogleBatches {
                         put("carried", JSONArray(b.carried.toList()))
                         put("best", b.onlyBest)
                         put("noWaiting", b.noWaiting)
+                        b.query?.let { put("query", it) }
+                        put("videos", b.videos)
                         put("choices", JSONObject().apply { b.choices.forEach { (k, v) -> put(k, v) } })
                     },
                 )
@@ -223,6 +255,8 @@ object GoogleBatches {
                     it.getBoolean("best"),
                     choices.keys().asSequence().associateWith { k -> choices.getBoolean(k) },
                     it.optBoolean("noWaiting"),
+                    if (it.has("query")) it.getString("query") else null,
+                    it.optBoolean("videos"),
                 )
             },
             strings(o.getJSONArray("waiting")),

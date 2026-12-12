@@ -131,7 +131,7 @@ object Work {
             NotificationCompat.Builder(context, PROGRESS_CHANNEL)
                 .setSmallIcon(R.drawable.selects_mark)
                 .setContentTitle(title)
-                .setContentText(if (total > 0) "%,d of %,d photos".format(done, total) else null)
+                .setContentText(if (total > 0) ("%,d of %,d" + if (id == VIDEO_NOTIFICATION) "" else " photos").format(done, total) else null)
                 .setProgress(total, done, total <= 0)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

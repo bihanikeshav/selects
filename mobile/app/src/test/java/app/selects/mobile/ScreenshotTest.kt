@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
 import androidx.compose.material.icons.outlined.People
@@ -1044,10 +1045,11 @@ class ScreenshotTest {
         return if (!batch) GoogleUi(GoogleBatches.Saved(null, setOf("a", "b"), months), arrived = 2, bytes = 7_400_000, free = 48L shl 30, marks = mapOf("picked" to 214, "fine" to 1_630, "weak" to 388))
         else
             GoogleUi(
-                GoogleBatches.Saved(GoogleBatches.Batch(1, java.time.YearMonth.of(2026, 9)), emptySet(), months),
+                GoogleBatches.Saved(GoogleBatches.Batch(1, query = "Germany June 2024", videos = true), emptySet(), months),
                 arrived = 1_204,
                 bytes = 9_200_000_000,
                 videos = 12,
+                videoBytes = 3_100_000_000,
                 free = 22L shl 30,
                 plan = GoogleBatches.Plan(all.take(4), all.drop(4).map { it.copy(bytes = 900_000_000) }, all.takeLast(2)),
             )
@@ -1059,7 +1061,7 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "+night") fun googleBatch() = googleUi(true).let { ui -> pushedShot("google-batch-dark") { pad -> GooglePhotosPage(ui, false, pad, {}, today = googleDay) } }
 
-    @Test fun googleProof() = googleUi(true).copy(proof = "PXL_20260914_101530.jpg", proofTaken = 1_789_370_000_000, proofFile = samples!!.listFiles()!!.first { it.name.endsWith(".jpg") }.path).let { ui -> pushedShot("google-proof") { pad -> GooglePhotosPage(ui, false, pad, {}, today = googleDay) } }
+    @Test fun googlePlace() = googleUi(false).let { ui -> pushedShot("google-place", act = { compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Ger") }) { pad -> GooglePhotosPage(ui.copy(videosAllowed = false), false, pad, {}, today = googleDay) } }
 
     private fun glassTasteDone(name: String) {
         val (album, _) = selectionTrip()
@@ -1107,7 +1109,7 @@ class ScreenshotTest {
     // ---- Glass system, round 2: home, albums, folders, search, viewer, settings, models, onboarding ----
 
     /** A pushed screen in the real shell: no tab bar, the whole height, optionally scrolled. */
-    private fun pushedShot(name: String, scrollDp: Float = 0f, screen: @Composable (PaddingValues) -> Unit) {
+    private fun pushedShot(name: String, scrollDp: Float = 0f, act: (() -> Unit)? = null, screen: @Composable (PaddingValues) -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             SelectsTheme {
@@ -1115,6 +1117,10 @@ class ScreenshotTest {
             }
         }
         repeat(20) { compose.mainClock.advanceTimeBy(100) }
+        act?.let {
+            it()
+            repeat(10) { compose.mainClock.advanceTimeBy(100) }
+        }
         if (scrollDp > 0f) {
             val px = scrollDp * compose.activity.resources.displayMetrics.density
             compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))

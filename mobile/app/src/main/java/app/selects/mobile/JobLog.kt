@@ -1,0 +1,99 @@
+package app.selects.mobile
+
+import android.content.Context
+import android.net.Uri
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * What a long job has finished, on file, so a job cut short (the app force closed, a crash, the
+ * phone off) goes on where it was. Android starts the job again by itself, from its first item:
+ * this says which items to pass over, and clears away the copy that was being saved at that moment.
+ *
+ * [job] is the WorkManager id, which stays the same when the job is started again.
+ */
+class JobLog(private val context: Context, name: String, private val job: String) {
+    private val file = File(context.filesDir, "job-$name.json")
+    private val done = LinkedHashSet<Long>()
+    private var item = NONE
+    private var tries = 0
+    private var copy = ""
+
+    init {
+        val o = runCatching { JSONObject(file.readText()) }.getOrNull()
+        if (o != null) {
+            val was = o.optLong("item", NONE)
+            val left = o.optString("copy")
+            // Saved but not noted as a copy: it may be half a file. The original is still there, so it is made again.
+            val noted = left.isNotEmpty() && Replacements.all(context).any { it.copy == left }
+            if (left.isNotEmpty() && !noted) runCatching { context.contentResolver.delete(Uri.parse(left), null, null) }
+            if (o.optString("job") == job) {
+                o.optJSONArray("done")?.let { a -> for (i in 0 until a.length()) done += a.getLong(i) }
+                if (noted) done += was
+                else {
+                    item = was
+                    tries = o.optInt("tries")
+                }
+            }
+            write()
+        }
+    }
+
+    fun finished(id: Long) = id in done
+
+    /** Before work on [id]. False when it was started [TRIES] times and never ended: it may be what stops the app. */
+    fun begin(id: Long): Boolean {
+        tries = if (id == item) tries + 1 else 1
+        item = id
+        copy = ""
+        write()
+        return tries <= TRIES
+    }
+
+    /** The copy of the current item is being written to [uri]. */
+    fun saving(uri: Uri) {
+        copy = uri.toString()
+        write()
+    }
+
+    /** [id] is dealt with: a copy was noted, or there will be none. */
+    fun end(id: Long) {
+        done += id
+        item = NONE
+        tries = 0
+        copy = ""
+        write()
+    }
+
+    /** The job was stopped in an orderly way: that try does not count against the item. */
+    fun paused() {
+        if (tries > 0) tries--
+        write()
+    }
+
+    /** Every item is dealt with. */
+    fun close() {
+        file.delete()
+    }
+
+    private fun write() = writeWhole(file, JSONObject().put("job", job).put("done", JSONArray(done.toList())).put("item", item).put("tries", tries).put("copy", copy).toString())
+
+    companion object {
+        const val TRIES = 4
+        private const val NONE = -1L
+
+        /** Writes [text] beside [file] and swaps it in, so a stop half way leaves the old file, never half a new one. */
+        fun writeWhole(file: File, text: String) {
+            val tmp = File(file.path + ".tmp")
+            tmp.outputStream().use {
+                it.write(text.toByteArray())
+                it.fd.sync()
+            }
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
+        }
+    }
+}

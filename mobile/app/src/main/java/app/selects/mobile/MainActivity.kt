@@ -479,6 +479,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             pause = model::pause,
                             resume = model::resume,
                             finish = { scope.launch { google.finish()?.let { askGoogle = it } } },
+                            askVideos = { videoAccess.launch(MediaAccess.videoPermissions()) },
                         )
                     is Route.GoogleList ->
                         app.selects.mobile.ui.GoogleListScreen(current.kind, googleUi, google, insets, ::pop, loose = model::sortLoose, state = state) { photos, index -> openPhotos(photos, index) }

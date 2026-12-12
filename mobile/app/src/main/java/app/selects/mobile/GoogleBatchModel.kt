@@ -12,12 +12,9 @@ import android.provider.MediaStore
 import androidx.activity.result.IntentSenderRequest
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,13 +35,11 @@ data class GoogleUi(
     val plan: GoogleBatches.Plan? = null,
     /** Sorted photos so far, by mark: picked, fine, weak. */
     val marks: Map<String, Int> = emptyMap(),
-    /** The first photo ever removed: the owner checks it is still in Google Photos before the rest go. */
-    val proof: String? = null,
-    val proofTaken: Long = 0,
-    /** A copy of that photo, kept by Selects until the owner has looked. */
-    val proofFile: String? = null,
-    /** The owner found that Google Photos loses what is removed here: nothing is removed any more. */
-    val blocked: Boolean = false,
+    val videoBytes: Long = 0,
+    /** Without this, videos are left alone. */
+    val videosAllowed: Boolean = true,
+    /** The batch's videos, to play. */
+    val films: List<Video> = emptyList(),
     /** Finishing: Android is asking, or files are moving. */
     val finishing: Boolean = false,
     val message: String? = null,
@@ -54,7 +49,7 @@ data class GoogleUi(
 class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
     private val context: Context = app
     private val zone = ZoneId.systemDefault()
-    private val mutable = MutableStateFlow(GoogleUi(GoogleBatches.read(app), proof = prefs().getString(PROOF, null), proofTaken = prefs().getLong(PROOF_TAKEN, 0), proofFile = copyFile().path, blocked = prefs().getBoolean(BLOCKED, false)))
+    private val mutable = MutableStateFlow(GoogleUi(GoogleBatches.read(app)))
     val state: StateFlow<GoogleUi> = mutable
     private var verdicts: Map<Long, Verdict> = emptyMap()
     private var lastCount = -1
@@ -66,9 +61,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
     private var asking: Step? = null
     private var steps: List<Step> = emptyList()
 
-    private class Step(val move: Boolean, val photos: List<Photo>, val proof: Boolean = false)
-
-    private fun prefs() = context.getSharedPreferences("google", Context.MODE_PRIVATE)
+    private class Step(val move: Boolean, val photos: List<Photo>)
 
     private fun save(saved: GoogleBatches.Saved) {
         GoogleBatches.write(context, saved)
@@ -82,27 +75,39 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
 
     private fun images() = MediaAccess.images(context, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE '%Restored/'").filter { GoogleBatches.restored(it.relativePath) }
 
-    /** Starts a batch. What Restored already holds stays out of it unless [include]. */
-    fun start(month: YearMonth?, include: Boolean, scan: () -> Unit) =
+    private fun films() = Videos.list(context).filter { GoogleBatches.restored(it.relativePath) }
+
+    /**
+     * Starts a batch: [query] is what to search for, with its [month] when it is one whole month.
+     * What Restored already holds stays out of it unless [include].
+     */
+    fun start(query: String?, month: YearMonth?, include: Boolean, scan: () -> Unit) =
         viewModelScope.launch {
             val saved = mutable.value.saved
-            val held = withContext(Dispatchers.IO) { runCatching { images().map { it.uri } }.getOrNull() }
+            // With only some photos shared, older ones shared later would look newly downloaded.
+            if (!MediaAccess.full(context)) {
+                mutable.update { it.copy(message = "Allow Selects to see all photos first.") }
+                return@launch
+            }
+            val videos = MediaAccess.videos(context)
+            val held = withContext(Dispatchers.IO) { runCatching { images().map { it.uri } + (if (videos) films().map { it.uri } else emptyList()) }.getOrNull() }
             if (held == null) {
                 mutable.update { it.copy(message = "Could not read the gallery. Try again.") }
                 return@launch
             }
             val waiting = saved.waiting.intersect(held.toSet())
-            val before = if (include) emptySet() else held.toSet() - waiting
-            save(GoogleBatches.Saved(GoogleBatches.Batch(System.currentTimeMillis(), month, before, waiting), emptySet(), saved.months))
+            // A trip that waits for the next month goes on waiting while a place or a year is sorted.
+            val carried = if (month != null || include) waiting else emptySet()
+            val before = if (include) emptySet() else held.toSet() - carried
+            save(GoogleBatches.Saved(GoogleBatches.Batch(System.currentTimeMillis(), month, before, carried, query = query, videos = videos), waiting - carried, saved.months))
             lastCount = -1
-            if (include || waiting.isNotEmpty()) scan()
-            openGooglePhotos(month)
+            if (include || carried.isNotEmpty()) scan()
+            if (query != null) openGooglePhotos(query)
         }
 
-    /** Opens Google Photos, with the month ready to paste in its search. */
-    fun openGooglePhotos(month: YearMonth?) {
-        if (month != null)
-            runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Month", label(month))) }
+    /** Opens Google Photos, with [query] ready to paste in its search. */
+    fun openGooglePhotos(query: String?) {
+        if (query != null) runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Search", query)) }
         val intent = context.packageManager.getLaunchIntentForPackage(GoogleBatches.PACKAGE)
         if (intent == null) mutable.update { it.copy(message = "Google Photos is not on this phone.") }
         else runCatching { context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -114,14 +119,15 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun look(known: Set<String>, busy: Boolean, scan: () -> Unit) {
         val batch = mutable.value.saved.batch
-        val (photos, videos, free) =
+        val allowed = MediaAccess.videos(context)
+        val (photos, films, free) =
             withContext(Dispatchers.IO) {
                 val all = runCatching { images() }.getOrDefault(emptyList()).filter { if (batch == null) it.uri !in mutable.value.saved.waiting else it.uri !in batch.before }
-                val films = if (MediaAccess.videos(context)) runCatching { Videos.list(context) }.getOrDefault(emptyList()).count { GoogleBatches.restored(it.relativePath) } else 0
+                val films = if (allowed && batch?.videos != false) runCatching { films() }.getOrDefault(emptyList()).filter { it.uri !in batch?.before.orEmpty() } else emptyList()
                 Triple(all, films, runCatching { StatFs(context.getExternalFilesDir(null)!!.path).availableBytes }.getOrDefault(0L))
             }
         val unread = if (batch == null) 0 else photos.count { it.uri !in known }
-        mutable.update { it.copy(arrived = photos.size, bytes = photos.sumOf { p -> p.bytes }, videos = videos, unread = unread, free = free) }
+        mutable.update { it.copy(arrived = photos.size, bytes = photos.sumOf { p -> p.bytes }, videos = films.size, videoBytes = films.sumOf { v -> v.bytes }, videosAllowed = allowed && batch?.videos != false, films = films, unread = unread, free = free) }
         val time = System.currentTimeMillis()
         if (unread > 0 && !busy && photos.size == lastCount && (asked.first != photos.size || time - asked.second > 60_000)) {
             asked = photos.size to time
@@ -135,6 +141,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
         val saved = mutable.value.saved
         val batch = saved.batch ?: return mutable.update { it.copy(plan = null) }
         if (asking != null) return
+        val films = withContext(Dispatchers.IO) { if (batch.videos && MediaAccess.videos(context)) GoogleBatches.films(batch, runCatching { Videos.list(context) }.getOrDefault(emptyList())) else emptyList() }
         val (plan, all) =
             withContext(Dispatchers.Default) {
                 val members = GoogleBatches.members(batch, library.albums.flatMap { it.photos }.distinctBy { it.id })
@@ -142,7 +149,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
                 val fromTrips = library.albums.filter { it.group.kind == GroupKind.TRIP }.flatMap { library.culls[it.key]?.verdicts.orEmpty() }.associateBy { it.photo.id }
                 val rest = members.filter { it.id !in fromTrips }
                 val all = fromTrips + loose(rest).associateBy { it.photo.id }
-                GoogleBatches.plan(batch, members, all, GoogleBatches.waiting(batch, members, trips, saved.months, zone, LocalDate.now(zone))) to all
+                GoogleBatches.plan(batch, members + films, all, GoogleBatches.waiting(batch, members, trips, saved.months, zone, LocalDate.now(zone))) to all
             }
         verdicts = all
         mutable.update { it.copy(plan = plan, marks = withContext(Dispatchers.IO) { GoogleBatches.marks(context) }) }
@@ -156,7 +163,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
     fun choose(photos: List<Photo>, keep: Boolean) = change { b -> b.copy(choices = b.choices + photos.associate { it.uri to keep }) }
 
     /** Ends the batch without touching a file. */
-    fun cancel() = save(mutable.value.saved.copy(batch = null, waiting = mutable.value.saved.batch?.carried.orEmpty()))
+    fun cancel() = save(mutable.value.saved.copy(batch = null, waiting = mutable.value.saved.waiting + mutable.value.saved.batch?.carried.orEmpty()))
 
     // ---- Finishing: Android asks before any file is moved or removed ----------------------------
 
@@ -164,11 +171,10 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
     suspend fun finish(): IntentSenderRequest? {
         val batch = mutable.value.saved.batch ?: return null
         val plan = mutable.value.plan ?: return null
-        val gone = if (prefs().getBoolean(BLOCKED, false)) emptyList() else removable(batch, plan)
+        val gone = removable(batch, plan)
         kept = 0
         freed = 0
-        val proof = if (prefs().getBoolean(PROVEN, false)) null else gone.minByOrNull { it.bytes }
-        steps = plan.keep.chunked(CHUNK).map { Step(true, it) } + (if (proof != null) listOf(Step(false, listOf(proof), proof = true)) else gone.chunked(CHUNK).map { Step(false, it) })
+        steps = plan.keep.chunked(CHUNK).map { Step(true, it) } + gone.chunked(CHUNK).map { Step(false, it) }
         mutable.update { it.copy(finishing = true) }
         return next() ?: run {
             done()
@@ -177,7 +183,12 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun removable(batch: GoogleBatches.Batch, plan: GoogleBatches.Plan): List<Photo> =
-        withContext(Dispatchers.IO) { GoogleBatches.removable(batch, plan, MediaAccess.images(context).associate { it.uri to (it.relativePath to it.bytes) }) }
+        withContext(Dispatchers.IO) { GoogleBatches.removable(batch, plan, present()) }
+
+    /** Every photo and video in the gallery now: where it is, and its size. */
+    private fun present(): Map<String, Pair<String, Long>> =
+        MediaAccess.images(context).associate { it.uri to (it.relativePath to it.bytes) } +
+            (if (MediaAccess.videos(context)) Videos.list(context).associate { it.uri to (it.relativePath to it.bytes) } else emptyMap())
 
     private fun next(): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) return null
@@ -186,7 +197,6 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
         asking = step
         val uris = step.photos.map { Uri.parse(it.uri) }
         return runCatching {
-            if (step.proof) keepCopy(step.photos[0])
             val intent = if (step.move) MediaStore.createWriteRequest(context.contentResolver, uris) else MediaStore.createDeleteRequest(context.contentResolver, uris)
             IntentSenderRequest.Builder(intent.intentSender).build()
         }.getOrElse {
@@ -213,7 +223,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
             val left = withContext(Dispatchers.IO) { move(step.photos) }
             if (left > 0) {
                 // A photo to keep that could not be moved: nothing is removed until it is safe.
-                stop("%,d photo%s could not be moved. Nothing was removed.".format(left, if (left == 1) "" else "s"))
+                stop("%,d could not be moved to Selects. Nothing was removed.".format(left))
                 return null
             }
             kept += step.photos.size
@@ -221,12 +231,6 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
         } else {
             freed += step.photos.sumOf { it.bytes }
             record(step.photos, false)
-        }
-        if (step.proof) {
-            prefs().edit().putString(PROOF, step.photos[0].name).putLong(PROOF_TAKEN, step.photos[0].taken).apply()
-            mutable.update { it.copy(proof = step.photos[0].name, proofTaken = step.photos[0].taken) }
-            stop(null)
-            return null
         }
         return next() ?: run {
             done()
@@ -243,8 +247,8 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
     private fun move(photos: List<Photo>): Int {
         val resolver = context.contentResolver
         photos.forEach { p -> runCatching { resolver.update(Uri.parse(p.uri), ContentValues().apply { put(MediaStore.MediaColumns.RELATIVE_PATH, GoogleBatches.KEPT_FOLDER) }, null, null) } }
-        val now = MediaAccess.images(context).associate { it.uri to it.relativePath }
-        return photos.count { p -> now[p.uri]?.let(GoogleBatches::kept) != true }
+        val now = present()
+        return photos.count { p -> now[p.uri]?.let { GoogleBatches.kept(it.first) } != true }
     }
 
     private suspend fun done() {
@@ -252,7 +256,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
         val saved = mutable.value.saved
         val batch = saved.batch ?: return
         val plan = mutable.value.plan ?: return
-        save(GoogleBatches.Saved(null, plan.waiting.mapTo(HashSet()) { it.uri }, saved.months + listOfNotNull(batch.month)))
+        save(GoogleBatches.Saved(null, saved.waiting + plan.waiting.map { it.uri }, saved.months + GoogleBatches.covered(batch)))
         mutable.update {
             it.copy(
                 finishing = false,
@@ -263,50 +267,10 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---- The first removal: does Google Photos still have it? ------------------------------------
-
-    private fun copyFile() = File(context.filesDir, "google-proof")
-
-    private fun keepCopy(p: Photo) {
-        context.contentResolver.openInputStream(Uri.parse(p.uri))!!.use { input -> copyFile().outputStream().use { input.copyTo(it) } }
-    }
-
-    /** The owner looked: the photo is [there] (removing is safe from now on), or it is gone and comes back. */
-    fun proved(there: Boolean) =
-        viewModelScope.launch {
-            val name = mutable.value.proof ?: return@launch
-            if (there) prefs().edit().putBoolean(PROVEN, true).remove(PROOF).apply()
-            else {
-                val back =
-                    withContext(Dispatchers.IO) {
-                        runCatching {
-                            val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }
-                            GallerySave.place(values, "DCIM/Restored/")
-                            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
-                            context.contentResolver.openOutputStream(uri)!!.use { out -> copyFile().inputStream().use { it.copyTo(out) } }
-                            GallerySave.finish(context, uri)
-                        }.isSuccess
-                    }
-                if (!back) {
-                    mutable.update { it.copy(message = "Could not put the photo back. Try again.") }
-                    return@launch
-                }
-                prefs().edit().remove(PROOF).putBoolean(BLOCKED, true).apply()
-            }
-            withContext(Dispatchers.IO) { copyFile().delete() }
-            mutable.update { it.copy(proof = null, blocked = !there, message = if (there) null else "The photo is back on your phone. Nothing more will be removed.") }
-        }
-
     fun clearMessage() = mutable.update { it.copy(message = null) }
 
     companion object {
         /** Photos in one of Android's questions. */
         private const val CHUNK = 1_000
-        private const val PROOF = "proof"
-        private const val PROOF_TAKEN = "proof-taken"
-        private const val PROVEN = "proven"
-        private const val BLOCKED = "blocked"
-
-        fun label(month: YearMonth): String = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
     }
 }

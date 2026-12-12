@@ -281,7 +281,7 @@ private fun TextSheet(text: String, dismiss: () -> Unit) {
 
 /** One photo that can be pinched, double-tapped and panned. Swipes pass to the pager at 1x. */
 @Composable
-private fun ZoomablePhoto(photo: Photo, active: Boolean, shared: Boolean, onZoom: (Boolean) -> Unit, onTap: () -> Unit, modifier: Modifier) {
+internal fun ZoomablePhoto(photo: Photo, active: Boolean, shared: Boolean, onZoom: (Boolean) -> Unit, onTap: () -> Unit, modifier: Modifier) {
     var scale by remember(photo.id) { mutableFloatStateOf(1f) }
     var offset by remember(photo.id) { mutableStateOf(Offset.Zero) }
     val zoomScope = rememberCoroutineScope()

@@ -244,6 +244,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private var cleanupNext: Pair<List<Photo>, List<Photo>>? = null
     private var lastGallery: List<Photo> = emptyList()
     private var lastKept = 0
+    private var lastFailed = 0
     private var lastTracked: List<Photo> = emptyList()
     private var pendingReplaced: List<Replacements.Done> = emptyList()
     private val smartsCache = HashMap<Long, PhotoSignals>()
@@ -288,6 +289,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         val kept = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(VideoShrinkWorker.KEPT, 0) }
                         if (kept > 0 && kept != lastKept) message("%,d video%s kept at full size: the copy lost HDR, sound or frames".format(kept, if (kept == 1) "" else "s"))
                         lastKept = kept
+                        val failed = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(VideoShrinkWorker.FAILED, 0) }
+                        if (failed > 0 && failed != lastFailed) message("%,d video%s could not be made smaller and stay%s as before".format(failed, if (failed == 1) "" else "s", if (failed == 1) "s" else ""))
+                        lastFailed = failed
                     }
                 }
         }

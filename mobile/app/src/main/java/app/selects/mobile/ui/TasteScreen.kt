@@ -2,6 +2,7 @@ package app.selects.mobile.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,10 +38,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -153,6 +157,7 @@ fun TasteSession(
                         }
                     }
                 },
+                ahead = list.getOrNull(now.index + 1)?.photos.orEmpty(),
             )
         }
     }
@@ -175,14 +180,19 @@ fun TasteRoundScreen(
     tap: (Long) -> Unit,
     undo: (() -> Unit)?,
     next: () -> Unit,
+    ahead: List<Photo> = emptyList(),
 ) {
     // Shown over the session, which would start again if another page were opened on top of it.
     var whole by remember(round) { mutableStateOf<Photo?>(null) }
+    val context = LocalContext.current
+    // The next screen is decoded while this one is looked at, so it opens sharp.
+    LaunchedEffect(round, ahead) { (round.photos + ahead).forEach { Images.full(context, it, CHOICE_PX) } }
     Box(Modifier.fillMaxSize()) {
         RoundFrame(contentPadding, back, "Tap the ones you like", index, total, round, liked, tap, { whole = it }, undo, next)
         whole?.let { p ->
             BackHandler { whole = null }
-            Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = "Close") { whole = null }) { FullPhoto(p, Modifier.fillMaxSize()) }
+            // Pinch or double-tap to zoom in on the photo's own detail; one tap closes.
+            Box(Modifier.fillMaxSize().background(Color.Black)) { ZoomablePhoto(p, active = true, shared = false, onZoom = {}, onTap = { whole = null }, modifier = Modifier.fillMaxSize()) }
         }
     }
 }
@@ -249,6 +259,28 @@ private fun RoundFrame(
     }
 }
 
+/** The longest side a photo is decoded to here: more than its slot has on any phone, so it is never stretched. */
+private const val CHOICE_PX = 1600
+
+/**
+ * The photo itself, not Android's small copy of it, which looks soft at this size and would be
+ * judged as blur. The small copy only shows, dimmed, until the photo is decoded.
+ */
+@Composable
+private fun SharpPhoto(photo: Photo) {
+    val context = LocalContext.current
+    var image by remember(photo.uri) { mutableStateOf(Images.cachedFull(photo, CHOICE_PX)) }
+    // A file that cannot be decoded keeps its small copy, shown plainly.
+    var failed by remember(photo.uri) { mutableStateOf(false) }
+    LaunchedEffect(photo.uri) {
+        if (image == null) image = Images.full(context, photo, CHOICE_PX)
+        failed = image == null
+    }
+    val shown = image
+    if (shown != null) Image(shown, contentDescription = null, contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium, modifier = Modifier.fillMaxSize())
+    else Thumb(photo, Modifier.fillMaxSize().alpha(if (failed) 1f else 0.5f), size = 720, contentScale = ContentScale.Fit, placeholder = Color.Transparent)
+}
+
 /** A photo to like or pass over: shown whole in its slot, with a ring and a tick once liked. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -271,7 +303,7 @@ private fun Choice(photo: Photo, liked: Boolean, modifier: Modifier, onClick: ()
             )
             .semantics { selected = liked }
     ) {
-        Thumb(photo, Modifier.fillMaxSize(), size = 720, contentScale = ContentScale.Fit, placeholder = Color.Transparent)
+        SharpPhoto(photo)
         if (liked) {
             Box(Modifier.fillMaxSize().border(3.dp, ring, Corners.Card))
             Box(Modifier.align(Alignment.TopEnd).padding(Space.xs).size(32.dp).accentFill(Corners.Pill), contentAlignment = Alignment.Center) {

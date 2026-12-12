@@ -270,16 +270,23 @@ class OldAndroidTest {
         context.getSharedPreferences("google", 0).edit().clear().commit()
         put("old", "Restored")
         put("mine", "Camera")
+        fun film(name: String) = shellOut("cp /data/local/tmp/dated.mp4 /sdcard/DCIM/Restored/$tag-$name.mp4")
+        fun films() = Videos.list(context).filter { it.name.startsWith(tag) && it.bytes > 0 }.map { it.name.removePrefix("$tag-") }.toSet()
+        fun scanFilm(name: String) = android.media.MediaScannerConnection.scanFile(context, arrayOf("/storage/emulated/0/DCIM/Restored/$tag-$name.mp4"), null, null)
+        film("old")
+        scanFilm("old")
         scan("Restored/$tag-old", "Camera/$tag-mine")
-        eventually("the first files") { folders().size == 2 }
+        eventually("the first files") { folders().size == 2 && films().size == 1 }
 
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val model = GoogleBatchModel(context.applicationContext as android.app.Application)
-            model.start(java.time.YearMonth.of(2025, 3), include = false) {}
+            model.start("March 2025", java.time.YearMonth.of(2025, 3), include = false) {}
             eventually("the batch") { GoogleBatches.read(context).batch != null }
             for (n in listOf("keep", "drop1", "drop2")) put(n, "Restored")
+            film("new")
+            scanFilm("new")
             scan("Restored/$tag-keep", "Restored/$tag-drop1", "Restored/$tag-drop2")
-            eventually("the batch's files") { folders().size == 5 }
+            eventually("the batch's files") { folders().size == 5 && films().size == 2 }
 
             val photos =
                 MediaAccess.images(context).filter { GoogleBatches.restored(it.relativePath) }.mapIndexed { i, e ->
@@ -291,7 +298,7 @@ class OldAndroidTest {
             model.dontWait()
             sort()
             assertEquals(listOf("$tag-keep.jpg"), model.state.value.plan!!.keep.map { it.name })
-            assertEquals(2, model.state.value.plan!!.remove.size)
+            assertEquals(3, model.state.value.plan!!.remove.size)
 
             suspend fun finish() {
                 // The app is in front again before Android is asked, as when the owner taps Finish.
@@ -306,19 +313,12 @@ class OldAndroidTest {
                 }
             }
             finish()
-            // The kept one moved. One single photo was removed, and the app waits for the owner to check it.
-            eventually("the move and the first removal") { folders().let { it["keep"] == "DCIM/Selects/" && it.size == 4 } }
-            assertNotNull(model.state.value.proof)
-            assertNotNull("the batch is still open", GoogleBatches.read(context).batch)
-            model.proved(true)
-            eventually("the check") { model.state.value.proof == null }
-            sort()
-            finish()
-            eventually("the rest") { folders().size == 3 }
+            eventually("the rest") { folders().size == 3 && films().size == 1 }
+            assertEquals("the video that was there before", setOf("old.mp4"), films())
             assertEquals(mapOf("old" to "DCIM/Restored/", "mine" to "DCIM/Camera/", "keep" to "DCIM/Selects/"), folders())
             assertEquals(null, GoogleBatches.read(context).batch)
             val marks = GoogleBatches.marks(context)
-            assertTrue("$marks", marks["picked"] == 1 && marks["weak"] == 2)
+            assertTrue("$marks", marks["picked"] == 1 && marks["weak"] == 2 && marks["fine"] == 1)
         }
         // Moved, not copied: place and date are in the file as before.
         val keptUri = MediaAccess.images(context).first { it.name == "$tag-keep.jpg" }.uri.toUri()

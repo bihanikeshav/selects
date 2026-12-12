@@ -99,13 +99,22 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val title = "Saving RAW photos as JPEG"
         val foreground = tryForeground(Work.progress(applicationContext, title, 0, ids.size, Work.VIDEO_NOTIFICATION))
         val photos = withContext(Dispatchers.IO) { PhotoStore(applicationContext).use { it.photosById(ids) } }
+        val log = withContext(Dispatchers.IO) { JobLog(applicationContext, WORK, id.toString()) }
         var done = 0
         for (p in photos) {
-            if (isStopped) break
-            withContext(Dispatchers.IO) { runCatching { convert(applicationContext, p) }.onFailure { Log.w("SelectsRaw", "${p.name}: ${it.message}") } }
+            if (isStopped) return Result.retry()
+            // Saved before the app was closed, or it stops the app every time.
+            if (log.finished(p.id) || !log.begin(p.id)) {
+                log.end(p.id)
+                done++
+                continue
+            }
+            withContext(Dispatchers.IO) { runCatching { convert(applicationContext, p, log::saving) }.onFailure { Log.w("SelectsRaw", "${p.name}: ${it.message}") } }
+            log.end(p.id)
             done++
             if (foreground) setForeground(Work.progress(applicationContext, title, done, ids.size, Work.VIDEO_NOTIFICATION))
         }
+        log.close()
         return Result.success()
     }
 
@@ -126,7 +135,7 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
             WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
 
-        private fun convert(context: Context, raw: Photo) {
+        private fun convert(context: Context, raw: Photo, saving: (Uri) -> Unit) {
             val resolver = context.contentResolver
             val uri = raw.uri.toUri()
             val bitmap =
@@ -150,14 +159,14 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
                     to.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
                     to.saveAttributes()
                 }
-                val copy = publish(context, raw, tmp) ?: return
+                val copy = publish(context, raw, tmp, saving) ?: return
                 Replacements.record(context, raw.id, raw.uri, copy, raw.bytes - tmp.length(), Replacements.RAW, originalBytes = raw.bytes, copyBytes = tmp.length())
             } finally {
                 tmp.delete()
             }
         }
 
-        private fun publish(context: Context, raw: Photo, file: File): Uri? {
+        private fun publish(context: Context, raw: Photo, file: File, saving: (Uri) -> Unit): Uri? {
             val resolver = context.contentResolver
             val collection =
                 if (Build.VERSION.SDK_INT >= 29) MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -172,6 +181,7 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
                         GallerySave.place(this, folder)
                     }
                 val uri = runCatching { resolver.insert(collection, values) }.getOrNull() ?: continue
+                saving(uri)
                 val ok =
                     runCatching {
                             resolver.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o) } } ?: error("no stream")

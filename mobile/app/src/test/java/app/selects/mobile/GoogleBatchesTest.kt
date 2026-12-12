@@ -136,20 +136,58 @@ class GoogleBatchesTest {
         assertEquals(setOf(3L, 5L), waiting(photos, emptyList(), free))
     }
 
+    @Test
+    fun aPlaceIsSortedWholeAndNothingWaits() {
+        val end = listOf(shot(1, "2025-03-27"), shot(2, "2025-03-30"))
+        val germany = GoogleBatches.Batch(1, query = "Germany")
+        assertTrue(waiting(end, listOf(trip(end)), germany).isEmpty())
+        assertTrue(GoogleBatches.covered(germany).isEmpty())
+        assertTrue(GoogleBatches.covered(GoogleBatches.Batch(1, query = "Germany 2025")).isEmpty())
+        assertEquals(setOf(march), GoogleBatches.covered(batch.copy(query = "March 2025")))
+        assertEquals(12, GoogleBatches.covered(GoogleBatches.Batch(1, query = "2025")).size)
+    }
+
+    @Test
+    fun theSearchIsAPlaceATimeOrBoth() {
+        assertEquals("Germany", GoogleBatches.query(" Germany ", null, null))
+        assertEquals("Germany 2024", GoogleBatches.query("Germany", 2024, null))
+        assertEquals("Munich March 2025", GoogleBatches.query("Munich", null, march))
+        assertEquals("March 2025", GoogleBatches.query("", null, march))
+        assertEquals(null, GoogleBatches.query("  ", null, null))
+        assertTrue("Germany" in app.selects.mobile.ui.countriesLike("ger"))
+        assertTrue(app.selects.mobile.ui.countriesLike("germany").isEmpty() && app.selects.mobile.ui.countriesLike("").isEmpty())
+    }
+
+    @Test
+    fun videosGoUnlessTheOwnerKeepsThem() {
+        fun video(id: Long, folder: String = "DCIM/Restored/") = Video(id, "content://media/external/video/media/$id", "v$id.mp4", 5_000 + id, 9_000, 1920, 1080, 1_741_600_000_000, "Restored", folder)
+        val videos = listOf(video(1), video(2), video(3), video(4, "DCIM/Camera/"))
+        val b = batch.copy(videos = true, before = setOf(videos[2].uri))
+        val films = GoogleBatches.films(b, videos)
+        // Not the one that was there before, nor the camera's; and none at all if older ones could not be told apart.
+        assertEquals(listOf(-1L, -2L), films.map { it.id })
+        assertTrue(GoogleBatches.films(b.copy(videos = false), videos).isEmpty())
+        val plan = GoogleBatches.plan(b.copy(choices = mapOf(films[1].uri to true)), films, emptyMap(), emptySet())
+        assertEquals(listOf(films[0]), plan.remove)
+        assertEquals(listOf(films[1]), plan.keep)
+        val present = videos.associate { it.uri to (it.relativePath to it.bytes) }
+        assertEquals(listOf(films[0]), GoogleBatches.removable(b, plan, present))
+    }
+
     // ---- On file --------------------------------------------------------------------------------
 
     @Test
     fun theBatchSurvivesARestart() {
-        val b = GoogleBatches.Batch(9, march, setOf("a", "b"), setOf("c"), false, mapOf("d" to true, "e" to false), true)
+        val b = GoogleBatches.Batch(9, march, setOf("a", "b"), setOf("c"), false, mapOf("d" to true, "e" to false), true, "March 2025", true)
         val saved = GoogleBatches.Saved(b, setOf("w"), setOf(march, march.plusMonths(1)))
         assertEquals(saved, GoogleBatches.decode(GoogleBatches.encode(saved)))
         val empty = GoogleBatches.Saved(null, setOf("w"), emptySet())
         assertEquals(empty, GoogleBatches.decode(GoogleBatches.encode(empty)))
         GoogleBatches.write(context, empty)
         assertEquals(setOf("w"), GoogleBatches.hidden(context))
-        // While a batch is open its waiting photos are back in the trips.
+        // The photos an open batch took on are back in the trips; the others go on waiting.
         GoogleBatches.write(context, saved)
-        assertTrue(GoogleBatches.hidden(context).isEmpty())
+        assertEquals(setOf("w"), GoogleBatches.hidden(context))
         GoogleBatches.write(context, GoogleBatches.Saved())
     }
 

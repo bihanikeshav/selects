@@ -43,8 +43,12 @@ object Images {
         object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 10 / 1024).toInt()) {
             override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 / 1024
         }
-    // Hardware bitmaps live in graphics memory, so a few screen-sized ones cost the heap nothing.
-    private val large = LruCache<String, ImageBitmap>(6)
+    // Hardware bitmaps live in graphics memory, so screen-sized ones cost the heap nothing. Enough
+    // for two screens of six photos, or for a few zoomed ones.
+    private val large =
+        object : LruCache<String, ImageBitmap>(192 * 1024) {
+            override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 / 1024
+        }
     private val thumbnailIo = Dispatchers.IO.limitedParallelism(6)
     private val largeIo = Dispatchers.IO.limitedParallelism(2)
 
