@@ -5,7 +5,6 @@ as LiteRT files with half-precision weights. Each is compared with its PyTorch o
 """
 import hashlib
 import json
-import os
 import sys
 import traceback
 from pathlib import Path
