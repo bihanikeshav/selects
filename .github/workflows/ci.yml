@@ -14,7 +14,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A merge whose files are exactly what its pull request passed with is not tested again.
+  tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      already: ${{ steps.look.outputs.already }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="$(git rev-parse -q --verify HEAD^2 || true)"
+          [ -n "$branch" ] || exit 0
+          [ "$(git rev-parse "HEAD^{tree}")" = "$(git rev-parse "$branch^{tree}")" ] || exit 0
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$branch&event=pull_request&status=success" --jq .total_count || echo 0)"
+          if [ "$passed" -gt 0 ]; then echo "already=yes" >> "$GITHUB_OUTPUT"; echo "Passed in its pull request"; fi
   test:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +80,8 @@ jobs:
         run: pytest -q
 
   lint:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +95,8 @@ jobs:
         run: ruff check .
 
   frontend:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +113,8 @@ jobs:
           npm run build
 
   e2e:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
     strategy:
       fail-fast: false
       matrix:

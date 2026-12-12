@@ -30,13 +30,21 @@ android {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
+            // -Pphones: what people download leaves out the parts only emulators need.
+            if (providers.gradleProperty("phones").isPresent) ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
     // Media3 marks its whole editing API "unstable", meaning it can change between versions. The
     // version is pinned below, so using it is a choice made once, not per call.
     lint { disable += "UnsafeOptInUsageError" }
     // Qualcomm's NPU libraries must exist as files on disk for the DSP to load them.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            // Qualcomm's drivers for its graphics chip and its older DSP: the app only uses the AI chip (HTP).
+            excludes += listOf("**/libQnnGpu.so", "**/libQnnDsp*.so")
+        }
+    }
 }
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }

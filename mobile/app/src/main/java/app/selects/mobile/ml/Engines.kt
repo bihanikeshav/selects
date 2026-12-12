@@ -69,7 +69,7 @@ object Engines {
                 // The first run is part of it: a driver can accept a model and still fall over running it.
                 return when (accelerator) {
                     Accelerator.NPU -> NpuGuard.compile(context, spec.id) { proven(load(), spec.input) }
-                    Accelerator.GPU -> NpuGuard.compile(context, spec.id + NpuGuard.GPU) { proven(load(), spec.input) }
+                    Accelerator.GPU -> NpuGuard.compile(context, spec.id + NpuGuard.GPU) { agreed(context, spec, file, proven(load(), spec.input)) }
                     Accelerator.CPU -> load()
                 }
             } catch (error: Throwable) {
@@ -87,13 +87,70 @@ object Engines {
     /** [engine] after one run on an empty input; closed again when that fails. */
     private fun proven(engine: Engine, input: InputSpec): Engine =
         try {
-            if (input.kind == "tokens") engine.runTokens(IntArray(input.length.coerceAtLeast(1)))
-            else if (input.width > 0 && input.height > 0) engine.run(FloatArray(3 * input.width * input.height) { 0.5f })
+            val answer =
+                if (input.kind == "tokens") engine.runTokens(IntArray(input.length.coerceAtLeast(1)))
+                else if (input.width > 0 && input.height > 0) engine.run(FloatArray(3 * input.width * input.height) { 0.5f })
+                else null
+            check(answer == null || answer.all { it.isFinite() }) { "Its answers are not numbers" }
             engine
         } catch (error: Throwable) {
             runCatching { engine.close() }
             throw error
         }
+
+    /**
+     * Graphics chips differ, and one can run a model fast and answer nonsense. The first time a model
+     * runs on this phone's, its answer to a made-up picture is held against the main processor's. The
+     * verdict is kept for as long as the model's file stays the same.
+     */
+    private fun agreed(context: Context, spec: ModelSpec, file: File, engine: Engine): Engine {
+        val input = spec.input
+        if (input.kind == "tokens" || input.width <= 0 || input.height <= 0) return engine
+        val prefs = context.applicationContext.getSharedPreferences("answers", Context.MODE_PRIVATE)
+        val key = "${spec.id}|${spec.version}|${file.length()}"
+        try {
+            if (!prefs.contains(key)) {
+                val picture = pattern(input.width, input.height)
+                val fast = engine.run(picture)
+                val sure = LiteRtEngine.open(context, file, Accelerator.CPU).use { it.run(picture) }
+                prefs.edit().putBoolean(key, agree(fast, sure)).apply()
+            }
+            check(prefs.getBoolean(key, false)) { "Its answers differ from the main processor's" }
+            return engine
+        } catch (error: Throwable) {
+            runCatching { engine.close() }
+            throw error
+        }
+    }
+
+    /** Slopes, stripes and blocks of colour: something for every part of a model to react to. */
+    internal fun pattern(width: Int, height: Int) =
+        FloatArray(3 * width * height) { i ->
+            val p = i % (width * height)
+            val x = p % width / width.toFloat()
+            val y = p / width / height.toFloat()
+            when (i / (width * height)) {
+                0 -> x
+                1 -> if ((x * 8).toInt() % 2 == (y * 8).toInt() % 2) 0.85f else 0.15f
+                else -> (0.5 + 0.5 * kotlin.math.sin(40.0 * x * y)).toFloat()
+            }
+        }
+
+    /** The same answer, give or take what half-precision numbers cost. A long answer is compared by direction, a short one by value. */
+    internal fun agree(fast: FloatArray, sure: FloatArray): Boolean {
+        if (fast.size != sure.size || fast.any { !it.isFinite() }) return false
+        if (fast.size < 16) return fast.indices.all { kotlin.math.abs(fast[it] - sure[it]) <= 0.05f * maxOf(1f, kotlin.math.abs(sure[it])) }
+        var dot = 0.0
+        var a = 0.0
+        var b = 0.0
+        for (i in fast.indices) {
+            dot += fast[i].toDouble() * sure[i]
+            a += fast[i].toDouble() * fast[i]
+            b += sure[i].toDouble() * sure[i]
+        }
+        // Nothing but zeros points nowhere, and only equals the same.
+        return if (a == 0.0 || b == 0.0) a == b else dot >= 0.97 * kotlin.math.sqrt(a * b)
+    }
 
     /** Qualcomm's DSP loads its helper libraries from the app's native library folder. */
     internal fun prepareQualcomm(context: Context) {

@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 # Publish the built release APK so every installed Selects offers it as an update.
-# Run from mobile/ after raising versionCode and versionName:  scripts/publish_android.sh "What is new"
+# Run from mobile/ after raising versionCode and versionName:
+#   ./gradlew -Pphones assembleRelease && scripts/publish_android.sh "What is new"
 #
 # The files live on one GitHub release, tag "android", whose links never change. It stays a
 # prerelease and never "latest": the desktop app and the website read releases/latest. Phones that
@@ -16,11 +17,13 @@ OUT="app/build/publish"
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp "$APK" "$OUT/selects.apk"
 python -I - "$META" "$OUT" "$REPO" "$TAG" "$NOTES" <<'PY'
-import hashlib, json, sys
+import hashlib, json, sys, zipfile
 from pathlib import Path
 meta, out, repo, tag, notes = sys.argv[1], Path(sys.argv[2]), *sys.argv[3:]
 build = json.loads(Path(meta).read_text())["elements"][0]
 apk = out / "selects.apk"
+if any(n.startswith("lib/x86") for n in zipfile.ZipFile(apk).namelist()):
+    sys.exit("This build carries files only emulators need. Build it with: ./gradlew -Pphones assembleRelease")
 # Each build keeps its own file name, so a phone part way through a download is never given another build.
 name = f"selects-{build['versionName']}-{build['versionCode']}.apk"
 latest = {

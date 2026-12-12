@@ -9,7 +9,31 @@ concurrency:
   group: android-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 jobs:
+  # A merge whose files are exactly what its pull request passed with is not tested again.
+  tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      already: ${{ steps.look.outputs.already }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="$(git rev-parse -q --verify HEAD^2 || true)"
+          [ -n "$branch" ] || exit 0
+          [ "$(git rev-parse "HEAD^{tree}")" = "$(git rev-parse "$branch^{tree}")" ] || exit 0
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?head_sha=$branch&event=pull_request&status=success" --jq .total_count || echo 0)"
+          if [ "$passed" -gt 0 ]; then echo "already=yes" >> "$GITHUB_OUTPUT"; echo "Passed in its pull request"; fi
   build:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -46,6 +70,8 @@ jobs:
       - run: bash gradlew --build-cache --parallel testDebugUnitTest lintDebug
   # Each app is built once, for both emulators.
   app:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -85,6 +111,8 @@ jobs:
   # Android 9 is the oldest the app installs on, and 11 the first with a gallery trash. Starts
   # along with the builds: the emulator is up by the time the script has fetched the app.
   old-android:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.already != 'yes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
