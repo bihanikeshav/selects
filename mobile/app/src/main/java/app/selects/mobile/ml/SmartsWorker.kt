@@ -59,7 +59,11 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val catalog = models.catalog()
                 fun installed(id: String) = catalog?.models?.firstOrNull { it.id == id }?.let { Smarts.installedModel(models, it) }
                 val imageFiles = Smarts.IMAGE_MODELS.mapNotNull { id -> installed(id) }
-                if (imageFiles.isEmpty()) return@withContext Result.success()
+                if (imageFiles.isEmpty()) {
+                    // Focus and light need no model.
+                    app.selects.mobile.faces.Faces.start(context)
+                    return@withContext Result.success()
+                }
                 ChipFiles.fetch(applicationContext)
                 val needsAny = SmartNeeds(
                     installed(Smarts.QUALITY) != null,

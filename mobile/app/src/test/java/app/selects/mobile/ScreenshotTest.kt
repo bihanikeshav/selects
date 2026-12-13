@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -1428,6 +1429,20 @@ class ScreenshotTest {
     }
 
     @Test fun glassViewerLight() = viewerShot("viewer-light")
+
+    /** What was measured in a photo, over the viewer. */
+    @Test
+    fun photoCheck() {
+        val photos = fixture().albums.first().photos
+        reprime(photos)
+        val notes = listOf(LookNote("Type", "Portrait", null), LookNote("Focus", "Face is blurred. Background is sharp.", false), LookNote("Light", "About 2 stops too dark", false), LookNote("Eyes", "Open", true), LookNote("Horizon", "Level", true))
+        shot("viewer-check-button") { Viewer(photos, 2, {}, { notes }) { _, _ -> } }
+        compose.onNodeWithContentDescription("Photo check").performClick()
+        repeat(10) { compose.mainClock.advanceTimeBy(100) }
+        compose.onNodeWithText("Face is blurred. Background is sharp.").assertExists()
+    }
+
+    @Test fun photoCheckRows() = shot("viewer-check-rows") { app.selects.mobile.ui.NoteRows(listOf(LookNote("Type", "Portrait", null), LookNote("Focus", "Face is blurred. Background is sharp.", false), LookNote("Light", "About 2 stops too dark", false), LookNote("Eyes", "Open", true), LookNote("Horizon", "Level", true))) }
 
     @Test @Config(qualifiers = "+night") fun glassViewerDark() = viewerShot("viewer-dark", "unreviewed")
 

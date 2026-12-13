@@ -69,7 +69,7 @@ data class JobProgress(
 }
 
 // Closeable by name: Android 9's SQLiteOpenHelper has close() but is not AutoCloseable, so `use` would crash there.
-class PhotoStore(context: Context) : Store(context, "selects.db", 6) {
+class PhotoStore(context: Context) : Store(context, "selects.db", 7) {
     init {
         setWriteAheadLoggingEnabled(true)
     }
@@ -87,6 +87,7 @@ class PhotoStore(context: Context) : Store(context, "selects.db", 6) {
         albumSchema(db)
         app.selects.mobile.ml.SmartsStore.createTable(db)
         burstSchema(db)
+        LookStore.createTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -97,6 +98,8 @@ class PhotoStore(context: Context) : Store(context, "selects.db", 6) {
         if (oldVersion < 5) app.selects.mobile.ml.SmartsStore.createTable(db)
         // Samsung SEF bursts; filled by the next scan (metadata version 3/4), nothing else is redone.
         if (oldVersion < 6) burstSchema(db)
+        // Focus, shake and exposure, one row per photo.
+        if (oldVersion < 7) LookStore.createTable(db)
     }
 
     /** Idempotent: a column that already exists is left alone. */

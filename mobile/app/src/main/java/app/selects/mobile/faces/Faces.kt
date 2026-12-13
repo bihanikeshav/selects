@@ -69,7 +69,8 @@ object Faces {
      */
     fun start(context: Context) {
         if (Work.paused(context)) return
-        if (!FaceModels.ready(context)) return
+        // Without the models there are no faces to wait for: the rest of the photo can be measured now.
+        if (!FaceModels.ready(context)) return app.selects.mobile.LookWorker.start(context)
         WorkManager.getInstance(context)
             .enqueueUniqueWork(
                 WORK,

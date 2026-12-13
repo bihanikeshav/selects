@@ -278,6 +278,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             refresh(force = true)
             start()
         }
+        // Focus and light measured: sort again with them.
+        viewModelScope.launch {
+            var was = false
+            work.getWorkInfosForUniqueWorkFlow(LookWorker.WORK).collect { infos ->
+                val now = infos.any { it.state == WorkInfo.State.RUNNING }
+                if (was && !now) refresh(force = true)
+                was = now
+            }
+        }
         // An update that no longer carries the AI chip's files, on a phone that uses them.
         viewModelScope.launch(Dispatchers.IO) {
             if (ModelStore(app).root.list()?.isNotEmpty() == true && ChipFiles.missing(app)) ChipFiles.start(app)
@@ -609,7 +618,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         mutable.update { it.copy(storyPiles = withoutProtected(it.storyPiles, protected + settled)) }
         // What each trip's photos show and who is in them: bursts are found by it.
         val seen = HashMap<Long, PhotoSignals>().also { map -> mutable.value.culls.values.forEach { map += it.signals } }
-        val key = ((((((gallery.hashCode() * 31 + tracked.size) * 31 + tags.size) * 31 + spared.ids.size) * 31 + texts.size) * 31 + protected.hashCode()) * 31 + seen.size) * 31 + settled.hashCode()
+        val looks = withContext(Dispatchers.IO) { looksOf(gallery).mapNotNull { (id, r) -> r.look?.let { id to it } }.toMap() }
+        val key = (((((((gallery.hashCode() * 31 + tracked.size) * 31 + tags.size) * 31 + spared.ids.size) * 31 + texts.size) * 31 + protected.hashCode()) * 31 + seen.size) * 31 + settled.hashCode()) * 31 + looks.size
         if (key == cleanupKey) {
             mutable.update { it.copy(cleanupUpdating = false) }
             return
@@ -636,7 +646,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 // Notes, like junk, show in both views: tickets and IDs are rarely in an album.
                 fun bursts(photos: List<Photo>): List<CleanupGroup> {
                     val open = if (settled.isEmpty()) photos else photos.filter { it.id !in settled }
-                    return Cleanup.withBursts(Cleanup.suggestions(open, tagsOf = tagsOf, protected = protected), open, seen, protected)
+                    return Cleanup.withBursts(Cleanup.suggestions(open, tagsOf = tagsOf, protected = protected, looks = looks), open, seen, protected)
                 }
                 val albums = Cleanup.withNotes(bursts(tracked) + junk, notes)
                 val deep = Cleanup.withNotes(bursts(gallery) + junk, notes)
@@ -1049,6 +1059,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val meId = runCatching { Faces.me(app)?.person?.id }.getOrNull()
         // Faces, once found, replace the tag-based guess: real counts, the owner, closed eyes.
         val faces = runCatching { Faces.faceSignals(app, tripPhotos.distinctBy { it.id }) }.getOrDefault(emptyMap())
+        val looks = looksOf(tripPhotos)
         cullCache.keys.retainAll(trips.map { it.key }.toSet())
         // The owner's learned taste, once they have taught it enough.
         if (runCatching { TasteTeacher.outdated(app) }.getOrDefault(false)) runCatching { TasteTeacher.refit(app, tasteDecisions(), tasteFeatures()) }
@@ -1072,6 +1083,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                                 faceList = f.boxes.map { b -> FaceSig(b.personId, b.personId != null && b.personId == meId, b.x, b.y, b.w, b.h, b.eyesClosed, b.px) },
                             )
                     }
+                    addLooks(photos, map, looks)
                 }
             val ids = photos.mapTo(HashSet()) { it.id }
             val tripMarks = BestMarks(marks.added.filterTo(HashSet()) { it in ids }, marks.removed.filterTo(HashSet()) { it in ids })
@@ -1106,7 +1118,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             lock.withLock {
                 withContext(Dispatchers.Default) {
                     refreshSmarts(photos)
-                    val signals = smartsFor(photos)
+                    val signals = smartsFor(photos).toMutableMap().also { addLooks(photos, it, looksOf(photos)) }
                     val strictness = runCatching { Strictness.valueOf(AppSettings.strictness(app)) }.getOrDefault(Strictness.BALANCED)
                     val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
                     val learned = runCatching { TasteTeacher.model(app) }.getOrNull()
@@ -1158,6 +1170,34 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             smartsStamp = stamp
         }
     }
+
+    private fun looksOf(photos: List<Photo>): Map<Long, LookRow> = runCatching { LookStore(store).load(photos.map { it.id }) }.getOrDefault(emptyMap())
+
+    /** Only whole sets: a trip measured in part would rank by which photos were reached first. */
+    private fun addLooks(photos: List<Photo>, signals: MutableMap<Long, PhotoSignals>, looks: Map<Long, LookRow>) {
+        if (photos.count { it.id in looks } < photos.size * 0.95) return
+        for (p in photos) {
+            val look = looks[p.id]?.look ?: continue
+            signals[p.id] = (signals[p.id] ?: PhotoSignals()).copy(look = look, subjectSharp = look.subjectSharp)
+        }
+    }
+
+    /** What the photo viewer says about a photo. */
+    suspend fun notes(photo: Photo): List<LookNote> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val row = LookStore(store).load(listOf(photo.id))[photo.id]
+                val me = Faces.me(app)?.person?.id
+                val faces = Faces.faceSignals(app, listOf(photo))[photo.id]
+                val smart = Smarts.signals(SmartsStore(store).load(listOf(photo.id)))[photo.id]
+                if (row == null && smart == null && faces == null) emptyList()
+                else LookNotes.of(
+                    (smart ?: PhotoSignals()).copy(faces = faces?.faces, faceList = faces?.boxes?.map { b -> FaceSig(b.personId, b.personId != null && b.personId == me, b.x, b.y, b.w, b.h, b.eyesClosed, b.px) }),
+                    row?.look,
+                    row?.tilt,
+                )
+            }.getOrDefault(emptyList())
+        }
 
     private fun smartsFor(photos: List<Photo>): Map<Long, PhotoSignals> {
         val out = HashMap<Long, PhotoSignals>(photos.size * 2)

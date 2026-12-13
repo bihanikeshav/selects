@@ -139,7 +139,7 @@ class SmartsStoreTest {
         assertEquals(0, smarts.count())
         smarts.save(listOf(SmartRow(a, smart(1), "k")))
         assertEquals(1, smarts.count())
-        assertEquals(6, photos.readableDatabase.version)
+        assertEquals(7, photos.readableDatabase.version)
     }
 
     @Test

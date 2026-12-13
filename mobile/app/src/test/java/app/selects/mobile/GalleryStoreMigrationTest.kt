@@ -86,7 +86,7 @@ class GalleryStoreMigrationTest {
             assertEquals(2, old.metadataVersion)
             assertNull(old.burstId)
             assertFalse(old.burstBest)
-            assertEquals(6, store.readableDatabase.version)
+            assertEquals(7, store.readableDatabase.version)
 
             // The next scan reads the SEF trailer only (the file is unchanged).
             val entry =

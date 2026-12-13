@@ -53,6 +53,8 @@ data class PhotoSignals(
     val taste: Float? = null,
     val people: List<Long>? = null,
     val faceList: List<FaceSig>? = null,
+    /** Focus, shake and exposure as measured; null until then. */
+    val look: Look? = null,
 ) {
     fun has(tag: String): Boolean = (tags[tag] ?: 0f) >= 0.5f
 
@@ -72,10 +74,11 @@ data class PhotoSignals(
             subjectSharp == other.subjectSharp &&
             tags == other.tags && aes == other.aes && comp == other.comp && taste == other.taste &&
             people == other.people &&
-            faceList == other.faceList
+            faceList == other.faceList &&
+            look == other.look
 
     override fun hashCode(): Int =
-        listOf(quality, aesthetic, faces, hasMe, eyesClosed, myEyesClosed, subjectSharp, tags, aes, comp, taste, people, faceList).hashCode() *
+        listOf(quality, aesthetic, faces, hasMe, eyesClosed, myEyesClosed, subjectSharp, tags, aes, comp, taste, people, faceList, look).hashCode() *
             31 + (embedding?.contentHashCode() ?: 0)
 }
 
@@ -557,6 +560,7 @@ object Culling {
         // Nearly all black or white and no detail: a pocket, lens cap or floor.
         if (clipped >= 0.9 && (detail ?: 0.0) < strictness.blurDetail * 3)
             return Failure(FailureKind.POCKET, true, "Taken by accident", null)
+        s?.look?.let { return measured(it, s, quality, strictness, keepMotionBlur) }
         val blurry =
             when {
                 quality != null -> quality < strictness.blurQuality
@@ -585,6 +589,27 @@ object Culling {
                 "Mostly too dark or too bright",
                 "Too dark or bright. Only photo of this moment.",
             )
+        return null
+    }
+
+    /**
+     * The same, from what was measured. The quality model has a say where the measurements see no
+     * fault: it knows a smear with one hard edge in it, and a sky that has nothing to be sharp.
+     */
+    private fun measured(look: Look, s: PhotoSignals, quality: Double?, strictness: Strictness, keepMotionBlur: Boolean): Failure? {
+        val type = LookNotes.type(s)
+        val limit = strictness.blurQuality
+        // 1 at the usual setting; above 1 is stricter.
+        val strict = (limit / Strictness.BALANCED.blurQuality).toFloat()
+        val poor = quality != null && quality < limit * 0.8
+        fun blur(reason: String, severe: Boolean) = Failure(FailureKind.BLUR, severe, reason, "$reason. Only photo of this moment.")
+        if (LookNotes.faceBlurred(look.copy(face = look.face?.div(strict)))) return blur("Face is blurred", look.face!! < 0.12f * strict && (quality == null || quality < 0.5))
+        if (look.motion * strict >= Look.SHAKEN && !look.subjectSharp && !(keepMotionBlur && Roles.art(s) >= 0.5)) return blur("Motion blur", poor)
+        if (look.face == null && look.focus < LookNotes.BLURRED * strict && (quality == null || quality < 0.5)) return blur(if (poor || look.focus < 0.1f) "Very blurry" else "Blurry", poor || (quality == null && look.focus < 0.1f))
+        if (poor && !(look.face != null && look.subjectSharp)) return blur(if (quality!! < limit * 0.6) "Very blurry" else "Blurry", quality < limit * 0.6)
+        // A photo can be dark or bright on purpose: the owner decides.
+        // Without tags a night photo cannot be told from a dark one.
+        if (s.tags.isNotEmpty() || look.over > look.under) LookNotes.light(look, type, LookNotes.OFF / strict.coerceAtMost(1.3f))?.let { return Failure(FailureKind.EXPOSURE, false, it, "$it. Only photo of this moment.") }
         return null
     }
 
@@ -636,8 +661,8 @@ object Culling {
                     f.kind == FailureKind.GRAPHIC || f.kind == FailureKind.POCKET -> Verdict(p, Pile.REJECTED, f.reason)
                     f.severe && !promising -> Verdict(p, Pile.REJECTED, f.reason)
                     f.kind == FailureKind.BLUR ->
-                        Verdict(p, Pile.REVIEW, if (f.reason == "Faces are blurred") "Faces are blurred" else "Blurred. May be motion blur.")
-                    else -> Verdict(p, Pile.REVIEW, "Very dark or bright")
+                        Verdict(p, Pile.REVIEW, if (signals[p.id]?.look != null || f.reason == "Faces are blurred") f.reason else "Blurred. May be motion blur.")
+                    else -> Verdict(p, Pile.REVIEW, if (signals[p.id]?.look != null) f.reason else "Very dark or bright")
                 }
             if (!f.severe && f.lone != null && !hasUsableNeighbour(i)) lone += p
         }
@@ -728,7 +753,8 @@ object Culling {
                 else "Similar to pick #${number[m.rival] ?: "?"}"
             }
             Selection.MissKind.TECHNICAL ->
-                when (failures[p.id]?.kind) {
+                if (s?.look != null && failures[p.id] != null) failures.getValue(p.id).reason
+                else when (failures[p.id]?.kind) {
                     FailureKind.EXPOSURE -> if (s?.has("night") == true || (p.clipped ?: 0.0) >= 0.75) "Low light" else "Too dark or too bright"
                     else -> if ((s?.faces ?: 0) > 0 || Roles.hasFaces(s)) "Faces are slightly blurred" else "Soft focus"
                 }

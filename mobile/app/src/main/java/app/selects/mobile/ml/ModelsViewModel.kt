@@ -270,7 +270,7 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
 }
 
 /** The photo models and the face models run in these two, the older checks in the others. */
-internal val BUSY_WORK = listOf(SCAN_WORK, ANALYSIS_WORK, SMARTS_WORK, app.selects.mobile.faces.Faces.WORK)
+internal val BUSY_WORK = listOf(SCAN_WORK, ANALYSIS_WORK, SMARTS_WORK, app.selects.mobile.faces.Faces.WORK, app.selects.mobile.LookWorker.WORK)
 
 /** Runs [one] for each id in turn: the next starts only when the last has finished. */
 internal suspend fun sequentially(ids: List<String>, one: suspend (String) -> Unit) {
