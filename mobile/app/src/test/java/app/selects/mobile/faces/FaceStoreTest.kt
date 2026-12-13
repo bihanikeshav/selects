@@ -51,6 +51,14 @@ class FaceStoreTest {
         return ids
     }
 
+    /** Clear faces nobody has a name for, by person. */
+    private class Left(val faces: List<Face>)
+
+    private fun left() = store.unplaced().groupBy { it.personId ?: -it.id }.values.map { l -> Left(l.sortedByDescending { it.px * it.score }) }
+
+    /** People without a name who may be [id]. */
+    private fun alikeTo(id: Long) = store.people().filter { !it.named && !it.isMe && store.similarTo(it.id).any { (p, _) -> p == id } }.map { it.id }
+
     @Test
     fun savesAndLoadsFaces() {
         val e = identity()
@@ -399,117 +407,39 @@ class FaceStoreTest {
     }
 
     @Test
-    fun onlyAsksAboutFacesThatAreWorthIt() {
+    fun facesOfNobodyOnThePeoplePageAreUnplaced() {
         val me = identity()
         val known = (0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) }
         val passer = identity()
         val shoe = partly(me, 0.4f)
         store.save(known + PhotoFaces(200, 1, listOf(newFace(passer))) + PhotoFaces(201, 1, listOf(newFace(shoe).copy(score = 0.65f))) + PhotoFaces(202, 1, listOf(newFace(partly(me, 0.4f)))))
         FaceWorker.cluster(store, refine = true)
-        assertEquals("like someone known", listOf(202L), store.nameless().flatMap { n -> n.faces.map { it.photoId } })
-        assertEquals(setOf(200L, 201L, 202L), store.nameless(worthAsking = false).flatMap { n -> n.faces.map { it.photoId } }.toSet())
+        assertEquals(setOf(200L, 201L, 202L), left().flatMap { n -> n.faces.map { it.photoId } }.toSet())
     }
 
     @Test
-    fun facesAlikeAreOneQuestion() {
+    fun aPersonIsShownByClearPhotosFromDifferentTimes() {
         val me = identity()
-        val known = (0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) }
-        val once = partly(me, 0.43f)
-        val same = (0 until 3).map { PhotoFaces(300L + it, 1, listOf(newFace(FaceClustering.unit(FloatArray(128) { i -> once[i] + 0.015f * random.nextGaussian().toFloat() })))) }
-        store.save(known)
-        FaceWorker.cluster(store, refine = true)
-        store.save(same + PhotoFaces(400, 1, listOf(newFace(partly(me, 0.43f)))))
-        assertEquals(setOf(setOf(300L, 301L, 302L), setOf(400L)), store.nameless().map { n -> n.faces.map { it.photoId }.toSet() }.toSet())
-    }
-
-    @Test
-    fun aFaceThatIsNotThemIsNotAskedAboutWithOneThatMayBe() {
-        val me = identity()
-        val once = partly(me, 0.43f)
-        fun again() = newFace(FaceClustering.unit(FloatArray(128) { i -> once[i] + 0.015f * random.nextGaussian().toFloat() }))
-        store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) })
-        FaceWorker.cluster(store, refine = true)
-        val ids = store.save(listOf(PhotoFaces(300, 1, listOf(again())), PhotoFaces(301, 1, listOf(again()))))
-        val id = store.people().first().id
-        store.refuse(ids.getValue(301), id)
-        val asked = store.nameless().single { it.likely.firstOrNull()?.first == id }
-        assertEquals(listOf(300L), asked.faces.map { it.photoId })
-    }
-
-    @Test
-    fun facesOfOneGuessThatLookAlikeAreOneQuestion() {
-        val me = identity()
-        val side = partly(me, 0.55f)
-        // About 0.5 alike: too little on its own, enough when both look like the same person.
-        fun turned() = FaceClustering.unit(FloatArray(128) { i -> side[i] + 0.08f * random.nextGaussian().toFloat() })
-        store.taken = { emptyMap() }
-        store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) })
+        val turned = (0L until 20).map { PhotoFaces(100 + it, 1, listOf(newFace(like(me)).copy(yaw = 0.8f, px = 300))) }
+        val clear = (0L until 12).map { PhotoFaces(200 + it, 1, listOf(newFace(like(me)).copy(yaw = 0.1f, px = 70 + (it % 2).toInt() * 30))) }
+        store.save(turned + clear)
         FaceWorker.cluster(store, refine = true)
         val id = store.people().first().id
-        store.save((300L..305L).map { PhotoFaces(it, 1, listOf(newFace(turned()))) })
-        val asked = store.nameless().filter { it.likely.firstOrNull()?.first == id }
-        assertTrue("fewer questions than faces: ${asked.map { it.faces.size }}", asked.size < asked.sumOf { it.faces.size })
-        assertTrue(asked.all { n -> n.faces.map { it.photoId }.toSet().size == n.faces.size })
-    }
-
-    /** Eight photos of somebody, and [n] from a side that is near enough to ask. */
-    private fun someoneWithDoubts(n: Int, at: Long = 300): Pair<Long, FloatArray> {
-        val me = identity()
-        val side = partly(me, 0.52f)
-        store.taken = { emptyMap() }
-        store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) })
-        FaceWorker.cluster(store, refine = true)
-        store.save((0 until n).map { PhotoFaces(at + it, 1, listOf(newFace(like(side)))) })
-        return store.people().first().id to side
-    }
-
-    private val phone: Context = ApplicationProvider.getApplicationContext()
-
-    private fun photos(list: List<Nameless>) = list.flatMap { n -> n.faces.map { it.photoId } }.toSet()
-
-    @Test
-    fun savedQuestionsOpenAtOnceWithoutWhatWasSettled() {
-        val (id, _) = someoneWithDoubts(5)
-        assertEquals(null, Questions.saved(phone))
-        val found = Questions.fresh(phone)
-        assertEquals((300L..304L).toSet(), photos(found))
-        fun open() = Questions.saved(phone)!!.let { it.current to photos(it.list) }
-        assertEquals("nothing changed", true to photos(found), open())
-        store.place(listOf(found.first().faces.first().id), id)
-        assertEquals("without the one named by now", false to photos(found) - found.first().faces.first().photoId, open())
-        Questions.fresh(phone)
-        assertTrue("looked at again", open().first)
-        // Not them: that is the end of it, whoever else they resemble.
-        store.refuse(Questions.saved(phone)!!.list.flatMap { n -> n.faces.map { it.id } }, id)
-        assertEquals(emptySet<Long>(), open().second)
+        val shown = store.clearest(id).map { it.photoId }
+        assertEquals("the larger of every two, none turned away", setOf(201L, 203L, 205L, 207L, 209L, 211L), shown.toSet())
+        assertEquals(2, store.clearest(id, 2).size)
     }
 
     @Test
-    fun answersLeadToNoNewQuestionsButNewPhotosDo() {
-        val (id, side) = someoneWithDoubts(2)
-        assertEquals("two photos are not worth a question", emptySet<Long>(), photos(Questions.fresh(phone)))
-        // The same two again after something else changed, and a third that was there before.
-        store.notSame(id, 9_999)
-        assertEquals(emptySet<Long>(), photos(Questions.fresh(phone)))
-        store.save((400L..402L).map { PhotoFaces(it, 1, listOf(newFace(like(side)))) })
-        val now = Questions.fresh(phone)
-        assertTrue("three new photos are", photos(now).containsAll((400L..402L).toList()))
-        store.refuse(now.flatMap { n -> n.faces.map { it.id } }, id)
-        assertEquals("asked once", emptySet<Long>(), photos(Questions.fresh(phone)))
-        store.notSame(id, 9_998)
-        assertEquals(emptySet<Long>(), photos(Questions.fresh(phone)))
-    }
-
-    @Test
-    fun whatIsNoFaceIsNotAskedAbout() {
-        val weights = NotFace.get(phone)
-        val lamp = FloatArray(512) { i -> -NotFaceWeights.at(phone, i) }.let(FaceClustering::unit)
+    fun whatIsNoFaceGetsNoName() {
+        val weights = NotFace.get(ApplicationProvider.getApplicationContext())
+        val lamp = FloatArray(512) { i -> -NotFaceWeights.at(ApplicationProvider.getApplicationContext(), i) }.let(FaceClustering::unit)
         fun face(look: FloatArray, score: Float) = Face(1, 1, .4f, .3f, .1f, .15f, score, 80, 0f, null, null, null, look)
         val face = face(lamp, 0.6f)
         assertTrue(weights.of(face) < NotFace.LEAST)
         assertTrue(weights.doubtful(face, 0.36f))
         assertFalse("it looks like somebody", weights.doubtful(face, 0.5f))
-        assertFalse(weights.doubtful(face(FaceClustering.unit(FloatArray(512) { i -> NotFaceWeights.at(phone, i) }), 0.9f), 0f))
+        assertFalse(weights.doubtful(face(FaceClustering.unit(FloatArray(512) { i -> NotFaceWeights.at(ApplicationProvider.getApplicationContext(), i) }), 0.9f), 0f))
     }
 
     private object NotFaceWeights {
@@ -564,8 +494,6 @@ class FaceStoreTest {
         store.save(listOf(PhotoFaces(300, 1, listOf(newFace(identity(), yaw = 0.95f, score = 0.62f)))))
         val without = store.without(setOf(id))
         assertEquals(listOf(300L), without.unsure)
-        assertTrue(store.nameless().none { n -> n.faces.any { it.photoId == 300L } })
-        assertEquals(without.doubts, store.nameless(these = without.doubts.toSet()).flatMap { n -> n.faces.map { it.id } })
         store.placeStrangers(without.doubts)
         assertEquals(listOf(300L), store.without(setOf(id)).sure)
     }
@@ -743,13 +671,11 @@ class FaceStoreTest {
         store.save(listOf(PhotoFaces(300, 1, listOf(newFace(like(friend)), newFace(partly(me, 0.4f), x = 0.8f))), PhotoFaces(301, 1, listOf(newFace(identity())))))
         FaceWorker.cluster(store, refine = true)
         val meId = store.peopleIn(ids).getValue(ids[0]).single().id
-        val asked = store.nameless(worthAsking = false)
+        val asked = left()
         assertEquals(listOf(300L, 301L), asked.map { it.faces.single().photoId })
-        // The friend is in that photo already, so only the owner is a guess.
-        assertEquals(listOf(meId), asked[0].likely.map { it.first })
         store.place(asked[0].faces.map { it.id }, meId)
         store.placeStrangers(asked[1].faces.map { it.id })
-        assertTrue(store.nameless(worthAsking = false).isEmpty())
+        assertTrue(left().isEmpty())
         assertTrue(300L in store.photosOf(meId))
         FaceWorker.cluster(store, refine = true)
         assertTrue("the owner's word stands", 300L in store.photosOf(meId))
@@ -757,16 +683,16 @@ class FaceStoreTest {
         // More strangers share the one entry.
         store.save(listOf(PhotoFaces(302, 1, listOf(newFace(identity())))))
         FaceWorker.cluster(store, refine = true)
-        store.placeStrangers(store.nameless(worthAsking = false).flatMap { n -> n.faces.map { it.id } })
+        store.placeStrangers(left().flatMap { n -> n.faces.map { it.id } })
         assertEquals(listOf("Strangers" to 2), store.hiddenPeople().map { it.name to it.faces })
         store.unplace(asked[0].faces.map { it.id })
-        assertEquals(listOf(300L), store.nameless(worthAsking = false).map { it.faces.single().photoId })
+        assertEquals(listOf(300L), left().map { it.faces.single().photoId })
     }
 
     @Test
     fun someoneNewIsShownAfterOneFace() {
         library(listOf(identity()), listOf(identity()))
-        val face = store.nameless(worthAsking = false).first().faces.single()
+        val face = left().first().faces.single()
         val id = store.placeNew(listOf(face.id), " Asha ")
         assertEquals(listOf("Asha"), store.people().map { it.name })
         assertEquals(listOf(face.photoId), store.photosOf(id))
@@ -801,9 +727,8 @@ class FaceStoreTest {
         FaceWorker.cluster(store, refine = false)
         repeat(2) { FaceWorker.cluster(store, refine = true) }
         assertEquals(ids.toSet(), store.photosOf(id).toSet())
-        val asked = store.nameless(worthAsking = false).single()
+        val asked = left().single()
         assertEquals(300L, asked.faces.single().photoId)
-        assertTrue("and it is not asked again", asked.likely.none { it.first == id })
         assertEquals("the owner said it is not her", listOf(300L), store.without(setOf(id)).sure)
         // The owner may change their mind.
         store.place(listOf(face), id)
@@ -815,34 +740,34 @@ class FaceStoreTest {
     fun strangersDrawNobodyIn() {
         val waiter = identity()
         library(listOf(waiter), listOf(identity()), listOf(identity()))
-        store.placeStrangers(store.nameless(worthAsking = false).flatMap { n -> n.faces.map { it.id } })
+        store.placeStrangers(left().flatMap { n -> n.faces.map { it.id } })
         store.save(listOf(PhotoFaces(300, 1, listOf(newFace(like(waiter))))))
         FaceWorker.cluster(store, refine = false)
         FaceWorker.cluster(store, refine = true)
         assertEquals(3, store.hiddenPeople().single().faces)
-        assertEquals(listOf(300L), store.nameless(worthAsking = false).map { it.faces.single().photoId })
+        assertEquals(listOf(300L), left().map { it.faces.single().photoId })
         // Shown again, they are asked about again.
         store.showAgain(store.hiddenPeople().single().id)
         assertTrue(store.hiddenPeople().isEmpty())
         assertTrue(store.people().isEmpty())
-        assertEquals(4, store.nameless(worthAsking = false).sumOf { it.faces.size })
+        assertEquals(4, left().sumOf { it.faces.size })
     }
 
     @Test
     fun undoingSomeoneNewTakesThemAway() {
         library(listOf(identity()), listOf(identity()))
-        val face = store.nameless(worthAsking = false).first().faces.single()
+        val face = left().first().faces.single()
         val id = store.placeNew(listOf(face.id), "Asha")
         store.unplace(listOf(face.id), added = id)
         assertTrue(store.people().isEmpty())
-        assertEquals(2, store.nameless(worthAsking = false).size)
+        assertEquals(2, left().size)
     }
 
     @Test
     fun aBlurredFriendKeepsAPhotoOutOfOnlyStrangers() {
         library(listOf(identity()), listOf(identity()))
         store.save(listOf(PhotoFaces(300, 1, listOf(newFace(identity()), newFace(null, px = 100, x = 0.8f))), PhotoFaces(301, 1, listOf(newFace(identity()), newFace(null, px = 16, x = 0.8f)))))
-        store.placeStrangers(store.nameless(worthAsking = false).flatMap { n -> n.faces.map { it.id } })
+        store.placeStrangers(left().flatMap { n -> n.faces.map { it.id } })
         assertTrue(301L in store.strangerPhotos())
         assertFalse(300L in store.strangerPhotos())
     }
@@ -864,7 +789,7 @@ class FaceStoreTest {
     @Test(expected = IllegalStateException::class)
     fun namingSomeoneWhoIsGoneIsNotLostSilently() {
         library(listOf(identity()))
-        store.place(store.nameless(worthAsking = false).flatMap { n -> n.faces.map { it.id } }, 999)
+        store.place(left().flatMap { n -> n.faces.map { it.id } }, 999)
     }
 
     @Test
@@ -900,7 +825,7 @@ class FaceStoreTest {
         for (look in listOf(young, bearded, identity())) store.save(List(3) { PhotoFaces(at++, 1, listOf(newFace(like(look)))) })
         FaceWorker.cluster(store, refine = true)
         assertEquals(4, store.people().size)
-        val mine = store.nameless(worthAsking = false).filter { n -> n.stack != null && n.likely.any { it.first == meId } }.map { it.stack!! }
+        val mine = alikeTo(meId)
         assertEquals("both, and not the stranger", 2, mine.size)
         val before = store.people()
         val joined = store.join(mine, meId)
@@ -912,21 +837,21 @@ class FaceStoreTest {
         store.join(mine, meId)
         repeat(2) { FaceWorker.cluster(store, refine = true) }
         assertEquals("they stay together", 10, store.photosOf(meId).size)
-        assertTrue(store.nameless(worthAsking = false).none { n -> n.stack != null && n.likely.any { it.first == meId } })
+        assertTrue(alikeTo(meId).isEmpty())
     }
 
     @Test
-    fun aStackThatIsNotThemIsNotAskedAgain() {
+    fun aPersonSaidNotToBeThemIsNotOfferedAsThem() {
         val me = identity()
         val ids = library(listOf(me), listOf(me), listOf(me), listOf(me))
         val meId = store.peopleIn(ids).getValue(ids[0]).single().id
         val sister = partly(me, 0.5f)
         store.save(List(3) { PhotoFaces(400L + it, 1, listOf(newFace(like(sister)))) })
         FaceWorker.cluster(store, refine = true)
-        val stack = store.nameless(worthAsking = false).single { it.stack != null }.stack!!
+        val stack = alikeTo(meId).single()
         store.notSame(stack, meId)
-        assertTrue(store.nameless(worthAsking = false).none { it.stack != null })
+        assertTrue(alikeTo(meId).isEmpty())
         store.maybeSame(stack, meId)
-        assertEquals(stack, store.nameless(worthAsking = false).single { it.stack != null }.stack)
+        assertEquals(listOf(stack), alikeTo(meId))
     }
 }

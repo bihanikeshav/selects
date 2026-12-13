@@ -1065,70 +1065,53 @@ class ScreenshotTest {
         org.junit.Assert.assertEquals(listOf("reject", "keep", "unreviewed"), asked)
     }
 
-    private fun whoCards(guess: Boolean, cards: List<PersonCard>) =
-        (0 until 9).map { i ->
-            val c = cards[(i + 1) % cards.size]
-            val all = (0 until if (guess) 24 - 2 * i else 1).map { n -> cards[(i + n) % cards.size].let { it.face!!.copy(id = 1000L + i * 100 + n, photoId = 1000L + i * 100 + n) to it.cover!!.copy(id = 1000L + i * 100 + n) } }
-            NamelessCard(all.map { it.first.id }, all[0].first, c.cover!!, all.mapTo(HashSet()) { it.second.id }, if (guess) listOf(cards.first().person.id to 0.55f - i * 0.02f) else emptyList(), all = all)
+    private fun waiting(cards: List<PersonCard>, n: Int = 3) =
+        cards.take(n).mapIndexed { i, c ->
+            NamelessPerson(c, (0 until 6).map { k -> cards[(i + k) % cards.size].let { it.face!!.copy(id = 5000L + i * 10 + k) to it.cover!! } }, 407 - i * 100, listOf(cards.last().person.id))
         }
 
-    private fun whoShot(name: String, guess: Boolean) {
+    private fun nameShot(name: String, n: Int = 3) {
         val state = fixture()
         val cards = state.people.filter { it.face != null && it.cover != null }
-        val unknown = whoCards(guess, cards)
-        reprime(cards.mapNotNull { it.cover } + unknown.flatMap { n -> n.all.map { it.second } })
-        pushedShot(name) { pad ->
-            app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { unknown }, WhoAnswers({ _, _, _ -> }, { _, _ -> }, { _, _ -> }, {}), unknown = !guess)
-        }
+        reprime(cards.mapNotNull { it.cover })
+        pushedShot(name) { pad -> app.selects.mobile.ui.NamePeopleScreen(waiting(cards, n), state.people, cards.last().person.id, pad, {}, NamingAnswers({ _, _ -> }, { _, _ -> }, {}, {}, {})) }
     }
 
-    private fun groupShot(name: String) {
-        val cards = fixture().people.filter { it.face != null && it.cover != null }
-        val card = whoCards(true, cards).first()
-        reprime(card.all.map { it.second })
-        compose.setContent { SelectsTheme { app.selects.mobile.ui.GroupSheet(card, "Is this you?", card.ids.drop(3).toSet(), {}, {}, {}) {} } }
-        compose.waitForIdle()
-        shootSheet(name)
-    }
+    @Test fun namePeopleLight() = nameShot("name-people")
 
-    @Test fun whoGroupLight() = groupShot("who-group")
+    @Test @Config(qualifiers = "+night") fun namePeopleDark() = nameShot("name-people-dark")
 
-    @Test @Config(qualifiers = "+night") fun whoGroupDark() = groupShot("who-group-dark")
+    @Test fun namePeopleDone() = nameShot("name-people-done", 0)
 
     @Test
-    fun aFaceTakenOutOfAGroupIsNotThem() {
+    fun peopleAreNamedOneAfterTheOther() {
         val state = fixture()
         val cards = state.people.filter { it.face != null && it.cover != null }
-        val groups = whoCards(true, cards).take(2)
-        reprime(groups.flatMap { n -> n.all.map { it.second } })
-        var told: Pair<List<NamelessCard>, List<NamelessCard>>? = null
-        pushedShot("who-apart") { pad -> app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { groups }, WhoAnswers({ yes, no, _ -> told = yes to no }, { _, _ -> }, { _, _ -> }, {})) }
-        compose.mainClock.autoAdvance = true
-        compose.onAllNodes(androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.SemanticsMatcher("group") { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == "See every photo" })[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        val queue = androidx.compose.runtime.mutableStateOf(waiting(cards))
+        val told = mutableListOf<String>()
+        val me = cards.last().person.id
+        compose.setContent {
+            SelectsTheme {
+                app.selects.mobile.ui.NamePeopleScreen(queue.value, state.people, me, PaddingValues(), {}, NamingAnswers({ id, n -> told += "$id $n" }, { a, b -> told += "$a is $b" }, { told += "$it stranger" }, { told += "$it left" }, { told += "undo" }), { told += "finished" })
+            }
+        }
+        val ids = cards.map { it.person.id }
+        compose.onNodeWithText("1 of 3").assertExists()
+        compose.onNodeWithText("Their name").performTextInput("Asha")
+        compose.onNodeWithText("Save").performClick()
+        // The list behind gets shorter: the next one is still the next one.
+        queue.value = queue.value.drop(1)
         compose.waitForIdle()
-        compose.onNodeWithText("24 of 24 ticked. Hold one to see the photo.").assertExists()
-        compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("square") { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnLongClick) { null }?.label == "See the photo" })[1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-        compose.waitForIdle()
-        compose.onNodeWithText("23 of 24 ticked. Hold one to see the photo.").assertExists()
-        compose.onNodeWithText("Done").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("23 of 24").assertExists()
-        compose.onNodeWithText("Yes").performClick()
-        compose.waitForIdle()
-        org.junit.Assert.assertEquals(listOf(23, 22), told!!.first.map { it.ids.size })
-        org.junit.Assert.assertEquals(listOf(listOf(1001L)), told!!.second.map { it.ids })
+        compose.onNodeWithText("2 of 3").assertExists()
+        compose.onNodeWithText("Stranger").performClick()
+        compose.onNodeWithText("3 of 3").assertExists()
+        compose.onNodeWithText("Undo").performClick()
+        compose.onNodeWithText("2 of 3").assertExists()
+        compose.onNodeWithText("Skip").performClick()
+        compose.onAllNodes(androidx.compose.ui.test.hasText("You"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNodeWithText("All done").assertExists()
+        org.junit.Assert.assertEquals(listOf("${ids[0]} Asha", "${ids[1]} stranger", "undo", "${ids[1]} left", "${ids[2]} is $me"), told)
     }
-
-    private fun emptyWho(name: String, load: suspend () -> List<NamelessCard>) {
-        val state = fixture()
-        pushedShot(name) { pad -> app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, load, WhoAnswers({ _, _, _ -> }, { _, _ -> }, { _, _ -> }, {})) }
-    }
-
-    @Test fun emptyWhoLight() = emptyWho("empty-who") { emptyList() }
-
-    @Test @Config(qualifiers = "+night") fun emptyWhoDark() = emptyWho("empty-who-dark") { emptyList() }
-
-    @Test fun loadingWho() = emptyWho("loading-who") { kotlinx.coroutines.awaitCancellation() }
 
     @Test fun emptyProtected() = pushedShot("empty-protected") { pad -> ProtectedScreen(emptyList(), pad, {}, { _, _ -> }) {} }
 
@@ -1204,27 +1187,6 @@ class ScreenshotTest {
         val r = app.selects.mobile.ui.faceOnScreen(f, 2f, androidx.compose.ui.geometry.Size(1000f, 2000f), 2f, androidx.compose.ui.geometry.Offset(10f, 0f))
         org.junit.Assert.assertEquals(androidx.compose.ui.geometry.Rect(510f, 1000f, 710f, 1200f), r)
     }
-
-    @Test
-    fun findMoreIsOnlyThereWhenThereIsDoubt() {
-        val state = fixture()
-        val card = state.people[1].let { it.copy(person = it.person.copy(named = true)) }
-        val doubts = androidx.compose.runtime.mutableStateOf(emptyMap<Long, Int>())
-        compose.setContent { SelectsTheme { PersonScreen(card, state.copy(doubts = doubts.value), insets, emptyList(), {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, 0, {}, findMore = {}) } }
-        compose.onNodeWithText("Find more of ${card.person.name}").assertDoesNotExist()
-        doubts.value = mapOf(card.person.id to 3)
-        compose.onNodeWithText("Find more of ${card.person.name}").assertExists()
-        compose.onNodeWithText("3 questions").assertExists()
-        // Named: the rest is in the menu.
-        compose.onNodeWithText("This is me").assertDoesNotExist()
-        compose.onNodeWithContentDescription("More").performClick()
-        compose.waitForIdle()
-        for (entry in listOf("This is me", "Same as…", "Statue or artwork", "Stranger", "Hide")) compose.onNodeWithText(entry).assertExists()
-    }
-
-    @Test fun whoGuess() = whoShot("who-guess", true)
-
-    @Test @Config(qualifiers = "+night") fun whoRest() = whoShot("who-rest", false)
 
     private fun totalsShot(name: String) {
         val state =

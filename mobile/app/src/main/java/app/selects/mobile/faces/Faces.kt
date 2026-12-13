@@ -144,6 +144,12 @@ object Faces {
 
     fun setMe(context: Context, personId: Long?) = FaceStore(context).use { it.setMe(personId) }
 
+    /** See [FaceStore.clearest], with who they may be, most alike first. */
+    fun toName(context: Context, personId: Long): Pair<List<Face>, List<Long>> = FaceStore(context).use { s -> s.clearest(personId).let { it to if (it.size < CLEAR_ENOUGH) emptyList() else s.similarTo(personId).map { p -> p.first } } }
+
+    /** Seen clearly in fewer photos than this, nobody is asked who it is. */
+    const val CLEAR_ENOUGH = 3
+
     fun rename(context: Context, personId: Long, name: String?) = FaceStore(context).use { it.rename(personId, name) }
 
     fun merge(context: Context, keep: Long, drop: Long) = FaceStore(context).use { it.merge(keep, drop) }

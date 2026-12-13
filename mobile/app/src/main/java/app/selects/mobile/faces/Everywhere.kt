@@ -48,12 +48,6 @@ internal class Everywhere(known: List<Face>) {
         const val SURE = 0.40f
         const val SURE_LEAD = 0.12f
 
-        /** Good enough to ask "is this them?". */
-        const val ASK = 0.40f
-        /** Good enough when the owner chose to go through the unknown faces. */
-        const val GUESS = 0.30f
-        const val GUESS_LEAD = 0.08f
-
         /**
          * Less alike than this to every photo of someone [wellKnown], it is not them. Their own faces
          * from the side fell below it once in 300, more often one that fills the photo ([CLOSE_PX]).

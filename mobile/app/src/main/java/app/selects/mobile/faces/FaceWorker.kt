@@ -75,7 +75,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 if (faces.meta(CLOSER_KEY) == null) {
                     // Grouped first: many of them find their person without being read again.
                     if (outdated(faces)) cluster(faces, refine = true)
-                    faces.readAgain(faces.nameless(worthAsking = false).filter { it.stack == null }.flatMap { n -> n.faces.map { it.photoId } }.distinct())
+                    faces.readAgain(faces.unplaced().map { it.photoId }.distinct())
                     faces.setMeta(CLOSER_KEY, "1")
                 }
                 val done = faces.done()

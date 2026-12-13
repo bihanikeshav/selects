@@ -318,13 +318,12 @@ fun PeopleScreen(
                         onClick = openWithout,
                     )
                 }
-            val questions = state.doubts.values.sum()
-            if (questions > 0 && !selecting)
+            if (!state.nameless.isNullOrEmpty() && !selecting)
                 item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
                     ListRow(
-                        "Match faces",
+                        "Name people",
                         Modifier.bleed().animateItem(),
-                        subtitle = if (questions == 1) "1 question" else "%,d questions".format(questions),
+                        subtitle = if (state.nameless.size == 1) "1 person without a name" else "%,d people without a name".format(state.nameless.size),
                         leading = { RowIcon(Icons.Outlined.Face) },
                         onClick = openWho,
                     )
@@ -493,8 +492,6 @@ fun PersonScreen(
     best: suspend (List<Photo>, Boolean) -> List<Photo> = { list, _ -> list },
     setCover: (Photo) -> Unit = {},
     openFlipbook: () -> Unit = {},
-    /** The faces that may be theirs, to say which are. Only offered when there are some. */
-    findMore: (() -> Unit)? = null,
 ) {
     var sort by rememberSaveable(card.person.id) { mutableIntStateOf(0) }
     var withMe by rememberSaveable(card.person.id) { mutableStateOf(false) }
@@ -625,15 +622,6 @@ fun PersonScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = Space.s),
-                        )
-                    val doubts = state.doubts[card.person.id] ?: 0
-                    if (findMore != null && doubts > 0 && (isMe || card.person.named) && card.person.kind == null && !card.person.hidden)
-                        ListRow(
-                            if (isMe) "Find more of you" else "Find more of ${card.person.name}",
-                            Modifier.bleed().padding(top = Space.xs),
-                            subtitle = if (doubts == 1) "1 question" else "%,d questions".format(doubts),
-                            leading = { RowIcon(Icons.Outlined.Face) },
-                            onClick = findMore,
                         )
                     Row(Modifier.fillMaxWidth().padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
                         SegmentedControl(listOf("By date", "Best first"), sort, { sort = it }, Modifier.weight(1f))

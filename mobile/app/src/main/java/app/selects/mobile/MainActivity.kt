@@ -137,7 +137,7 @@ private sealed interface Route {
 
     /** Putting names to faces; with [only], finding more of one person. */
     /** [without]: goes through the faces that leave photos without these people unsure. */
-    data class Who(val only: Long? = null, val without: Set<Long> = emptySet()) : Route
+    data object Who : Route
 
     data class Flipbook(val id: Long) : Route
 
@@ -181,7 +181,7 @@ private fun encode(route: Route) =
         Route.People -> "people"
         is Route.Person -> "person|${route.id}"
         Route.Without -> "without"
-        is Route.Who -> "who|${route.only ?: ""}|${route.without.joinToString(",")}"
+        Route.Who -> "who"
         is Route.Flipbook -> "flipbook|${route.id}"
         is Route.OnlyThem -> "only|${route.id}"
         is Route.CleanKind -> "clean|${if (route.deep) 1 else 0}|${route.kind}"
@@ -211,7 +211,7 @@ private fun decode(value: String): Route? {
         "people" -> Route.People
         "person" -> parts[1].toLongOrNull()?.let { Route.Person(it) }
         "without" -> Route.Without
-        "who" -> Route.Who(parts.getOrNull(1)?.toLongOrNull(), parts.getOrNull(2).orEmpty().split(",").mapNotNullTo(HashSet()) { it.toLongOrNull() })
+        "who" -> Route.Who
         "flipbook" -> parts[1].toLongOrNull()?.let { Route.Flipbook(it) }
         "only" -> parts[1].toLongOrNull()?.let { Route.OnlyThem(it) }
         "clean" -> Route.CleanKind(parts[2], parts[1] == "1")
@@ -608,7 +608,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openPhotos = { list, index -> openPhotos(list, index) },
                         )
                     Route.People -> {
-                        LaunchedEffect(state.people) { model.findDoubts() }
+                        LaunchedEffect(state.people, state.galleryCount) { model.findNameless() }
                         PeopleScreen(
                             state,
                             insets,
@@ -621,11 +621,10 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             hide = model::hidePeople,
                             openStrangerPhotos = { push(Route.CleanKind(app.selects.mobile.Cleanup.STRANGERS, false)) },
                                 openWithout = { push(Route.Without) },
-                                openWho = { push(Route.Who()) },
+                                openWho = { push(Route.Who) },
                         )
                     }
                     is Route.Person -> {
-                        LaunchedEffect(state.people) { model.findDoubts() }
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
                         if (card == null) LaunchedEffect(Unit) { pop() }
                         else {
@@ -655,7 +654,6 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 },
                                 only = only,
                                 openOnly = { push(Route.OnlyThem(card.person.id)) },
-                                findMore = { push(Route.Who(card.person.id)) },
                                 together = remember(card, state.meId, state.albums) { state.meId?.takeIf { it != card.person.id && state.meConfirmed }?.let { me -> model.photosOf(me).mapTo(HashSet()) { it.id }.apply { retainAll(photos.mapTo(HashSet()) { it.id }) } }.orEmpty() },
                                 best = { list, both -> model.bestOf(list, setOfNotNull(card.person.id, state.meId.takeIf { both })) },
                                 setCover = { model.setCover(card.person.id, it) },
@@ -673,9 +671,11 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             open = { list, index -> openPhotos(list, index) },
                             trash = { list -> scope.launch { model.trashPhotosRequest(list, suggested = true)?.let { trash.launch(it) } } },
                             version = state.galleryCount to state.people,
-                            openWho = { push(Route.Who(without = it)) },
                         )
-                    is Route.Who -> app.selects.mobile.ui.WhoScreen(state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, load = { model.nameless(current.without) }, answers = model.whoAnswers, finished = model::doneNaming, only = current.only, unknown = current.without.isNotEmpty())
+                    Route.Who -> {
+                        LaunchedEffect(state.people, state.galleryCount) { if (state.nameless == null) model.findNameless() }
+                        app.selects.mobile.ui.NamePeopleScreen(state.nameless, state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, model.namingAnswers, model::doneNaming)
+                    }
                     is Route.Flipbook -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
                         if (card == null) LaunchedEffect(Unit) { pop() }
@@ -767,7 +767,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                         FoldersScreen(state.folders, insets, ::pop) { folder, on -> model.setTracked(folder.id, on) }
                     null ->
                         if (target == "tab1") {
-                            LaunchedEffect(state.people) { model.findDoubts() }
+                            LaunchedEffect(state.people, state.galleryCount) { model.findNameless() }
                             PeopleScreen(
                                 state,
                                 insets,
@@ -780,7 +780,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 hide = model::hidePeople,
                                 openStrangerPhotos = { push(Route.CleanKind(app.selects.mobile.Cleanup.STRANGERS, false)) },
                                 openWithout = { push(Route.Without) },
-                                openWho = { push(Route.Who()) },
+                                openWho = { push(Route.Who) },
                             )
                         } else if (target == "tab2")
                             CleanupScreen(

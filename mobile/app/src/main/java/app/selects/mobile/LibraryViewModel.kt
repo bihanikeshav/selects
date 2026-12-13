@@ -19,7 +19,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.selects.mobile.faces.Faces
-import app.selects.mobile.faces.Questions
 import app.selects.mobile.ml.AesHead
 import app.selects.mobile.ml.Smarts
 import app.selects.mobile.ml.SmartsStore
@@ -103,6 +102,24 @@ data class TripCull(
 /** A person found in the photos, with the face used as their avatar. */
 data class PersonCard(val person: app.selects.mobile.faces.Person, val cover: Photo?, val face: app.selects.mobile.faces.Face?)
 
+
+/** Someone in many photos who has no name yet: the [shots] that show best who it is, and who it may be. */
+data class NamelessPerson(val card: PersonCard, val shots: List<Pair<app.selects.mobile.faces.Face, Photo>>, val photos: Int, val likely: List<Long>)
+
+/** In fewer photos than this, a name changes little: nobody is asked about. */
+private const val WORTH_NAMING = 5
+
+/** What the owner can say about a person without a name. */
+class NamingAnswers(
+    val name: (Long, String) -> Unit,
+    /** The first is the second. */
+    val same: (Long, Long) -> Unit,
+    val stranger: (Long) -> Unit,
+    /** Left without a name, and not asked about again. */
+    val leave: (Long) -> Unit,
+    /** Takes the last answer back. */
+    val undo: () -> Unit,
+)
 
 /** A face seen once or twice that matched nobody well enough: [likely] are people it resembles, most alike first. */
 data class StrayCard(val card: PersonCard, val photos: List<Photo>, val likely: List<Pair<Long, Float>>)
@@ -199,8 +216,8 @@ data class UiState(
     /** False until the face list has been read once; the People tab shows placeholders. */
     val peopleLoaded: Boolean = false,
     val hiddenPeople: List<PersonCard> = emptyList(),
-    /** Person to the number of faces that may be theirs. */
-    val doubts: Map<Long, Int> = emptyMap(),
+    /** Well seen people without a name, in the most photos first. */
+    val nameless: List<NamelessPerson>? = null,
     /** People who look like statues, idols or paintings, suggested for moving out of People. */
     val artHints: List<PersonCard> = emptyList(),
     /** Saved card details per trip, shown until this session's sort is ready. */
@@ -1431,51 +1448,40 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private fun undoing(back: () -> Unit) = back
 
-    private fun List<NamelessCard>.stacks() = mapNotNull { it.stack }
+    private val left by lazy { app.getSharedPreferences("unnamed", android.content.Context.MODE_PRIVATE) }
 
-    private fun List<NamelessCard>.faces() = filter { it.stack == null }.flatMap { it.ids }
-
-    val whoAnswers =
-        WhoAnswers(
-            them = { yes, no, id ->
-                answer(people = yes.stacks().isNotEmpty()) {
-                    // Faces that do not belong to a stack leave it before it is named.
-                    val out = no.filter { it.outOf != null }
-                    if (out.isNotEmpty()) Faces.unplace(app, out.flatMap { it.ids })
-                    // Stacks first: when one is gone by now, nothing is written.
-                    val joined = yes.stacks().takeIf { it.isNotEmpty() }?.let { Faces.join(app, it, id) }
-                    if (yes.faces().isNotEmpty()) Faces.place(app, yes.faces(), id)
-                    if (no.faces().isNotEmpty()) Faces.refuse(app, no.faces(), id)
-                    no.stacks().forEach { Faces.notSame(app, it, id) }
-                    undoing {
-                        Faces.unplace(app, yes.faces())
-                        joined?.let { Faces.unjoin(app, it) }
-                        Faces.refuse(app, no.faces(), id, not = false)
-                        no.stacks().forEach { Faces.maybeSame(app, it, id) }
-                        out.forEach { n -> n.ids.forEach { f -> Faces.moveFace(app, f, n.outOf) } }
-                    }
-                }
-            },
-            someoneNew = { some, name ->
+    val namingAnswers =
+        NamingAnswers(
+            name = { id, name ->
                 answer(people = true) {
-                    val stack = some.stacks().singleOrNull()
-                    if (stack != null) {
-                        Faces.rename(app, stack, name)
-                        undoing { Faces.rename(app, stack, null) }
+                    // A name in use is that person, unless both are in one photo.
+                    val them = state.value.people.firstOrNull { it.person.named && it.person.id != id && it.person.name.equals(name, ignoreCase = true) }?.person?.id
+                    if (them != null && Faces.photosOf(app, them).none(Faces.photosOf(app, id).toHashSet()::contains)) {
+                        val joined = Faces.join(app, listOf(id), them)
+                        undoing { Faces.unjoin(app, joined) }
                     } else {
-                        val added = Faces.placeNew(app, some.faces(), name)
-                        undoing { Faces.unplace(app, some.faces(), added) }
+                        Faces.rename(app, id, name)
+                        undoing { Faces.rename(app, id, null) }
                     }
                 }
             },
-            strangers = { some, one ->
-                answer(people = some.stacks().isNotEmpty()) {
-                    some.stacks().forEach { Faces.setKind(app, it, FacePerson.STRANGER) }
-                    Faces.placeStrangers(app, some.faces(), sure = one)
-                    undoing {
-                        some.stacks().forEach { Faces.setKind(app, it, null) }
-                        Faces.unplace(app, some.faces())
-                    }
+            same = { id, them ->
+                answer(people = true) {
+                    val joined = Faces.join(app, listOf(id), them)
+                    undoing { Faces.unjoin(app, joined) }
+                }
+            },
+            stranger = { id ->
+                answer(people = true) {
+                    Faces.setKind(app, id, FacePerson.STRANGER)
+                    undoing { Faces.setKind(app, id, null) }
+                }
+            },
+            leave = { id ->
+                mutable.update { s -> s.copy(nameless = s.nameless?.filterNot { it.card.person.id == id }) }
+                answer {
+                    left.edit().putBoolean(id.toString(), true).apply()
+                    undoing { left.edit().remove(id.toString()).apply() }
                 }
             },
             undo = {
@@ -1486,6 +1492,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         withContext(Dispatchers.IO) { runCatching { back?.invoke() } }.onFailure { message("Not undone. Try again.") }
                         loadPeople(art = false)
                     }
+                    findNameless()
                 }
             },
         )
@@ -1516,36 +1523,24 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    /** Looks for faces to ask about, unless nothing has changed, and for whom there are any: only then is the owner asked to look. */
-    suspend fun findDoubts() {
-        val cards = looking.withLock { withContext(Dispatchers.IO) { runCatching { Questions.fresh(app) }.getOrDefault(emptyList()) } }.cards()
-        mutable.update { s ->
-            val ids = s.people.mapTo(HashSet()) { it.person.id }
-            val doubts = ids.mapNotNull { id -> Asking().next(cards, ids, only = id)?.let { id to it.left } }.toMap()
-            s.copy(doubts = doubts)
-        }
-    }
-
-    private val looking = Mutex()
-
-    /** Clear faces without a name; with [chosen], the faces that leave photos under "Not sure" when these are to be kept. What was found last time is shown at once. */
-    suspend fun nameless(chosen: Set<Long> = emptySet()): List<NamelessCard> {
-        val saved = withContext(Dispatchers.IO) { Questions.saved(app, chosen) }
-        if (saved == null || (!saved.current && saved.list.isEmpty()))
-            return looking.withLock { withContext(Dispatchers.IO) { runCatching { Questions.fresh(app, chosen) }.getOrDefault(emptyList()) } }.cards()
-        // For the next time: the page does not change while it is being used.
-        if (!saved.current) viewModelScope.launch { looking.withLock { withContext(Dispatchers.IO) { runCatching { Questions.fresh(app, chosen) } } } }
-        return saved.list.cards()
-    }
-
-    private suspend fun List<app.selects.mobile.faces.Nameless>.cards(): List<NamelessCard> =
-        withContext(Dispatchers.Default) {
-            val byId = catalog.filter { it.source == "gallery" }.associateBy { it.id }
-            mapNotNull { n ->
-                val face = n.faces.firstOrNull { it.photoId in byId } ?: return@mapNotNull null
-                NamelessCard(n.faces.map { it.id }, face, byId.getValue(face.photoId), n.faces.mapTo(HashSet()) { it.photoId }, n.likely, n.stack, n.faces.mapNotNull { f -> byId[f.photoId]?.let { f to it } })
+    /** Who has no name and is seen well enough for the owner to tell who it is. */
+    suspend fun findNameless() {
+        if (!state.value.peopleLoaded || catalog.isEmpty()) return
+        val open = state.value.people.filter { c -> !c.person.named && !c.person.isMe && c.person.id != state.value.meId && c.person.photos >= WORTH_NAMING && !left.contains(c.person.id.toString()) }
+        val byId = catalog.associateBy { it.id }
+        val found =
+            withContext(Dispatchers.IO) {
+                open.sortedByDescending { it.person.photos }.mapNotNull { c ->
+                    runCatching {
+                            val (faces, likely) = Faces.toName(app, c.person.id)
+                            val shots = faces.mapNotNull { f -> byId[f.photoId]?.let { f to it } }
+                            if (shots.size < Faces.CLEAR_ENOUGH) null else NamelessPerson(c, shots, c.person.photos, likely)
+                        }
+                        .getOrNull()
+                }
             }
-        }
+        mutable.update { it.copy(nameless = found) }
+    }
 
     private var regrouped = false
 
@@ -1560,11 +1555,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun doneNaming() {
         if (!namedSome) return
         namedSome = false
-        viewModelScope.launch {
-            people { kotlinx.coroutines.runBlocking { naming.withLock { Faces.regroup(app) } } }.join()
-            // Ready for the next time the page is opened.
-            findDoubts()
-        }
+        people { kotlinx.coroutines.runBlocking { naming.withLock { Faces.regroup(app) } } }
     }
 
     /** Photo ids where this person appears, newest first. */

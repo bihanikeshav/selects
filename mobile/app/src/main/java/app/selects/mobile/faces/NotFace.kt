@@ -8,8 +8,8 @@ import kotlin.math.ln
 /**
  * Tells finds that are no face (lamps, signs, animals, plates) by the numbers the face model gives
  * them. Learned from public photos only (COCO): 3,395 faces and 278 finds that are none. Faces from
- * behind or in the dark can fall below [LEAST] too, so it only decides what is worth asking about:
- * never who is in a photo, or that nobody is.
+ * behind or in the dark can fall below [LEAST] too, so it only keeps a find from getting a name by
+ * itself: never says that nobody is in a photo.
  */
 internal class NotFace(private val weights: FloatArray) {
     fun of(face: Face): Float {

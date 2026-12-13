@@ -70,7 +70,6 @@ fun WithoutScreen(
     trash: (List<Photo>) -> Unit,
     /** Changes when photos went, so they are looked for again. */
     version: Any? = null,
-    openWho: (Set<Long>) -> Unit = {},
 ) {
     var chosen by rememberSaveable { mutableStateOf(listOfNotNull(meId)) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -161,16 +160,12 @@ fun WithoutScreen(
         item(key = "why") {
             Text(
                 if (tab == 0) "Check before clearing. People far away or facing away can be missed."
-                else "These show a face that was not recognised.",
+                else "Somebody here could not be recognised. Look before clearing.",
                 style = Selects.type.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.s),
             )
         }
-        if (tab == 1 && both.second.isNotEmpty())
-            item(key = "who") {
-                ListRow("Name the unknown faces", Modifier.padding(top = Space.xs), subtitle = "Makes this list shorter", leading = { RowIcon(Icons.Outlined.Face) }, onClick = { openWho(chosen.toSet()) })
-            }
         if (shown.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "Nothing here", if (tab == 0) "No photos to list. Check Not sure." else "All faces were recognised.", page = false) }
             return@PushedPage
