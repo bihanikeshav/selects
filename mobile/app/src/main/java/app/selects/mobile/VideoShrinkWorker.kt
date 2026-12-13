@@ -31,6 +31,7 @@ import androidx.work.workDataOf
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.coroutines.resume
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -272,14 +273,17 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
 
 /**
  * Originals that now have a smaller replacement (a 720p video, a cut, a JPEG of a RAW file),
- * waiting for the owner to move them to the trash. Kept in a small JSON file; an original that is
- * gone drops out on its own.
+ * waiting for the owner to move them to the trash. Kept in a small JSON file. An original that is
+ * gone is set aside ([setAside]) and listed again if it is restored ([bringBack]).
  *
  * Ids: a video's [Done.original] is its MediaStore video id; a RAW file's is Selects' own photo row
  * id. The two never mix: see [photoRowIds].
  */
 object Replacements {
     private const val FILE = "replacements.json"
+    private const val AWAY = "replacements-away.json"
+    /** Longer than any trash keeps a file. */
+    private const val AWAY_MS = 40 * 86_400_000L
     /** A smaller copy of the whole video. */
     const val VIDEO = "video"
     /** Only part of the video was kept: the original holds more than the copy. */
@@ -329,13 +333,113 @@ object Replacements {
         toMs: Long = 0,
         durationMs: Long = 0,
     ) {
+        add(context, listOf(Done(original, originalUri, copy.toString(), saved, kind, originalBytes, copyBytes, fromMs, toMs, durationMs)))
+    }
+
+    private fun add(context: Context, done: List<Done>) {
         val json = read(context)
-        json.put(
-            key(original, kind),
-            JSONObject().put("uri", originalUri).put("copy", copy.toString()).put("saved", saved).put("kind", kind)
-                .put("ob", originalBytes).put("cb", copyBytes).put("from", fromMs).put("to", toMs).put("dur", durationMs),
-        )
+        done.forEach { json.put(it.key, write(it)) }
         JobLog.writeWhole(File(context.filesDir, FILE), json.toString())
+    }
+
+    private fun write(d: Done) =
+        JSONObject().put("uri", d.originalUri).put("copy", d.copy).put("saved", d.saved).put("kind", d.kind)
+            .put("ob", d.originalBytes).put("cb", d.copyBytes).put("from", d.fromMs).put("to", d.toMs).put("dur", d.durationMs)
+
+    /** These originals left the phone or went to the trash: not listed, but remembered for as long as they can come back. */
+    @Synchronized
+    fun setAside(context: Context, done: Collection<Done>, now: Long = System.currentTimeMillis()) {
+        if (done.isEmpty()) return
+        val away = read(context, AWAY)
+        away.keys().asSequence().toList().forEach { k -> if (now - (away.optJSONObject(k)?.optLong("at") ?: 0) > AWAY_MS) away.remove(k) }
+        done.forEach { away.put(it.key, write(it).put("at", now)) }
+        // Noted there before it is forgotten here.
+        JobLog.writeWhole(File(context.filesDir, AWAY), away.toString())
+        forget(context, done)
+    }
+
+    /**
+     * Lists originals again that are back on the phone. [present] gives the size of each file that is
+     * there and not in the trash; [row] the photo's row in Selects, which may be a new one.
+     */
+    @Synchronized
+    fun bringBack(context: Context, present: (List<Done>) -> Map<String, Long>, row: (String) -> Long?) {
+        val away = read(context, AWAY)
+        val all = parse(away)
+        if (all.isEmpty()) return
+        val there = present(all)
+        // The same address with another size is another file.
+        val back = all.filter { d -> there[d.originalUri]?.let { d.originalBytes <= 0 || it == d.originalBytes } == true }
+        if (back.isEmpty()) return
+        val listed = all(context).mapTo(HashSet()) { it.originalUri }
+        add(context, back.filter { it.originalUri !in listed }.mapNotNull { d -> if (d.isVideo) d else row(d.originalUri)?.let { d.copy(original = it) } })
+        val still = back.filter { d -> d.isVideo || row(d.originalUri) != null }
+        still.forEach { away.remove(it.key) }
+        JobLog.writeWhole(File(context.filesDir, AWAY), away.toString())
+    }
+
+    /** Sizes of the originals of [done] that are on the phone now. What is in the trash is left out by Android. */
+    fun present(context: Context, done: List<Done>): Map<String, Long> {
+        val out = HashMap<String, Long>()
+        for ((video, some) in done.groupBy { it.isVideo }) {
+            val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val byId = some.mapNotNull { d -> Uri.parse(d.originalUri).lastPathSegment?.toLongOrNull()?.let { it to d.originalUri } }.toMap()
+            byId.keys.chunked(500).forEach { ids ->
+                runCatching {
+                    context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.SIZE), "_id IN (${ids.joinToString(",")})", null, null)?.use { c ->
+                        while (c.moveToNext()) byId[c.getLong(0)]?.let { out[it] = c.getLong(1) }
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private val COPY = Regex("""^ (1080p|720p|480p|cut)( \(\d+\))?\.mp4$""")
+
+    /**
+     * The copy made from [original], for videos cleared before links were remembered. Only one of
+     * Selects' own files ([own]) with the copy's name and a fitting length, in the same folder or with
+     * the same date, counts, and only when there is exactly one.
+     */
+    internal fun copyOf(original: Video, own: List<Video>): Done? {
+        val stem = original.name.substringBeforeLast('.')
+        val copy =
+            own.filter { v ->
+                val end = v.name.takeIf { it.startsWith(stem) }?.removePrefix(stem)?.let { COPY.find(it) } ?: return@filter false
+                val length = if (end.groupValues[1] == "cut") v.durationMs < original.durationMs else abs(v.durationMs - original.durationMs) <= 1_000
+                val place = v.relativePath == original.relativePath || abs(v.taken - original.taken) <= 2_000
+                v.id != original.id && length && place && v.durationMs > 0 && v.bytes in 1 until original.bytes
+            }.singleOrNull() ?: return null
+        val cut = COPY.find(copy.name.removePrefix(stem))!!.groupValues[1] == "cut"
+        return Done(original.id, original.uri, copy.uri, original.bytes - copy.bytes, if (cut) CUT else VIDEO, original.bytes, copy.bytes, durationMs = original.durationMs)
+    }
+
+    /** Lists restored [videos] again that were cleared before links were remembered. */
+    @Synchronized
+    fun relink(context: Context, videos: List<Video>) {
+        val cleared = ClearedLog.keys(context)
+        if (cleared.isEmpty()) return
+        val listed = all(context)
+        val known = listed.mapTo(HashSet()) { it.originalUri }
+        val restored = videos.filter { it.uri !in known && ClearedLog.key(it.uri) in cleared }
+        if (restored.isEmpty()) return
+        val own = own(context)
+        val taken = listed.mapTo(HashSet()) { ClearedLog.key(it.copy) }
+        val copies = videos.filter { it.id in own && ClearedLog.key(it.uri) !in taken }
+        add(context, restored.mapNotNull { copyOf(it, copies) })
+    }
+
+    /** Ids of the videos Selects saved itself. */
+    private fun own(context: Context): Set<Long> {
+        if (Build.VERSION.SDK_INT < 29) return emptySet()
+        val out = HashSet<Long>()
+        runCatching {
+            context.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=?", arrayOf(context.packageName), null)?.use { c ->
+                while (c.moveToNext()) out += c.getLong(0)
+            }
+        }
+        return out
     }
 
     @Synchronized
@@ -352,7 +456,7 @@ object Replacements {
             }
         }.toList()
 
-    /** Forgets originals that are no longer on the phone (trashed, or deleted elsewhere). */
+    /** Forgets these for good: the copy is gone, so there is nothing to choose between. */
     @Synchronized
     fun forget(context: Context, done: Collection<Done>) {
         if (done.isEmpty()) return
@@ -374,8 +478,8 @@ object Replacements {
         if (ids.isNotEmpty()) choices(context).edit().putStringSet("kept", (keptOriginals(context) + ids).mapTo(HashSet()) { it.toString() }).apply()
     }
 
-    private fun read(context: Context): JSONObject =
-        runCatching { JSONObject(File(context.filesDir, FILE).readText()) }.getOrDefault(JSONObject())
+    private fun read(context: Context, name: String = FILE): JSONObject =
+        runCatching { JSONObject(File(context.filesDir, name).readText()) }.getOrDefault(JSONObject())
 
     /** Selects' photo row ids among [done]: only photos have one; a video id is MediaStore's. */
     fun photoRowIds(done: Collection<Done>): List<Long> = done.filter { !it.isVideo }.map { it.original }

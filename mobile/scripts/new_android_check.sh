@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks on an emulator of a recent Android that smaller copies keep their originals' dates.
+# Checks on an emulator of a recent Android that smaller copies keep their originals' dates,
+# and that a restored original is listed beside its copy.
 set -euo pipefail
 APP=app.selects.mobile
 
@@ -26,6 +27,6 @@ built debug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
-adb shell am instrument -w -e class "$APP.OldAndroidTest#copiesKeepTheDatesOfTheirOriginals" "$APP.test/androidx.test.runner.AndroidJUnitRunner" | tee dates.txt
+adb shell am instrument -w -e class "$APP.OldAndroidTest#copiesKeepTheDatesOfTheirOriginals,$APP.OldAndroidTest#aRestoredOriginalIsListedWithItsCopy" "$APP.test/androidx.test.runner.AndroidJUnitRunner" | tee dates.txt
 adb logcat -d -s SelectsDates
 grep -q "^OK (" dates.txt

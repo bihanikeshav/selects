@@ -667,8 +667,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     val videos = if (access) FrameRates.on(app, Videos.list(app)) else emptyList()
                     runCatching { VideoPlace.repair(app) }
                     if (!fixingDates) runCatching { GalleryDates.recover(app) }
+                    runCatching {
+                        listRestored()
+                        Replacements.relink(app, videos)
+                    }
                     val replaced = Replacements.all(app)
-                    // Originals already gone (trashed here or elsewhere) are forgotten. Video ids are
+                    // Originals already gone (trashed here or elsewhere) are set aside. Video ids are
                     // MediaStore's, RAW ids are Selects' own photo rows: each is checked against its own list.
                     val presentVideos = videos.associateBy { it.id }
                     val presentPhotos = gallery.associateBy { it.id }
@@ -676,7 +680,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     // A record whose smaller copy is gone or unreadable must never send its original to the trash.
                     val checked = (replaced - originalGone.toSet()).map { r -> r to Replacements.copyInfo(app, r.copy) }
                     val copyGone = checked.filter { it.second == null }.map { it.first }
-                    Replacements.forget(app, originalGone + copyGone)
+                    Replacements.setAside(app, originalGone)
+                    Replacements.forget(app, copyGone)
                     val waiting =
                         checked.mapNotNull { (r, copy) ->
                             copy ?: return@mapNotNull null
@@ -841,17 +846,28 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /** Originals back from the trash go to Smaller copies again, where one of the two can be removed. */
+    private fun listRestored() = Replacements.bringBack(app, { Replacements.present(app, it) }, { store.find(it)?.id })
+
     fun restored(ok: Boolean) {
         val asked = comingBack
         comingBack = emptyList()
         viewModelScope.launch {
             if (ok && asked.isNotEmpty()) {
-                withContext(Dispatchers.IO) {
-                    val left = Cleared.list(app).mapTo(HashSet()) { it.uri }
-                    Saved.restored(app, asked.filter { it.uri !in left })
-                }
+                val twice =
+                    withContext(Dispatchers.IO) {
+                        val left = Cleared.list(app).mapTo(HashSet()) { it.uri }
+                        val back = asked.filter { it.uri !in left }
+                        Saved.restored(app, back)
+                        val keys = back.mapTo(HashSet()) { ClearedLog.key(it.uri) }
+                        runCatching {
+                            listRestored()
+                            if (back.any { it.video }) Replacements.relink(app, Videos.list(app))
+                        }
+                        Replacements.all(app).count { ClearedLog.key(it.originalUri) in keys }
+                    }
                 readTotals()
-                message("Restored")
+                message(if (twice == 0) "Restored" else "Restored. %,d %s a smaller copy. See Smaller copies.".format(twice, if (twice == 1) "has" else "have"))
             }
             loadSpace()
             refresh(force = true)
@@ -1767,7 +1783,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 // Recently cleared lists only what Selects put in the trash.
                 ClearedLog.record(app, moved.map { it.uri } + movedOriginals.map { it.originalUri })
                 Saved.add(app, moved.map { Saved.Entry(it.uri, Saved.Kind.CLEARED, it.bytes) } + movedOriginals.map { Saved.Entry(it.originalUri, Saved.kindOf(it), Saved.freedBy(it)) })
-                if (movedOriginals.isNotEmpty()) Replacements.forget(app, movedOriginals)
+                Replacements.setAside(app, movedOriginals)
             }
             readTotals()
             if (count > 0)
