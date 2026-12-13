@@ -277,7 +277,7 @@ fun PeopleScreen(
                     ListRow(
                         "Clear photos without someone",
                         Modifier.bleed().padding(top = Space.xs).animateItem(),
-                        subtitle = "Finds photos that do not show chosen people",
+                        subtitle = "Choose who to keep photos of",
                         leading = { RowIcon(Icons.Outlined.PersonOff) },
                         onClick = openWithout,
                     )
