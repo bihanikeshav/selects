@@ -29,17 +29,10 @@ object FaceModels {
         val catalog = store.catalog() ?: return emptyMap()
         return ALL.mapNotNull { id ->
                 val spec = catalog.models.firstOrNull { it.id == id } ?: return@mapNotNull null
-                val file = store.installed(spec) ?: installedAnyVersion(store, spec) ?: return@mapNotNull null
-                id to (spec to file)
+                // A phone may hold an older build than the list names, under another file name: it still works.
+                app.selects.mobile.ml.Smarts.installedModel(store, spec)?.let { id to it }
             }
             .toMap()
-    }
-
-    /** A phone may hold an older build than the catalog lists; it still works. */
-    private fun installedAnyVersion(store: ModelStore, spec: ModelSpec): File? {
-        val version = store.installedVersion(spec.id) ?: return null
-        val main = File(store.dir(spec.id, version), spec.main)
-        return main.takeIf { it.isFile }
     }
 
     /** Detection and identity are needed; eye checks are added when that model is there. */
