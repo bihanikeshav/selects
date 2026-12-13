@@ -89,7 +89,10 @@ object Faces {
         if (Work.paused(context) || !FaceModels.ready(context)) return
         if (FaceStore(context).use { it.waitingAgain() } == 0) return
         WorkManager.getInstance(context)
-            .enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<FaceWorker>().setInputData(androidx.work.workDataOf(FaceWorker.AGAIN to true)).build())
+            .beginUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<FaceWorker>().setInputData(androidx.work.workDataOf(FaceWorker.AGAIN to true)).build())
+            // Then whatever was still to be read, as usual.
+            .then(OneTimeWorkRequestBuilder<FaceWorker>().setConstraints(Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()).build())
+            .enqueue()
     }
 
     fun stop(context: Context) {
@@ -165,11 +168,6 @@ object Faces {
 
     /** Faces in [photoIds] too rare for People, with who they may be. */
     fun strays(context: Context, photoIds: Collection<Long>): List<Stray> = FaceStore(context).use { it.strays(photoIds) }
-
-    fun nameless(context: Context): List<Nameless> = FaceStore(context).use { it.nameless() }
-
-    /** The faces that leave it open whether [chosen] are in a photo. */
-    fun unknown(context: Context, chosen: Set<Long>): List<Nameless> = FaceStore(context).use { it.nameless(these = it.without(chosen).doubts.toSet()) }
 
     /** Says who [faceIds] are: someone known. */
     fun place(context: Context, faceIds: Collection<Long>, personId: Long) = FaceStore(context).use { it.place(faceIds, personId) }

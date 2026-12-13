@@ -8,8 +8,8 @@ import java.util.stream.IntStream
  * photo of them like that mostly exists.
  *
  * On one library of 12,777 faces and 24 people: of 1,719 named faces none got another name. With one
- * person at a time left out, as if the app did not know them, 0.5% of their faces got a name that
- * was not theirs at [SURE] and [SURE_LEAD].
+ * person at a time left out, as if the app did not know them, 0.6% of their faces got a name that
+ * was not theirs at [SURE] and [SURE_LEAD], and 1.7% of those from the side or unclear.
  */
 internal class Everywhere(known: List<Face>) {
     private val faces = known.filter { it.personId != null && it.embedding != null }
@@ -45,8 +45,8 @@ internal class Everywhere(known: List<Face>) {
         private const val MANY = 100
 
         /** This alike and this far ahead of anybody else, a face gets the name without asking. */
-        const val SURE = 0.45f
-        const val SURE_LEAD = 0.15f
+        const val SURE = 0.40f
+        const val SURE_LEAD = 0.12f
 
         /** Good enough to ask "is this them?". */
         const val ASK = 0.40f

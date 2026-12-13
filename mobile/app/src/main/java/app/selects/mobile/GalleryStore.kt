@@ -409,16 +409,21 @@ class PhotoStore(context: Context) : Store(context, "selects.db", 7) {
         )
     }
 
-    /** Photos whose stored shape is not the one in [shapes] (by uri) get the right one and are read again. Their ids. */
-    fun rightShapes(shapes: Map<String, Double>): List<Long> {
-        val wrong = catalog().filter { it.source == "gallery" && it.aspect > 0 }.mapNotNull { p -> shapes[p.uri]?.takeIf { kotlin.math.abs(p.aspect / it - 1) > 0.03 }?.let { p.id to it } }
-        transaction {
-            wrong.forEach { (id, aspect) ->
-                writableDatabase.execSQL("UPDATE photos SET aspect=?,status='queued' WHERE id=?", arrayOf<Any>(aspect, id))
-                app.selects.mobile.ml.SmartsStore.forget(writableDatabase, id)
-            }
+    /** Id, uri and right shape of photos whose stored shape is not the one in [shapes] (by uri). */
+    fun wrongShapes(shapes: Map<String, Double>): List<Triple<Long, String, Double>> =
+        readableDatabase.rawQuery("SELECT id,uri,aspect FROM photos WHERE present=1 AND source='gallery' AND aspect>0 AND status='ready'", null).use { c ->
+            val list = ArrayList<Triple<Long, String, Double>>()
+            while (c.moveToNext()) shapes[c.getString(1)]?.let { if (kotlin.math.abs(c.getDouble(2) / it - 1) > 0.03) list += Triple(c.getLong(0), c.getString(1), it) }
+            list
         }
-        return wrong.map { it.first }
+
+    /** Gives [photos] the right shape. What was judged by the other one is read again. */
+    fun rightShapes(photos: List<Triple<Long, String, Double>>) = transaction {
+        photos.forEach { (id, _, aspect) ->
+            writableDatabase.execSQL("UPDATE photos SET aspect=?,status='queued' WHERE id=?", arrayOf<Any>(aspect, id))
+            app.selects.mobile.ml.SmartsStore.forget(writableDatabase, id)
+            LookStore.forget(writableDatabase, id)
+        }
     }
 
     fun hashCandidates(): List<Photo> =

@@ -607,7 +607,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openPerson = { push(Route.Person(it)) },
                             openPhotos = { list, index -> openPhotos(list, index) },
                         )
-                    Route.People ->
+                    Route.People -> {
+                        LaunchedEffect(state.people) { model.findDoubts() }
                         PeopleScreen(
                             state,
                             insets,
@@ -622,6 +623,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 openWithout = { push(Route.Without) },
                                 openWho = { push(Route.Who()) },
                         )
+                    }
                     is Route.Person -> {
                         LaunchedEffect(state.people) { model.findDoubts() }
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
@@ -673,7 +675,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             version = state.galleryCount to state.people,
                             openWho = { push(Route.Who(without = it)) },
                         )
-                    is Route.Who -> app.selects.mobile.ui.WhoScreen(state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, load = { again -> if (current.without.isEmpty()) model.nameless(again) else model.unknown(current.without, again) }, answers = model.whoAnswers, finished = model::doneNaming, only = current.only, unknown = current.without.isNotEmpty())
+                    is Route.Who -> app.selects.mobile.ui.WhoScreen(state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, load = { model.nameless(current.without) }, answers = model.whoAnswers, finished = model::doneNaming, only = current.only, unknown = current.without.isNotEmpty())
                     is Route.Flipbook -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
                         if (card == null) LaunchedEffect(Unit) { pop() }
@@ -764,7 +766,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                     Route.Folders ->
                         FoldersScreen(state.folders, insets, ::pop) { folder, on -> model.setTracked(folder.id, on) }
                     null ->
-                        if (target == "tab1")
+                        if (target == "tab1") {
+                            LaunchedEffect(state.people) { model.findDoubts() }
                             PeopleScreen(
                                 state,
                                 insets,
@@ -779,7 +782,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 openWithout = { push(Route.Without) },
                                 openWho = { push(Route.Who()) },
                             )
-                        else if (target == "tab2")
+                        } else if (target == "tab2")
                             CleanupScreen(
                                 state,
                                 insets,

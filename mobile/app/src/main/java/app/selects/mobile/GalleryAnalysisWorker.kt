@@ -91,13 +91,17 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
             }
         }
 
-    /** Once: photos judged by a small copy of another shape are read again, with the faces in them. */
+    /** Photos judged by a small copy of another shape are read again, with the faces in them. Once each. */
     private fun rightShapes(store: PhotoStore, shapes: Map<String, Double>) {
+        if (shapes.isEmpty()) return
         val prefs = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
-        if (shapes.isEmpty() || prefs.getBoolean("right_shapes", false)) return
-        val wrong = store.rightShapes(shapes)
-        if (wrong.isNotEmpty()) app.selects.mobile.faces.FaceStore(applicationContext).use { it.readAgain(wrong) }
-        prefs.edit().putBoolean("right_shapes", true).apply()
+        val before = prefs.getStringSet("righted", null).orEmpty()
+        val wrong = store.wrongShapes(shapes).filter { it.second !in before }
+        if (wrong.isEmpty()) return
+        // Faces first: stopped in between, the shapes are still wrong and all of it is done again.
+        app.selects.mobile.faces.FaceStore(applicationContext).use { it.readAgain(wrong.map { w -> w.first }) }
+        store.rightShapes(wrong)
+        prefs.edit().putStringSet("righted", before + wrong.map { it.second }).apply()
     }
 
     private fun analyze(photo: Photo, aspect: Double): Pair<Quality, VisualSignature>? =

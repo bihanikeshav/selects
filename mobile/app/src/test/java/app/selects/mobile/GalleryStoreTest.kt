@@ -45,10 +45,11 @@ class GalleryStoreTest {
         store.queueGallery()
         ids.forEach { store.complete(it, null, Quality(90, .01, 0.0), VisualSignature("0", "", 4.0 / 3)) }
         val shapes = mapOf(entry(1).uri to 1.5, entry(2).uri to 1.334)
-        assertEquals(listOf(ids[0]), store.rightShapes(shapes))
+        assertEquals(listOf(ids[0]), store.wrongShapes(shapes).map { it.first })
+        store.rightShapes(store.wrongShapes(shapes))
         assertEquals(ids[0], store.nextQueued()!!.id)
         assertEquals(1.5, store.catalog().first { it.id == ids[0] }.aspect, 0.0)
-        assertEquals("once is enough", emptyList<Long>(), store.rightShapes(shapes))
+        assertEquals("once is enough", 0, store.wrongShapes(shapes).size)
     }
 
     @Test

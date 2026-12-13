@@ -452,6 +452,70 @@ class FaceStoreTest {
         assertTrue(asked.all { n -> n.faces.map { it.photoId }.toSet().size == n.faces.size })
     }
 
+    /** Eight photos of somebody, and [n] from a side that is near enough to ask. */
+    private fun someoneWithDoubts(n: Int, at: Long = 300): Pair<Long, FloatArray> {
+        val me = identity()
+        val side = partly(me, 0.52f)
+        store.taken = { emptyMap() }
+        store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) })
+        FaceWorker.cluster(store, refine = true)
+        store.save((0 until n).map { PhotoFaces(at + it, 1, listOf(newFace(like(side)))) })
+        return store.people().first().id to side
+    }
+
+    private val phone: Context = ApplicationProvider.getApplicationContext()
+
+    private fun photos(list: List<Nameless>) = list.flatMap { n -> n.faces.map { it.photoId } }.toSet()
+
+    @Test
+    fun savedQuestionsOpenAtOnceWithoutWhatWasSettled() {
+        val (id, _) = someoneWithDoubts(5)
+        assertEquals(null, Questions.saved(phone))
+        val found = Questions.fresh(phone)
+        assertEquals((300L..304L).toSet(), photos(found))
+        fun open() = Questions.saved(phone)!!.let { it.current to photos(it.list) }
+        assertEquals("nothing changed", true to photos(found), open())
+        store.place(listOf(found.first().faces.first().id), id)
+        assertEquals("without the one named by now", false to photos(found) - found.first().faces.first().photoId, open())
+        Questions.fresh(phone)
+        assertTrue("looked at again", open().first)
+        // Not them: that is the end of it, whoever else they resemble.
+        store.refuse(Questions.saved(phone)!!.list.flatMap { n -> n.faces.map { it.id } }, id)
+        assertEquals(emptySet<Long>(), open().second)
+    }
+
+    @Test
+    fun answersLeadToNoNewQuestionsButNewPhotosDo() {
+        val (id, side) = someoneWithDoubts(2)
+        assertEquals("two photos are not worth a question", emptySet<Long>(), photos(Questions.fresh(phone)))
+        // The same two again after something else changed, and a third that was there before.
+        store.notSame(id, 9_999)
+        assertEquals(emptySet<Long>(), photos(Questions.fresh(phone)))
+        store.save((400L..402L).map { PhotoFaces(it, 1, listOf(newFace(like(side)))) })
+        val now = Questions.fresh(phone)
+        assertTrue("three new photos are", photos(now).containsAll((400L..402L).toList()))
+        store.refuse(now.flatMap { n -> n.faces.map { it.id } }, id)
+        assertEquals("asked once", emptySet<Long>(), photos(Questions.fresh(phone)))
+        store.notSame(id, 9_998)
+        assertEquals(emptySet<Long>(), photos(Questions.fresh(phone)))
+    }
+
+    @Test
+    fun whatIsNoFaceIsNotAskedAbout() {
+        val weights = NotFace.get(phone)
+        val lamp = FloatArray(512) { i -> -NotFaceWeights.at(phone, i) }.let(FaceClustering::unit)
+        fun face(look: FloatArray, score: Float) = Face(1, 1, .4f, .3f, .1f, .15f, score, 80, 0f, null, null, null, look)
+        val face = face(lamp, 0.6f)
+        assertTrue(weights.of(face) < NotFace.LEAST)
+        assertTrue(weights.doubtful(face, 0.36f))
+        assertFalse("it looks like somebody", weights.doubtful(face, 0.5f))
+        assertFalse(weights.doubtful(face(FaceClustering.unit(FloatArray(512) { i -> NotFaceWeights.at(phone, i) }), 0.9f), 0f))
+    }
+
+    private object NotFaceWeights {
+        fun at(context: Context, i: Int) = java.nio.ByteBuffer.wrap(context.assets.open("not-face.bin").use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN).getFloat(i * 4)
+    }
+
     @Test
     fun theFacesToReadAgainAreCounted() {
         store.save(listOf(PhotoFaces(1, 7, listOf(newFace(identity()))), PhotoFaces(2, 7, emptyList())))

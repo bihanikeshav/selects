@@ -3,6 +3,8 @@ package app.selects.mobile.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -73,8 +76,8 @@ fun WhoScreen(
     meId: Long?,
     contentPadding: PaddingValues,
     back: () -> Unit,
-    /** Every face without a name; asked again once the guesses run out, since each answer teaches it more. */
-    load: suspend (again: Boolean) -> List<NamelessCard>,
+    /** Every face without a name. What the answers teach is worked out after the page is left. */
+    load: suspend () -> List<NamelessCard>,
     answers: WhoAnswers,
     /** Leaving the page, with something answered or not. */
     finished: () -> Unit = {},
@@ -84,17 +87,19 @@ fun WhoScreen(
     unknown: Boolean = false,
 ) {
     var faces by remember { mutableStateOf<List<NamelessCard>?>(null) }
-    var asking by remember { mutableStateOf(if (unknown) Asking(ask = app.selects.mobile.faces.Everywhere.GUESS) else Asking()) }
-    var round by remember { mutableStateOf(0) }
+    var asking by remember { mutableStateOf(if (unknown) Asking(ask = app.selects.mobile.faces.Everywhere.GUESS, every = true) else Asking()) }
     var who by remember { mutableStateOf<NamelessCard?>(null) }
     var looking by remember { mutableStateOf<Photo?>(null) }
+    // The group being looked through, and the faces taken out of any group.
+    var group by remember { mutableStateOf<NamelessCard?>(null) }
+    var out by remember { mutableStateOf(emptySet<Long>()) }
     var last by remember { mutableStateOf<Asking?>(null) }
-    LaunchedEffect(round) {
-        // Nothing can be answered while the faces are looked at again: the page would change under a tap.
-        faces = null
-        last = null
-        faces = load(round > 0)
-        asking = asking.copy(named = 0)
+    // Saved questions are there at once: no sign of loading for the blink it takes.
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { faces = load() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(400)
+        slow = true
     }
     DisposableEffect(Unit) { onDispose(finished) }
     val all = faces
@@ -104,12 +109,13 @@ fun WhoScreen(
     val step = next?.let { if (more && it.minor.isNotEmpty()) it.copy(faces = it.faces + it.minor, left = it.left + it.minor.size, minor = emptyList()) else it }
     // Going through all unknown faces, the folded ones come next; otherwise they are left alone.
     fun Asking.leaving(step: Asking.Step) = if (unknown) this else skip(step.minor)
-    // The guesses have run out: what was answered may have made the rest clearer.
-    LaunchedEffect(step == null || step.person == null) { if (all != null && asking.named > 0 && step?.person == null) round++ }
     fun nameOf(id: Long) = if (id == meId) "you" else people.firstOrNull { it.person.id == id }?.person?.name ?: "them"
     // What the owner ticked or unticked stays so when the page fills up again.
     var flips by remember { mutableStateOf(emptyMap<Pair<Long, Long>, Boolean>()) }
     val ticked: Set<Long> = step?.person?.let { p -> step.faces.filter { flips[it.id to p] ?: (it.id in step.ticked) }.mapTo(HashSet()) { it.id } }.orEmpty()
+    fun flip(n: NamelessCard) {
+        step?.person?.let { p -> flips = flips + ((n.id to p) to (n.id !in ticked)) }
+    }
     fun answer(next: Asking, tell: () -> Unit) {
         last = asking
         asking = next
@@ -155,14 +161,18 @@ fun WhoScreen(
                     GlassActionBar {
                         val left = "%,d left".format(step.left)
                         if (step.person != null) {
-                            val yes = step.faces.filter { it.id in ticked }
-                            ActionSummary(if (yes.isEmpty()) "None of these" else "%,d ticked".format(yes.size), left)
+                            val apart = step.copy(ticked = ticked).apart(out)
+                            val now = apart.ticked
+                            val yes = apart.faces.filter { it.id in now }
+                            ActionSummary(if (yes.isEmpty()) "None of these" else yes.sumOf { it.photos }.let { if (it == 1) "1 photo" else "%,d photos".format(it) }, left)
                             SelectsButton("Skip", { asking = asking.leaving(step).skip(step.faces) }, kind = ButtonKind.Secondary, size = ButtonSize.L)
                             SelectsButton(
                                 if (yes.isEmpty()) "No" else "Yes",
                                 {
-                                    val no = step.notThem(ticked)
-                                    answer(asking.leaving(step).confirm(step, ticked)) { answers.them(yes, no, step.person) }
+                                    val off = step.faces.mapNotNullTo(HashSet()) { n -> n.id.takeIf { flips[it to step.person] == false } }
+                                    apart.faces.forEach { n -> if (n.id !in now && n.ids.any { it in out }) off += n.id }
+                                    val no = apart.notThem(now, off)
+                                    answer(asking.leaving(step).confirm(apart, now, off)) { answers.them(yes, no, step.person) }
                                 },
                                 size = ButtonSize.L,
                             )
@@ -178,12 +188,12 @@ fun WhoScreen(
         intro(
             when {
                 step == null -> null
-                step.person != null -> "Untick wrong matches. Hold a face to choose another person."
+                step.person != null -> "Tap a group to see every photo in it. Untick wrong matches."
                 else -> "Tap a face to name it. Strangers marks all the others."
             }
         )
         if (all == null) {
-            item(key = "loading") { LoadingState("Looking at faces") }
+            if (slow) item(key = "loading") { LoadingState("Looking at faces") }
             return@PushedPage
         }
         if (step == null) {
@@ -192,10 +202,10 @@ fun WhoScreen(
         }
         // The likely ones first; below them the ones that need a look.
         val (likely, unsure) = if (step.person == null) step.faces to emptyList() else step.faces.partition { it.id in step.ticked }
-        if (likely.isNotEmpty()) faceRows(likely, ticked, step.person != null, tap = { n -> if (step.person == null) who = n else flips = flips + ((n.id to step.person) to (n.id !in ticked)) }, hold = { who = it })
+        if (likely.isNotEmpty()) faceRows(likely, ticked, step.person != null, out, tap = { n -> if (step.person == null) who = n else if (n.all.size > 1) group = n else flip(n) }, tick = ::flip, hold = { who = it })
         if (unsure.isNotEmpty()) {
             item(key = "unsure") { SectionHeader("Less likely", count = unsure.size, top = if (likely.isEmpty()) Space.s else Space.l) }
-            faceRows(unsure, ticked, true, tap = { n -> step.person?.let { p -> flips = flips + ((n.id to p) to (n.id !in ticked)) } }, hold = { who = it })
+            faceRows(unsure, ticked, true, out, tap = { n -> if (n.all.size > 1) group = n else flip(n) }, tick = ::flip, hold = { who = it })
         }
         if (step.minor.isNotEmpty())
             item(key = "minor") {
@@ -212,6 +222,24 @@ fun WhoScreen(
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim)) {
                 ZoomablePhoto(photo, active = true, shared = false, onZoom = {}, onTap = { looking = null }, modifier = Modifier.fillMaxSize())
             }
+        }
+    }
+    group?.let { n ->
+        val person = step?.person
+        GroupSheet(
+            n,
+            if (person == meId) "Is this you?" else "Is this ${person?.let(::nameOf)}?",
+            if (n.id in ticked) n.ids.filterTo(HashSet()) { it !in out } else emptySet(),
+            dismiss = { group = null },
+            choose = {
+                group = null
+                who = n
+            },
+            look = { looking = it },
+        ) { on ->
+            // None left: the whole group is not them.
+            out = out - n.ids.toSet() + if (on.isEmpty()) emptySet() else n.ids.filter { it !in on }
+            if (person != null) flips = flips + ((n.id to person) to on.isNotEmpty())
         }
     }
     who?.let { n ->
@@ -236,9 +264,50 @@ fun WhoScreen(
     }
 }
 
+/** Every face in a group, each with a tick: one picture does not speak for twenty photos. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun GroupSheet(card: NamelessCard, title: String, on: Set<Long>, dismiss: () -> Unit, choose: () -> Unit, look: (Photo) -> Unit, change: (Set<Long>) -> Unit) {
+    GlassSheet(onDismiss = dismiss, title = title) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "%,d of %,d ticked. Hold one to see the photo.".format(on.size, card.all.size),
+                style = Selects.type.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(end = Space.s),
+            )
+            SelectsButton(if (on.isEmpty()) "Tick all" else "Untick all", { change(if (on.isEmpty()) card.ids.toSet() else emptySet()) }, kind = ButtonKind.Secondary, size = ButtonSize.S)
+        }
+        LazyVerticalGrid(
+            GridCells.Adaptive(76.dp),
+            contentPadding = PaddingValues(horizontal = Space.Gutter, vertical = Space.xs),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            modifier = Modifier.weight(1f, fill = false),
+        ) {
+            items(card.all.size, key = { card.all[it].first.id }) { i ->
+                val (face, photo) = card.all[i]
+                val ticked = face.id in on
+                Box(
+                    Modifier.clip(Corners.Thumb)
+                        .combinedClickable(role = Role.Checkbox, onClick = { change(if (ticked) on - face.id else on + face.id) }, onLongClickLabel = "See the photo", onLongClick = { look(photo) })
+                        .semantics { selected = ticked }
+                ) {
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) { FaceAvatar(photo, face, maxWidth, Modifier.alpha(if (ticked) 1f else 0.4f), close = true, shape = Corners.Thumb) }
+                    if (ticked) SelectionMark(Modifier.align(Alignment.TopEnd).padding(Space.xxs))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+            SelectsButton("Someone else", choose, Modifier.weight(1f), kind = ButtonKind.Secondary, size = ButtonSize.L)
+            SelectsButton("Done", dismiss, Modifier.weight(1f), size = ButtonSize.L)
+        }
+    }
+}
+
 /** Faces in rows of [COLUMNS]. [matching]: they are ticked or not, and say how many photos come along. */
 @OptIn(ExperimentalFoundationApi::class)
-private fun LazyListScope.faceRows(faces: List<NamelessCard>, ticked: Set<Long>, matching: Boolean, tap: (NamelessCard) -> Unit, hold: (NamelessCard) -> Unit) {
+private fun LazyListScope.faceRows(faces: List<NamelessCard>, ticked: Set<Long>, matching: Boolean, out: Set<Long>, tap: (NamelessCard) -> Unit, tick: (NamelessCard) -> Unit, hold: (NamelessCard) -> Unit) {
     faces.chunked(COLUMNS).forEach { row ->
         item(key = "row" + row.first().id) {
             Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -249,7 +318,8 @@ private fun LazyListScope.faceRows(faces: List<NamelessCard>, ticked: Set<Long>,
                             Box(
                                 Modifier.clip(Corners.Pill)
                                     .combinedClickable(
-                                        role = if (matching) Role.Checkbox else Role.Button,
+                                        role = if (matching && n.all.size == 1) Role.Checkbox else Role.Button,
+                                        onClickLabel = if (matching && n.all.size > 1) "See every photo" else null,
                                         onClick = { tap(n) },
                                         onLongClickLabel = "Choose a person",
                                         onLongClick = { hold(n) },
@@ -258,11 +328,16 @@ private fun LazyListScope.faceRows(faces: List<NamelessCard>, ticked: Set<Long>,
                             ) {
                                 FaceAvatar(n.photo, n.face, 96.dp, Modifier.alpha(if (!matching || on) 1f else 0.4f), close = true)
                             }
-                            if (on) SelectionMark(Modifier.align(Alignment.TopEnd))
+                            // The tick of a group is its own button: the picture opens the group.
+                            if (matching && n.all.size > 1)
+                                Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-10).dp).size(44.dp).clip(Corners.Pill).clickable(role = Role.Checkbox, onClickLabel = if (on) "Untick" else "Tick") { tick(n) }, contentAlignment = Alignment.Center) {
+                                    if (on) SelectionMark() else Box(Modifier.size(24.dp).border(1.5.dp, MaterialTheme.colorScheme.outline, Corners.Pill))
+                                }
+                            else if (on) SelectionMark(Modifier.align(Alignment.TopEnd))
                         }
                         if (matching)
                             Text(
-                                if (n.photos == 1) "1 photo" else "%,d photos".format(n.photos),
+                                n.ids.count { it in out }.let { o -> if (on && o > 0) "%,d of %,d".format(n.photos - o, n.photos) else if (n.photos == 1) "1 photo" else "%,d photos".format(n.photos) },
                                 style = Selects.type.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

@@ -160,7 +160,7 @@ internal fun faceSquare(face: Face, w: Int, h: Int, close: Boolean = false): and
  * small in it is then cut from the photo itself, or it would be a blur nobody can name.
  */
 @Composable
-fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifier, close: Boolean = false) {
+fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifier, close: Boolean = false, shape: androidx.compose.ui.graphics.Shape = Corners.Pill) {
     val context = LocalContext.current
     val wanted = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
     // One cache for both cuts of a face.
@@ -187,7 +187,7 @@ fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifi
             }
         image?.let { avatars.put(key, it) }
     }
-    Box(modifier.size(size).clip(Corners.Pill).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    Box(modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
 }
@@ -318,12 +318,13 @@ fun PeopleScreen(
                         onClick = openWithout,
                     )
                 }
-            if (state.people.isNotEmpty() && !selecting)
+            val questions = state.doubts.values.sum()
+            if (questions > 0 && !selecting)
                 item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
                     ListRow(
                         "Match faces",
                         Modifier.bleed().animateItem(),
-                        subtitle = "Merge and name people",
+                        subtitle = if (questions == 1) "1 question" else "%,d questions".format(questions),
                         leading = { RowIcon(Icons.Outlined.Face) },
                         onClick = openWho,
                     )
@@ -630,7 +631,7 @@ fun PersonScreen(
                         ListRow(
                             if (isMe) "Find more of you" else "Find more of ${card.person.name}",
                             Modifier.bleed().padding(top = Space.xs),
-                            subtitle = if (doubts == 1) "1 face to check" else "%,d faces to check".format(doubts),
+                            subtitle = if (doubts == 1) "1 question" else "%,d questions".format(doubts),
                             leading = { RowIcon(Icons.Outlined.Face) },
                             onClick = findMore,
                         )

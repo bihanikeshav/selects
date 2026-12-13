@@ -19,6 +19,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.selects.mobile.faces.Faces
+import app.selects.mobile.faces.Questions
 import app.selects.mobile.ml.AesHead
 import app.selects.mobile.ml.Smarts
 import app.selects.mobile.ml.SmartsStore
@@ -1067,7 +1068,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val meId = runCatching { Faces.me(app)?.person?.id }.getOrNull()
         // Faces, once found, replace the tag-based guess: real counts, the owner, closed eyes.
         val faces = runCatching { Faces.faceSignals(app, tripPhotos.distinctBy { it.id }) }.getOrDefault(emptyMap())
-        val looks = looksOf(tripPhotos)
+        val looks = looksOf(tripPhotos + trips.flatMap { it.group.onTheWay })
         cullCache.keys.retainAll(trips.map { it.key }.toSet())
         // The owner's learned taste, once they have taught it enough.
         if (runCatching { TasteTeacher.outdated(app) }.getOrDefault(false)) runCatching { TasteTeacher.refit(app, tasteDecisions(), tasteFeatures()) }
@@ -1092,6 +1093,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                             )
                     }
                     addLooks(photos, map, looks)
+                    // A shaken photo from the way is no cover.
+                    album.group.onTheWay.forEach { p -> looks[p.id]?.look?.let { look -> map[p.id] = (map[p.id] ?: PhotoSignals()).copy(look = look, subjectSharp = look.subjectSharp) } }
                 }
             val ids = photos.mapTo(HashSet()) { it.id }
             val tripMarks = BestMarks(marks.added.filterTo(HashSet()) { it in ids }, marks.removed.filterTo(HashSet()) { it in ids })
@@ -1436,6 +1439,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         WhoAnswers(
             them = { yes, no, id ->
                 answer(people = yes.stacks().isNotEmpty()) {
+                    // Faces that do not belong to a stack leave it before it is named.
+                    val out = no.filter { it.outOf != null }
+                    if (out.isNotEmpty()) Faces.unplace(app, out.flatMap { it.ids })
                     // Stacks first: when one is gone by now, nothing is written.
                     val joined = yes.stacks().takeIf { it.isNotEmpty() }?.let { Faces.join(app, it, id) }
                     if (yes.faces().isNotEmpty()) Faces.place(app, yes.faces(), id)
@@ -1446,6 +1452,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         joined?.let { Faces.unjoin(app, it) }
                         Faces.refuse(app, no.faces(), id, not = false)
                         no.stacks().forEach { Faces.maybeSame(app, it, id) }
+                        out.forEach { n -> n.ids.forEach { f -> Faces.moveFace(app, f, n.outOf) } }
                     }
                 }
             },
@@ -1509,38 +1516,34 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    /** For whom there are faces that may be theirs, and how many: only then is the owner asked to look. */
+    /** Looks for faces to ask about, unless nothing has changed, and for whom there are any: only then is the owner asked to look. */
     suspend fun findDoubts() {
-        val cards = nameless(again = false)
+        val cards = looking.withLock { withContext(Dispatchers.IO) { runCatching { Questions.fresh(app) }.getOrDefault(emptyList()) } }.cards()
         mutable.update { s ->
             val ids = s.people.mapTo(HashSet()) { it.person.id }
-            s.copy(doubts = ids.mapNotNull { id -> Asking().next(cards, ids, only = id)?.let { id to it.left } }.toMap())
+            val doubts = ids.mapNotNull { id -> Asking().next(cards, ids, only = id)?.let { id to it.left } }.toMap()
+            s.copy(doubts = doubts)
         }
     }
 
-    /** Clear faces without a name. [again]: after answers, which first sort the rest anew. */
-    suspend fun nameless(again: Boolean): List<NamelessCard> = cards(again) { Faces.nameless(app) }
+    private val looking = Mutex()
 
-    /** The faces that leave photos under "Not sure" when [chosen] are to be kept. */
-    suspend fun unknown(chosen: Set<Long>, again: Boolean): List<NamelessCard> = cards(again) { Faces.unknown(app, chosen) }
+    /** Clear faces without a name; with [chosen], the faces that leave photos under "Not sure" when these are to be kept. What was found last time is shown at once. */
+    suspend fun nameless(chosen: Set<Long> = emptySet()): List<NamelessCard> {
+        val saved = withContext(Dispatchers.IO) { Questions.saved(app, chosen) }
+        if (saved == null || (!saved.current && saved.list.isEmpty()))
+            return looking.withLock { withContext(Dispatchers.IO) { runCatching { Questions.fresh(app, chosen) }.getOrDefault(emptyList()) } }.cards()
+        // For the next time: the page does not change while it is being used.
+        if (!saved.current) viewModelScope.launch { looking.withLock { withContext(Dispatchers.IO) { runCatching { Questions.fresh(app, chosen) } } } }
+        return saved.list.cards()
+    }
 
-    private suspend fun cards(again: Boolean, read: () -> List<app.selects.mobile.faces.Nameless>): List<NamelessCard> =
-        naming.withLock {
-            if (again) {
-                withContext(Dispatchers.IO) { runCatching { Faces.regroup(app) } }
-                // Grouping may have joined people: only those still there can be picked.
-                loadPeople(art = false)
-            }
-            withContext(Dispatchers.IO) {
-                runCatching {
-                        val byId = catalog.filter { it.source == "gallery" }.associateBy { it.id }
-                        read().mapNotNull { n ->
-                            val here = n.faces.filter { it.photoId in byId }
-                            val face = here.firstOrNull() ?: return@mapNotNull null
-                            NamelessCard(n.faces.map { it.id }, face, byId.getValue(face.photoId), n.faces.mapTo(HashSet()) { it.photoId }, n.likely, n.stack)
-                        }
-                    }
-                    .getOrDefault(emptyList())
+    private suspend fun List<app.selects.mobile.faces.Nameless>.cards(): List<NamelessCard> =
+        withContext(Dispatchers.Default) {
+            val byId = catalog.filter { it.source == "gallery" }.associateBy { it.id }
+            mapNotNull { n ->
+                val face = n.faces.firstOrNull { it.photoId in byId } ?: return@mapNotNull null
+                NamelessCard(n.faces.map { it.id }, face, byId.getValue(face.photoId), n.faces.mapTo(HashSet()) { it.photoId }, n.likely, n.stack, n.faces.mapNotNull { f -> byId[f.photoId]?.let { f to it } })
             }
         }
 
@@ -1557,7 +1560,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun doneNaming() {
         if (!namedSome) return
         namedSome = false
-        people { kotlinx.coroutines.runBlocking { naming.withLock { Faces.regroup(app) } } }
+        viewModelScope.launch {
+            people { kotlinx.coroutines.runBlocking { naming.withLock { Faces.regroup(app) } } }.join()
+            // Ready for the next time the page is opened.
+            findDoubts()
+        }
     }
 
     /** Photo ids where this person appears, newest first. */

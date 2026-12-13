@@ -7,7 +7,13 @@ import app.selects.mobile.faces.Face
  * them. [likely] are the people it resembles, most alike first. [stack]: the id of a whole person on
  * the People page who has no name yet and may be somebody already there.
  */
-data class NamelessCard(val ids: List<Long>, val face: Face, val photo: Photo, val photoIds: Set<Long>, val likely: List<Pair<Long, Float>>, val stack: Long? = null) {
+data class NamelessCard(val ids: List<Long>, val face: Face, val photo: Photo, val photoIds: Set<Long>, val likely: List<Pair<Long, Float>>, val stack: Long? = null, /** Every face with its photo. */ val all: List<Pair<Face, Photo>> = listOf(face to photo), /** Taken out of this stack by the owner. */ val outOf: Long? = null) {
+    /** Only the faces in [ids], as a question of their own; null when there are none. */
+    internal fun part(ids: Set<Long>): NamelessCard? {
+        val here = all.filter { it.first.id in ids }
+        return here.firstOrNull()?.let { (f, p) -> copy(ids = here.map { it.first.id }, face = f, photo = p, photoIds = here.mapTo(HashSet()) { it.second.id }, all = here) }
+    }
+
     val id: Long
         get() = ids.first()
 
@@ -30,11 +36,27 @@ data class Asking(
     val named: Int = 0,
     /** How alike a face has to be to ask "is this them?". */
     val ask: Float = ASK,
+    /** The owner chose to go through everything, however little it settles. */
+    val every: Boolean = false,
 ) {
     /** A page of questions: "is this [person]?", or (null) "do you know anyone here?". */
     data class Step(val person: Long?, val faces: List<NamelessCard>, val ticked: Set<Long>, val left: Int, /** Single photos that settle little: only asked about when the owner wants to. */ val minor: List<NamelessCard> = emptyList()) {
-        /** The ones said not to be them: those the owner unticked, or all when none is ticked. */
-        fun notThem(now: Set<Long>): List<NamelessCard> = if (now.isEmpty()) faces else faces.filter { it.id in ticked && it.id !in now }
+        /** The ones said not to be them: those the owner unticked ([off]: also those only ticked by the owner before), or all when none is ticked. */
+        fun notThem(now: Set<Long>, off: Set<Long> = emptySet()): List<NamelessCard> = if (now.isEmpty()) faces else faces.filter { (it.id in ticked || it.id in off) && it.id !in now }
+
+        /** With the faces in [out] apart from the groups they were in: those are not them, the rest may be. */
+        fun apart(out: Set<Long>): Step =
+            if (out.isEmpty()) this
+            else {
+                val now = HashSet(ticked)
+                val split =
+                    faces.flatMap { n ->
+                        val (gone, stay) = n.ids.partition { it in out }
+                        val rest = n.part(stay.toSet())
+                        if (gone.isEmpty() || rest == null || n.id !in ticked) listOf(n) else listOf(rest, n.part(gone.toSet())!!.copy(stack = null, outOf = n.stack)).also { if (now.remove(n.id)) now += rest.id }
+                    }
+                copy(faces = split, ticked = now)
+            }
     }
 
     /** [first] is asked about before anyone else (the owner); with [only], nobody else is, and faces more like somebody else are left out. */
@@ -43,10 +65,15 @@ data class Asking(
         val gone = all.filter { n -> n.stack != null && n.ids.any { it in answered } }.mapTo(HashSet()) { it.stack!! }
         val open = all.filter { n -> n.ids.none { it in answered || it in skipped } }
         if (open.isEmpty()) return null
-        fun guess(n: NamelessCard) = n.likely.firstOrNull { (p, s) -> s >= ask && p in people && p !in gone && n.ids.none { (it to p) in declined } && n.photoIds.none { (it to p) in placed } }?.takeIf { only == null || it.first == only }
+        fun guess(n: NamelessCard): Pair<Long, Float>? {
+            fun open(p: Long) = n.ids.none { (it to p) in declined } && n.photoIds.none { (it to p) in placed }
+            val near = n.likely.filter { (p, s) -> s >= ask && p in people && p !in gone }
+            // Not them: going on to the next likeliest has no end. Only when the owner wants to go through everything.
+            return (if (every) near.firstOrNull { open(it.first) } else near.firstOrNull()?.takeIf { open(it.first) && n.photos >= WORTH })?.takeIf { only == null || it.first == only }
+        }
         val by = open.mapNotNull { n -> guess(n)?.let { n to it } }.groupBy({ it.second.first }, { it.first to it.second.second })
         // A stack that resembles nobody is a person of their own: only single faces are asked about without a guess.
-        val rest = if (only != null) emptyList() else open.filter { it.stack == null && guess(it) == null }
+        val rest = if (only != null || !every) emptyList() else open.filter { it.stack == null && guess(it) == null }
         val left = by.values.sumOf { it.size } + rest.size
         val (person, some) =
             by.entries.firstOrNull { it.key == first } ?: by.entries.maxByOrNull { it.value.size }
@@ -58,13 +85,13 @@ data class Asking(
         val (many, single) = page.partition { it.first.photos > 1 || it.first.stack != null }
         val asked = many.sortedByDescending { it.first.photos } + single.take((FEW - many.size).coerceAtLeast(0))
         val minor = page.map { it.first } - asked.mapTo(HashSet()) { it.first }
-        return Step(person, asked.map { it.first }, asked.filter { it.second >= TICK }.mapTo(HashSet()) { it.first.id }, left - minor.size, minor)
+        return Step(person, asked.map { it.first }, page.filter { it.second >= TICK }.mapTo(HashSet()) { it.first.id }, left - minor.size, minor)
     }
 
-    fun confirm(step: Step, ticked: Set<Long>): Asking {
+    fun confirm(step: Step, ticked: Set<Long>, off: Set<Long> = emptySet()): Asking {
         val person = step.person ?: return this
         val yes = step.faces.filter { it.id in ticked }
-        val no = step.notThem(ticked)
+        val no = step.notThem(ticked, off)
         // The rest were only looked at, or not even that: nothing is known about them.
         return answer(yes, named = true, person = person).let { it.copy(declined = it.declined + no.flatMap { n -> n.ids.map { id -> id to person } }) }.skip(step.faces - yes.toSet() - no.toSet())
     }
@@ -79,6 +106,9 @@ data class Asking(
     fun skip(faces: List<NamelessCard>) = copy(skipped = skipped + faces.flatMap { it.ids })
 
     companion object {
+        /** Fewer photos than this are not worth a question. */
+        const val WORTH = 3
+
         /** A page has this many questions, unless more of them settle several photos each. */
         const val FEW = 12
 

@@ -127,7 +127,7 @@ class Stray(val person: Person, val photos: List<Long>, val likely: List<Pair<Lo
  *   face count, and never reused, so "P2" stays the same person.
  * - done: which photos were read, with which pipeline version, and the file's modified time.
  */
-class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.Store(context, name, 1) {
+class FaceStore(private val context: Context, name: String = DB_NAME) : app.selects.mobile.Store(context, name, 1) {
     /** When each photo was taken (see [SameDay]). Replaced in tests. */
     internal var taken: () -> Map<Long, Long> = {
         runCatching {
@@ -344,6 +344,8 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         return pairs.sortedByDescending { it.third }.filter { (i, j, _) -> i !in usedOld && j !in usedNew && usedOld.add(i) && usedNew.add(j) }.map { it.first to it.second }
     }
 
+    internal fun lastFace(): Long = readableDatabase.rawQuery("SELECT COALESCE(MAX(id),0) FROM faces", null).use { if (it.moveToFirst()) it.getLong(0) else 0 }
+
     /** These photos hold a face worth a closer look: they are read again, and keep who is in them. */
     fun readAgain(photoIds: Collection<Long>) = tx {
         photoIds.chunked(900).forEach { execSQL("UPDATE done SET modified=-1 WHERE photo_id IN (${it.joinToString(",")})") }
@@ -403,6 +405,36 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         readableDatabase.rawQuery("SELECT $faceColumns,embedding FROM faces WHERE id=?", arrayOf(id.toString())).use { c ->
             if (c.moveToFirst()) face(c, true) else null
         }
+
+    /** Changes whenever a face, a person or an answer does. */
+    fun stamp(): String =
+        readableDatabase
+            .rawQuery(
+                """SELECT (SELECT COUNT(*)||','||COALESCE(MAX(id),0)||','||TOTAL(id%9973*(COALESCE(person_id,-1)%9967+2))||','||TOTAL(locked*(id%9973+1)) FROM faces),
+                (SELECT COUNT(*)||','||TOTAL(id*(faces+1))||','||TOTAL(id*(hidden*4+is_me*2+(name IS NOT NULL)+LENGTH(COALESCE(kind,''))*8)) FROM people),
+                (SELECT COUNT(*)||','||TOTAL(face_id%9973*(person_id%9967+2)) FROM not_them),(SELECT COUNT(*)||','||TOTAL(a%9973*(b%9967+2)) FROM not_same)""",
+                null,
+            )
+            .use { c -> if (c.moveToFirst()) (0 until 4).joinToString(";") { c.getString(it).orEmpty() } else "" }
+
+    /** [rows], without what has been settled, read again or ruled out since they were saved. */
+    /** [once]: a face said not to be the person asked about is not asked about again for the next one. */
+    internal fun stillOpen(rows: List<Questions.Row>, once: Boolean = false): List<Nameless> {
+        val shown = people().associateBy { it.id }
+        val refused = refused()
+        val apart = HashSet<Pair<Long, Long>>()
+        readableDatabase.rawQuery("SELECT a,b FROM not_same", null).use { c -> while (c.moveToNext()) apart += c.getLong(0) to c.getLong(1) }
+        val faces = HashMap<Long, Face>()
+        rows.flatMap { it.faces }.distinct().chunked(900).forEach { chunk ->
+            readableDatabase.rawQuery("SELECT $faceColumns FROM faces WHERE id IN (${chunk.joinToString(",")})", null).use { c -> while (c.moveToNext()) face(c, false).let { faces[it.id] = it } }
+        }
+        return rows.mapNotNull { r ->
+            val here = r.faces.mapNotNull(faces::get).filter { f -> if (r.stack != null) f.personId == r.stack else !f.locked && f.personId !in shown }
+            if (here.isEmpty() || r.stack != null && shown[r.stack].let { it == null || it.named || it.isMe }) return@mapNotNull null
+            val likely = r.likely.filter { (p, _) -> p in shown && here.none { (it.id to p) in refused } && (r.stack == null || (minOf(p, r.stack) to maxOf(p, r.stack)) !in apart) }
+            if (r.stack != null && likely.isEmpty() || once && r.likely.firstOrNull()?.first != likely.firstOrNull()?.first) null else Nameless(here, likely, r.stack)
+        }
+    }
 
     /** Every face with an embedding, for clustering. */
     internal fun clusterFaces(): List<Face> =
@@ -724,7 +756,10 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         if (!worthAsking && these == null) return open
         val looks = faces.associate { it.id to it.embedding!! }
         // Joined first: of two alike, one may fall just short of looking like anybody.
-        val joined = together(open, looks)
+        val no = NotFace.get(context)
+        // What is hardly a face is left out before faces are joined, or it would hide among them.
+        val asking = if (these != null) open else open.filterNot { n -> n.stack == null && n.faces.all { no.doubtful(it.copy(embedding = looks[it.id]), n.likely.firstOrNull()?.second ?: -1f) } }
+        val joined = together(asking, looks)
         if (these != null) return joined
         return joined.filter { n ->
             n.stack != null || n.faces.any { it.id in seen } || n.faces.any { it.id in usable } && n.faces.any { it.score >= ASK_SCORE } && (n.likely.firstOrNull()?.second ?: -1f) >= app.selects.mobile.Asking.ASK
@@ -734,7 +769,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
     /**
      * Faces taken for the same person that also look like each other become one question, the one that
      * settles the most photos first. Looking like the same person and like each other is far surer than
-     * either: of 98,000 such pairs of hard faces, 1 in 2,000 was two people.
+     * either, but faces from behind still mix now and then: the owner is shown every one of them.
      */
     private fun sameGuess(list: List<Nameless>, looks: Map<Long, FloatArray>): List<Nameless> {
         fun guess(n: Nameless) = n.likely.firstOrNull()?.takeIf { it.second >= Everywhere.GUESS }?.first
@@ -811,8 +846,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
                     likes.firstOrNull()?.takeIf { it.sure && it.alike >= Everywhere.SURE && lead >= Everywhere.SURE_LEAD }?.let { f to SameDay.Guess(it.person, it.alike, lead) }
                 }.filterNotNull()
         val out = HashMap<Long, Long>()
+        val no = NotFace.get(context)
         // One person is in a photo once: the face most like them.
-        for ((f, guess) in found.sortedByDescending { it.second.alike }) if (here.getOrPut(f.photoId) { HashSet() }.add(guess.person)) out[f.id] = guess.person
+        for ((f, guess) in found.sortedByDescending { it.second.alike }) if (!no.doubtful(f, guess.alike) && here.getOrPut(f.photoId) { HashSet() }.add(guess.person)) out[f.id] = guess.person
         return out
     }
 
@@ -821,7 +857,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         if (found.isEmpty()) return
         val strangers = strangers()
         // Their place among the strangers was the owner's word, so it is locked.
-        if (strangers != null) tx { found.keys.forEach { execSQL("UPDATE faces SET locked=0 WHERE id=? AND person_id=?", arrayOf<Any>(it, strangers)) } }
+        if (strangers != null) tx { found.keys.forEach { execSQL("UPDATE faces SET locked=0 WHERE id=? AND person_id=? AND NOT EXISTS(SELECT 1 FROM not_them WHERE face_id=faces.id AND person_id=$NOBODY)", arrayOf<Any>(it, strangers)) } }
         apply(ClusterResult(found, emptyList(), emptyList()))
     }
 
@@ -1250,7 +1286,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         const val SAME_PICTURE = 0.90f
 
         /** Two faces taken for the same person and this alike are asked about once. */
-        private const val ALIKE = 0.40f
+        private const val ALIKE = 0.45f
 
         /** A face at least this big (px in a 1024 preview) is someone in the photo, not a passer-by. */
         const val CLEAR_FACE_PX = 40

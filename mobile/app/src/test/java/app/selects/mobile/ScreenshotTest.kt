@@ -1065,18 +1065,61 @@ class ScreenshotTest {
         org.junit.Assert.assertEquals(listOf("reject", "keep", "unreviewed"), asked)
     }
 
+    private fun whoCards(guess: Boolean, cards: List<PersonCard>) =
+        (0 until 9).map { i ->
+            val c = cards[(i + 1) % cards.size]
+            val all = (0 until if (guess) 24 - 2 * i else 1).map { n -> cards[(i + n) % cards.size].let { it.face!!.copy(id = 1000L + i * 100 + n, photoId = 1000L + i * 100 + n) to it.cover!!.copy(id = 1000L + i * 100 + n) } }
+            NamelessCard(all.map { it.first.id }, all[0].first, c.cover!!, all.mapTo(HashSet()) { it.second.id }, if (guess) listOf(cards.first().person.id to 0.55f - i * 0.02f) else emptyList(), all = all)
+        }
+
     private fun whoShot(name: String, guess: Boolean) {
         val state = fixture()
         val cards = state.people.filter { it.face != null && it.cover != null }
-        val person = cards.first()
-        val unknown = (0 until 9).map { i -> cards[(i + 1) % cards.size].let { c -> NamelessCard(listOf(1000L + i), c.face!!.copy(id = 1000L + i, photoId = 1000L + i), c.cover!!, (0L..(if (guess && i < 3) 20L * (3 - i) else 0L)).mapTo(HashSet()) { 1000L + i + it * 1000 }, if (guess) listOf(person.person.id to 0.55f - i * 0.02f) else emptyList(), if (guess && i < 3) 5000L + i else null) } }
-        reprime(cards.mapNotNull { it.cover })
+        val unknown = whoCards(guess, cards)
+        reprime(cards.mapNotNull { it.cover } + unknown.flatMap { n -> n.all.map { it.second } })
         pushedShot(name) { pad ->
-            app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { unknown }, WhoAnswers({ _, _, _ -> }, { _, _ -> }, { _, _ -> }, {}))
+            app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { unknown }, WhoAnswers({ _, _, _ -> }, { _, _ -> }, { _, _ -> }, {}), unknown = !guess)
         }
     }
 
-    private fun emptyWho(name: String, load: suspend (Boolean) -> List<NamelessCard>) {
+    private fun groupShot(name: String) {
+        val cards = fixture().people.filter { it.face != null && it.cover != null }
+        val card = whoCards(true, cards).first()
+        reprime(card.all.map { it.second })
+        compose.setContent { SelectsTheme { app.selects.mobile.ui.GroupSheet(card, "Is this you?", card.ids.drop(3).toSet(), {}, {}, {}) {} } }
+        compose.waitForIdle()
+        shootSheet(name)
+    }
+
+    @Test fun whoGroupLight() = groupShot("who-group")
+
+    @Test @Config(qualifiers = "+night") fun whoGroupDark() = groupShot("who-group-dark")
+
+    @Test
+    fun aFaceTakenOutOfAGroupIsNotThem() {
+        val state = fixture()
+        val cards = state.people.filter { it.face != null && it.cover != null }
+        val groups = whoCards(true, cards).take(2)
+        reprime(groups.flatMap { n -> n.all.map { it.second } })
+        var told: Pair<List<NamelessCard>, List<NamelessCard>>? = null
+        pushedShot("who-apart") { pad -> app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { groups }, WhoAnswers({ yes, no, _ -> told = yes to no }, { _, _ -> }, { _, _ -> }, {})) }
+        compose.mainClock.autoAdvance = true
+        compose.onAllNodes(androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.SemanticsMatcher("group") { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == "See every photo" })[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("24 of 24 ticked. Hold one to see the photo.").assertExists()
+        compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("square") { it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnLongClick) { null }?.label == "See the photo" })[1].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("23 of 24 ticked. Hold one to see the photo.").assertExists()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("23 of 24").assertExists()
+        compose.onNodeWithText("Yes").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(listOf(23, 22), told!!.first.map { it.ids.size })
+        org.junit.Assert.assertEquals(listOf(listOf(1001L)), told!!.second.map { it.ids })
+    }
+
+    private fun emptyWho(name: String, load: suspend () -> List<NamelessCard>) {
         val state = fixture()
         pushedShot(name) { pad -> app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, load, WhoAnswers({ _, _, _ -> }, { _, _ -> }, { _, _ -> }, {})) }
     }
@@ -1171,7 +1214,7 @@ class ScreenshotTest {
         compose.onNodeWithText("Find more of ${card.person.name}").assertDoesNotExist()
         doubts.value = mapOf(card.person.id to 3)
         compose.onNodeWithText("Find more of ${card.person.name}").assertExists()
-        compose.onNodeWithText("3 faces to check").assertExists()
+        compose.onNodeWithText("3 questions").assertExists()
         // Named: the rest is in the menu.
         compose.onNodeWithText("This is me").assertDoesNotExist()
         compose.onNodeWithContentDescription("More").performClick()
