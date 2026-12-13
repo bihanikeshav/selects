@@ -1452,7 +1452,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             strangers = { some ->
                 answer(people = some.stacks().isNotEmpty()) {
                     some.stacks().forEach { Faces.setKind(app, it, FacePerson.STRANGER) }
-                    Faces.placeStrangers(app, some.faces())
+                    Faces.placeStrangers(app, some.faces(), sure = some.size == 1)
                     undoing {
                         some.stacks().forEach { Faces.setKind(app, it, null) }
                         Faces.unplace(app, some.faces())
@@ -1490,7 +1490,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 say { Faces.placeNew(app, listOf(face.id), name) }
                 loadPeople(art = false)
             },
-            nobody = { face -> say { Faces.placeStrangers(app, listOf(face.id)) } },
+            nobody = { face -> say { Faces.placeStrangers(app, listOf(face.id), sure = true) } },
             add = { photo, id -> say { Faces.addTo(app, photo.id, id) } },
             remove = { photo, id -> say { Faces.takeFrom(app, photo.id, id) } },
             finished = ::doneNaming,

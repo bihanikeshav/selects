@@ -1010,6 +1010,14 @@ class ScreenshotTest {
         File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** A sheet is in a window of its own. */
+    private fun shootSheet(name: String) {
+        val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     /** A real sheet, in its own window: its edge goes around it, not along the top of the screen. */
     @Test
     @Config(qualifiers = "+night")
@@ -1073,7 +1081,9 @@ class ScreenshotTest {
     fun whoIsThisOne() {
         val cards = fixture().people.filter { it.face != null && it.cover != null }
         reprime(cards.mapNotNull { it.cover })
-        shot("who-sheet") { app.selects.mobile.ui.WhoSheet(cards[0].cover, cards[0].face, cards.drop(1), null, emptyList(), {}, {}, {}, {}) {} }
+        compose.setContent { SelectsTheme { app.selects.mobile.ui.WhoSheet(cards[0].cover, cards[0].face, cards.drop(1), null, emptyList(), {}, {}, {}, {}) {} } }
+        compose.waitForIdle()
+        shootSheet("who-sheet")
     }
 
     @Test
@@ -1086,8 +1096,9 @@ class ScreenshotTest {
         val who = app.selects.mobile.ui.PhotoWho(cards, cards[0].person.id, { here }, { _, _ -> }, { _, _ -> }, {}, { _, id -> added += id }, { _, _ -> }, {})
         shot("photo-people-button") { Viewer(listOf(photo), 0, {}, who = who) { _, _ -> } }
         compose.onNodeWithContentDescription("People in this photo").performClick()
-        repeat(10) { compose.mainClock.advanceTimeBy(100) }
-        shootNow("photo-people")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        shootSheet("photo-people")
         compose.onNodeWithText("Tap to name").assertExists()
         compose.onNodeWithText("Added by you").assertExists()
     }

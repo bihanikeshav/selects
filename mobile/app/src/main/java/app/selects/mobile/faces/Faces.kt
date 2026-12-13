@@ -186,7 +186,7 @@ object Faces {
 
     fun placeNew(context: Context, faceIds: Collection<Long>, name: String) = FaceStore(context).use { it.placeNew(faceIds, name) }
 
-    fun placeStrangers(context: Context, faceIds: Collection<Long>) = FaceStore(context).use { it.placeStrangers(faceIds) }
+    fun placeStrangers(context: Context, faceIds: Collection<Long>, sure: Boolean = false) = FaceStore(context).use { it.placeStrangers(faceIds, sure) }
 
     fun unplace(context: Context, faceIds: Collection<Long>, added: Long? = null) = FaceStore(context).use { it.unplace(faceIds, added) }
 

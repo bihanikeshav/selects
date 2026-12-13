@@ -288,7 +288,9 @@ internal fun WhoSheet(
     GlassSheet(onDismiss = dismiss, title = title) {
         if (photo != null && face != null)
             Box(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), contentAlignment = Alignment.Center) {
-                RingedPhoto(photo, face, if (look == null) Modifier else Modifier.clickable(onClickLabel = "See the photo", onClick = look))
+                // On its side a phone has little height, and the people below need some of it.
+                val tallest = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.3f).dp.coerceAtMost(260.dp)
+                RingedPhoto(photo, face, tallest = tallest, modifier = if (look == null) Modifier else Modifier.clickable(onClickLabel = "See the photo", onClick = look))
             }
         if (now != null)
             Text(

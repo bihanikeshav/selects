@@ -423,6 +423,53 @@ class FaceStoreTest {
     }
 
     @Test
+    fun aFaceThatIsNotThemIsNotAskedAboutWithOneThatMayBe() {
+        val me = identity()
+        val once = partly(me, 0.43f)
+        fun again() = newFace(FaceClustering.unit(FloatArray(128) { i -> once[i] + 0.015f * random.nextGaussian().toFloat() }))
+        store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) })
+        FaceWorker.cluster(store, refine = true)
+        val ids = store.save(listOf(PhotoFaces(300, 1, listOf(again())), PhotoFaces(301, 1, listOf(again()))))
+        val id = store.people().first().id
+        store.refuse(ids.getValue(301), id)
+        val asked = store.nameless().single { it.likely.firstOrNull()?.first == id }
+        assertEquals(listOf(300L), asked.faces.map { it.photoId })
+    }
+
+    @Test
+    fun oneStrongMatchForSomebodyElseIsEnoughToDoubt() {
+        val a = identity()
+        val b = identity()
+        fun known(id: Long, who: FloatArray, person: Long) = Face(id, id, .4f, .3f, .1f, .15f, .9f, 80, 0f, null, null, person, who)
+        val face = known(50, FaceClustering.unit(FloatArray(128) { 0.4f * a[it] + 0.8f * b[it] }), 0).copy(personId = null)
+        val taken = (1L..50L).associateWith { it * 1000 }
+        assertEquals(1L, SameDay(listOf(known(1, a, 1), known(2, a, 1)), taken).of(face)!!.person)
+        assertNull(SameDay(listOf(known(1, a, 1), known(2, a, 1), known(3, b, 2)), taken).of(face))
+    }
+
+    @Test
+    fun whoTheOwnerSaidIsNobodyOrAlreadyThereIsLeftAlone() {
+        val me = identity()
+        val side = partly(me, 0.42f)
+        fun face(photo: Long) = store.faces(listOf(photo)).getValue(photo).single()
+        store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) } + (200L..203L).map { PhotoFaces(it, 1, listOf(newFace(like(side)))) })
+        store.taken = { emptyMap() }
+        FaceWorker.cluster(store, refine = true)
+        val id = store.people().first().id
+        store.place(listOf(face(200).id, face(201).id), id)
+        store.unplace(listOf(face(202).id, face(203).id))
+        store.placeStrangers(listOf(face(202).id), sure = true)
+        store.addTo(203, id)
+        store.taken = { ((100L..107L) + (200L..203L)).associateWith { it * 1000 } }
+        FaceWorker.cluster(store, refine = true)
+        assertEquals("said about this face alone", store.strangers(), face(202).personId)
+        assertTrue("already in the photo", face(203).personId != id)
+        // Said again otherwise, it counts.
+        store.place(listOf(face(202).id), id)
+        assertEquals(id, face(202).personId)
+    }
+
+    @Test
     fun someoneKnownIsTakenOutOfTheStrangers() {
         val me = identity()
         val side = partly(me, 0.42f)

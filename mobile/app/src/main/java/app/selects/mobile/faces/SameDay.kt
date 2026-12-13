@@ -31,9 +31,10 @@ internal class SameDay(known: List<Face>, private val taken: Map<Long, Long>) {
             val top = best.getOrPut(person) { FloatArray(FACES) { NONE } }
             for (k in top.indices) if (s > top[k]) top[k] = s.also { s = top[k] }
         }
-        // One photo alone proves little.
-        val people = best.mapNotNull { (p, top) -> top.filter { it > NONE }.takeIf { it.size >= 2 }?.let { p to it.average().toFloat() } }.sortedByDescending { it.second }
+        val people = best.map { (p, top) -> p to top.filter { it > NONE }.average().toFloat() }.sortedByDescending { it.second }
         val (person, alike) = people.firstOrNull() ?: return null
+        // One photo alone proves little, but is enough to doubt somebody else.
+        if (best.getValue(person).count { it > NONE } < 2) return null
         return Guess(person, alike, alike - (people.getOrNull(1)?.second ?: 0f))
     }
 

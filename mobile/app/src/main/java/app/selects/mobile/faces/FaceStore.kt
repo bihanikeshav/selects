@@ -448,6 +448,12 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         refreshCountsIn(this)
     }
 
+    /** Who is in each photo, also those added without a face. */
+    private fun present(): HashMap<Long, HashSet<Long>> =
+        readableDatabase.rawQuery("SELECT DISTINCT photo_id,person_id FROM faces WHERE person_id IS NOT NULL", null).use { c ->
+            HashMap<Long, HashSet<Long>>().also { while (c.moveToNext()) it.getOrPut(c.getLong(0)) { HashSet() } += c.getLong(1) }
+        }
+
     private fun peopleHere(photoId: Long): Set<Long> =
         readableDatabase.rawQuery("SELECT person_id FROM faces WHERE photo_id=? AND person_id IS NOT NULL", arrayOf(photoId.toString())).use { c ->
             HashSet<Long>().also { while (c.moveToNext()) it += c.getLong(0) }
@@ -649,8 +655,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         readableDatabase.rawQuery("SELECT a,b FROM not_same", null).use { c -> while (c.moveToNext()) rejected += c.getLong(0) to c.getLong(1) }
         val refused = refused()
         // One person is never in a photo twice.
-        val beside = HashMap<Long, HashSet<Long>>()
-        faces.forEach { f -> f.personId?.let { beside.getOrPut(f.photoId) { HashSet() } += it } }
+        val beside = present()
         val unplaced =
             faces.indices.filter { i ->
                 val p = faces[i].personId?.let(all::get)
@@ -709,10 +714,11 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
             val at =
                 if (n.stack != null || look == null) -1
                 else out.indexOfFirst { o ->
-                    o.stack == null && o.faces.none { a -> n.faces.any { it.photoId == a.photoId } } &&
+                    // Not when the guess for one is out of the question for the other.
+                    o.stack == null && o.likely.firstOrNull()?.first.let { p -> p == null || n.likely.any { it.first == p } } && o.faces.none { a -> n.faces.any { it.photoId == a.photoId } } &&
                         o.faces.all { a -> looks.getValue(a.id).let { it.size == look.size && FaceClustering.dot(it, look) >= FaceClustering.TIGHT } }
                 }
-            if (at < 0) out += n else out[at] = Nameless(out[at].faces + n.faces, out[at].likely)
+            if (at < 0) out += n else out[at] = Nameless(out[at].faces + n.faces, out[at].likely.filter { (p, _) -> n.likely.any { it.first == p } })
         }
         return out
     }
@@ -732,14 +738,13 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         val refused = refused()
         val strangers = strangers()
         val around = SameDay(faces.filter { it.personId in shown }, times)
-        val here = HashMap<Long, HashSet<Long>>()
-        faces.forEach { f -> f.personId?.let { here.getOrPut(f.photoId) { HashSet() } += it } }
+        val here = present()
         val found =
             faces.indices.mapNotNull { i ->
                 val f = faces[i]
                 val p = f.personId?.let(all::get)
                 val stranger = p != null && p.id == strangers
-                if (!readable[i].usable || (!stranger && (f.locked || (p != null && (p.id in shown || p.hidden || p.kind != null))))) return@mapNotNull null
+                if (!readable[i].usable || (f.id to NOBODY) in refused || (!stranger && (f.locked || (p != null && (p.id in shown || p.hidden || p.kind != null))))) return@mapNotNull null
                 val not = here[f.photoId].orEmpty() + shown.filter { (f.id to it) in refused }
                 around.of(f, not)?.takeIf { it.alike >= SameDay.SURE && it.lead >= SameDay.SURE_LEAD }?.let { f to it }
             }
@@ -811,8 +816,11 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         id
     }
 
-    /** The owner knows none of these. They share one entry, so the hidden list does not fill up with strangers. */
-    fun placeStrangers(faceIds: Collection<Long>) {
+    /**
+     * The owner knows none of these. They share one entry, so the hidden list does not fill up with strangers.
+     * [sure]: said about these faces by themselves, not about a whole page, so it is never doubted.
+     */
+    fun placeStrangers(faceIds: Collection<Long>, sure: Boolean = false) {
         if (faceIds.isEmpty()) return
         tx {
             val known = strangers()?.takeIf { person(it)?.kind == Person.STRANGER }
@@ -824,6 +832,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
             // Taken from somebody: they are not that person, whatever the grouping thinks later.
             faceIds.forEach { execSQL("INSERT OR IGNORE INTO not_them(face_id,person_id) SELECT id,person_id FROM faces WHERE id=? AND person_id IS NOT NULL AND person_id<>?", arrayOf<Any>(it, id)) }
             placeIn(this, faceIds, id, learn = false)
+            if (sure) faceIds.forEach { execSQL("INSERT OR IGNORE INTO not_them(face_id,person_id) VALUES(?,$NOBODY)", arrayOf<Any>(it)) }
         }
     }
 
@@ -845,9 +854,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         }
     }
 
-    /** (face, person) pairs the owner said no to. */
+    /** (face, person) pairs the owner said no to, or that cannot be: they added that person to the photo without a face. */
     internal fun refused(): Set<Pair<Long, Long>> =
-        readableDatabase.rawQuery("SELECT face_id,person_id FROM not_them", null).use { c ->
+        readableDatabase.rawQuery("SELECT face_id,person_id FROM not_them UNION SELECT f.id,a.person_id FROM faces a JOIN faces f ON f.photo_id=a.photo_id AND f.px>0 WHERE a.px=0", null).use { c ->
             val set = HashSet<Pair<Long, Long>>()
             while (c.moveToNext()) set += c.getLong(0) to c.getLong(1)
             set
@@ -855,7 +864,10 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
 
     /** Takes an answer back: nobody's faces again, until the next grouping. [added]: the person that answer made, gone with it. */
     fun unplace(faceIds: Collection<Long>, added: Long? = null) = tx {
-        faceIds.chunked(900).forEach { execSQL("UPDATE faces SET person_id=NULL,locked=0 WHERE id IN (${it.joinToString(",")})") }
+        faceIds.chunked(900).forEach {
+            execSQL("UPDATE faces SET person_id=NULL,locked=0 WHERE id IN (${it.joinToString(",")})")
+            execSQL("DELETE FROM not_them WHERE person_id=$NOBODY AND face_id IN (${it.joinToString(",")})")
+        }
         if (added != null) execSQL("DELETE FROM people WHERE id=? AND is_me=0 AND id NOT IN (SELECT person_id FROM faces WHERE person_id IS NOT NULL)", arrayOf<Any>(added))
         refreshCountsIn(this)
     }
@@ -873,7 +885,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         faceIds.chunked(900).forEach {
             val list = it.joinToString(",")
             db.execSQL("UPDATE faces SET person_id=$personId,locked=1 WHERE id IN ($list)")
-            db.execSQL("DELETE FROM not_them WHERE person_id=$personId AND face_id IN ($list)")
+            // Now there is a face to point at.
+            db.execSQL("DELETE FROM faces WHERE px=0 AND person_id=$personId AND photo_id IN (SELECT photo_id FROM faces WHERE id IN ($list))")
+            db.execSQL("DELETE FROM not_them WHERE person_id IN ($personId,$NOBODY) AND face_id IN ($list)")
         }
         db.execSQL("DELETE FROM people WHERE name IS NULL AND is_me=0 AND id NOT IN (SELECT DISTINCT person_id FROM faces WHERE person_id IS NOT NULL)")
         refreshCountsIn(db)
@@ -1158,6 +1172,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
          * of one person sat at 0.45 to 0.70; different people stayed below about 0.2.
          */
         const val MERGE_HINT = 0.45f
+
+        /** Stands for everybody the owner knows, in what they said a face is not. */
+        private const val NOBODY = 0L
 
         /** The detector is less sure than this of nearly everything that is not a face. */
         const val ASK_SCORE = 0.70f
