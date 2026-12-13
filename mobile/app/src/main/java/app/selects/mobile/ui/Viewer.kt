@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -58,6 +59,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.Photo
+import app.selects.mobile.ui.design.Badge
+import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.GlassSheet
@@ -104,6 +107,13 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
     val strip = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
     val photo = photos[pager.currentPage.coerceIn(0, photos.lastIndex)]
+    // What was just tapped shows at once; the library catches up behind it.
+    val tapped = remember { mutableStateMapOf<Long, String>() }
+    fun decisionOf(p: Photo) = tapped[p.id] ?: p.decision
+    fun mark(p: Photo, decision: String) {
+        tapped[p.id] = decision
+        decide(p, decision)
+    }
     LaunchedEffect(pager.currentPage) {
         zoomed = false
         strip.animateScrollToItem((pager.currentPage - 3).coerceAtLeast(0))
@@ -168,9 +178,14 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     // One floating element, like every other screen: the filmstrip and the
-                    // actions share one glass tray. Keep is the accent (the primary decision),
-                    // Reject the grey way out.
-                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TabBarMargin)) {
+                    // actions share one glass tray. Both are grey until one is chosen: the filled
+                    // one is the choice, and the line above says what it means.
+                    val decision = decisionOf(photo)
+                    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TabBarMargin), horizontalAlignment = Alignment.CenterHorizontally) {
+                        when (decision) {
+                            "reject" -> Badge("Rejected. Listed in Clean up.", Modifier.padding(bottom = Space.xs), BadgeTone.Going)
+                            "keep" -> Badge("Kept. Clean up will not suggest it.", Modifier.padding(bottom = Space.xs), BadgeTone.Keep)
+                        }
                         GlassActionBar(
                             top =
                                 if (photos.size > 1) ({
@@ -186,6 +201,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
                                             Thumb(
                                                 p,
                                                 Modifier.size(StripThumb)
+                                                    .alpha(if (decisionOf(p) == "reject") 0.35f else 1f)
                                                     .clip(Corners.Thumb)
                                                     .then(if (current) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, Corners.Thumb) else Modifier)
                                                     .clickable(onClickLabel = "Show photo ${i + 1}") { scope.launch { pager.scrollToPage(i) } },
@@ -196,16 +212,16 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
                                 })
                                 else null,
                         ) {
-                            val kept = photo.decision == "keep"
-                            val rejected = photo.decision == "reject"
+                            val kept = decision == "keep"
+                            val rejected = decision == "reject"
                             SelectsButton(
                                 if (rejected) "Rejected" else "Reject",
                                 {
                                     tick(!rejected)
-                                    decide(photo, if (rejected) "unreviewed" else "reject")
+                                    mark(photo, if (rejected) "unreviewed" else "reject")
                                 },
                                 Modifier.weight(1f),
-                                kind = ButtonKind.Secondary,
+                                kind = if (rejected) ButtonKind.Going else ButtonKind.Secondary,
                                 size = ButtonSize.L,
                                 icon = Icons.Outlined.Close,
                             )
@@ -213,9 +229,10 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
                                 if (kept) "Kept" else "Keep",
                                 {
                                     tick(!kept)
-                                    decide(photo, if (kept) "unreviewed" else "keep")
+                                    mark(photo, if (kept) "unreviewed" else "keep")
                                 },
                                 Modifier.weight(1f),
+                                kind = if (kept) ButtonKind.Primary else ButtonKind.Secondary,
                                 size = ButtonSize.L,
                                 icon = Icons.Outlined.Check,
                             )

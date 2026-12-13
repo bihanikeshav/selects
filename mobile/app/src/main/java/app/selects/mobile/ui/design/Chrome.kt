@@ -1,5 +1,12 @@
 package app.selects.mobile.ui.design
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.dismiss
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,7 +45,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -473,6 +479,9 @@ private class BarHolder {
     var bar: (@Composable () -> Unit)? = null
 }
 
+/** The sheet's edge, for tests. */
+internal const val SHEET_TAG = "sheet"
+
 /**
  * A bottom sheet (Material's sheet: drag, Back and scrim stay native). The sheet lives in its own
  * window where nothing can be blurred, so it is a fully opaque surfaceContainer with the glass
@@ -495,12 +504,18 @@ fun GlassSheet(
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
-        modifier = Modifier.border(1.dp, glass.hairline, Corners.Sheet),
-        dragHandle = {
-            Box(Modifier.padding(top = Space.s, bottom = Space.xs).width(36.dp).height(4.dp).clip(Corners.Pill).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)))
-        },
+        // The edge and the handle are drawn inside: Material slides the sheet down from the top of
+        // the screen within its own modifier, so an edge put there stays at the top.
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) },
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Space.m)) {
+        Column(Modifier.testTag(SHEET_TAG).fillMaxWidth().border(1.dp, glass.hairline, Corners.Sheet).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).padding(bottom = Space.m)) {
+            Box(
+                Modifier.align(Alignment.CenterHorizontally)
+                    .semantics { dismiss("Close") { onDismiss(); true } }
+                    .padding(top = Space.s, bottom = Space.xs).width(36.dp).height(4.dp).clip(Corners.Pill)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+            )
             if (title != null)
                 Text(
                     title,

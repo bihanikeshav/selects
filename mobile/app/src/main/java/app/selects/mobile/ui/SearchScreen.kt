@@ -246,11 +246,11 @@ fun SearchScreen(
             else {
                 val note =
                     when (shown.note) {
-                        PhotoNote.NO_MODEL -> "Searching inside photos needs the text model: Settings, Advanced. People, places and trips still work."
-                        PhotoNote.NOT_READ -> "Photos are still being read. Searching inside them works once that is done."
-                        PhotoNote.FAILED -> "Searching inside photos is not working on this phone right now. People, places and trips still work."
+                        PhotoNote.NO_MODEL -> "Photo search needs the text model. Download it in Settings, Advanced."
+                        PhotoNote.NOT_READ -> "Photos are still being analysed. Photo search works when that is done."
+                        PhotoNote.FAILED -> "Photo search does not work on this phone. You can search people, places and trips."
                         PhotoNote.NONE_FOUND -> "No photos clearly match \"${shown.query}\"."
-                        null -> if (shown.searching && photos.isEmpty()) "Looking through your photos" else null
+                        null -> if (shown.searching && photos.isEmpty()) "Searching photos" else null
                     }
                 if (note != null)
                     full("note") {
@@ -340,8 +340,8 @@ private fun LazyGridScope.explore(
     }
     full("hint") {
         Text(
-            if (modelInstalled) "Search for what is in a photo, like \"sunset\", \"temple at night\" or \"dog\". Add a name or a place to narrow it: \"Asha beach\"."
-            else "Search people, places and trips. Searching inside photos turns on once the text model is downloaded (Settings, Advanced).",
+            if (modelInstalled) "Type what is in the photo, for example \"sunset\" or \"dog\". You can add a name or place: \"Asha beach\"."
+            else "Search people, places and trips. To search photos, download the text model in Settings, Advanced.",
             style = Selects.type.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = if (headers.n == 0) Space.xs else Space.l),

@@ -121,7 +121,7 @@ fun FlipbookScreen(
         Box(Modifier.fillMaxSize().padding(inner).padding(horizontal = Space.Gutter), contentAlignment = Alignment.Center) {
             val picture = drawn.getOrNull(at.coerceIn(0, drawn.lastIndex.coerceAtLeast(0)))
             when {
-                pages != null && !enough -> EmptyState(Icons.Outlined.Face, "Not enough photos yet", "It takes %d clear photos of one face.".format(Flipbook.FEWEST))
+                pages != null && !enough -> EmptyState(Icons.Outlined.Face, "Not enough photos yet", "Needs %d clear photos of one face.".format(Flipbook.FEWEST))
                 picture == null -> CircularProgressIndicator(color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else ->
                     Image(

@@ -294,6 +294,7 @@ class GoogleBatchModel(app: Application) : AndroidViewModel(app) {
         val (changed, left) = step.photos.partition { p -> if (step.move) now[p.uri]?.let { GoogleBatches.kept(it.folder) } == true else p.uri !in now }
         if (step.move) kept += changed.size else freed += changed.sumOf { it.bytes }
         record(changed, step.move)
+        withContext(Dispatchers.IO) { if (step.move) Saved.google(context, kept = changed.size) else Saved.google(context, removed = changed.size) }
         // Picks the owner moved elsewhere are safe there; only those still in Restored are a problem.
         val stuck = if (step.move) left.count { p -> now[p.uri]?.let { GoogleBatches.restored(it.folder) } == true } else left.size
         if (stuck > 0) {

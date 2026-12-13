@@ -35,7 +35,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,13 +51,12 @@ import app.selects.mobile.Cleanup
 import app.selects.mobile.CleanupGroup
 import app.selects.mobile.Photo
 import app.selects.mobile.PhotoSignals
+import app.selects.mobile.TripSpan
 import app.selects.mobile.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
-import app.selects.mobile.ui.design.Chip
-import app.selects.mobile.ui.design.ChipRow
 import app.selects.mobile.ui.design.CheckTone
 import app.selects.mobile.ui.design.Flush
 import app.selects.mobile.ui.design.PushedPage
@@ -120,34 +118,34 @@ fun CleanKindScreen(
     placeOf: (Photo) -> String? = { null },
     /** Keeps the takes of a burst in less space; null when this phone cannot. */
     shrink: ((List<Photo>) -> Unit)? = null,
+    trips: List<TripSpan> = emptyList(),
 ) {
     // Bursts, retakes and a trip's extra takes: stacks with keep-the-best.
     if (stackKind(kind)) {
-        TakeStacksScreen(kind, groups, contentPadding, back, open, clear, signals, protect, placeOf, shrink)
+        TakeStacksScreen(kind, groups, contentPadding, back, open, clear, signals, protect, placeOf, shrink, trips = trips)
         return
     }
     val pile = remember(groups, kind) { Pile(kind, groups.filter { it.kind == kind }) }
-    var sort by rememberSaveable(kind) { mutableIntStateOf(0) }
-    val all =
-        remember(pile, sort) {
-            when (sort) {
-                1 -> pile.photos.sortedByDescending { it.taken }
-                2 -> pile.photos.sortedBy { it.taken }
-                3 -> pile.photos.sortedByDescending { it.bytes }
-                else -> pile.photos
-            }
-        }
+    val orders = listOf(Order.SUGGESTED, Order.TRIP, Order.NEWEST, Order.OLDEST, Order.LARGEST)
+    val page = rememberTripPage("photos:$kind", pile.photos, trips, orders, { it.taken }, { it.bytes })
+    val setPage = rememberTripPage("sets:$kind", pile.sets, trips, orders, { (it.keeper ?: it.candidates.first()).taken }, { s -> s.candidates.sumOf { it.bytes } })
+    val all = page.items
     val sets = kind == Cleanup.EXACT || kind == Cleanup.RESAVED || kind == Cleanup.SIMILAR
     val keeperOf = emptyMap<String, Long>()
     // Every photo that could go: a set's other photos (the shown keeper never), or the whole grid.
-    val goable =
-        if (sets) pile.sets.flatMap { s -> ordered(s, keeperOf)?.second.orEmpty() }.distinctBy { it.id }
-        else all
+    fun going(some: List<CleanupGroup>) = some.flatMap { s -> ordered(s, keeperOf)?.second.orEmpty() }.distinctBy { it.id }
+    val goable = if (sets) going(setPage.items) else all
     var cleared by rememberSaveable(kind) { mutableStateOf(preselected ?: if (startsSelected(kind)) all.map { it.id }.toSet() else emptySet()) }
     // Photos the owner unticked: remembered, and marked "Keeping".
     var kept by rememberSaveable(kind) { mutableStateOf(emptySet<Long>()) }
     // Photos that left (moved to trash) drop out of the selection.
-    LaunchedEffect(goable) { cleared = cleared intersect goable.map { it.id }.toSet() }
+    // A trip that is out of view keeps its ticks: they count again once it is back on the page.
+    LaunchedEffect(pile) { cleared = cleared intersect (if (sets) going(pile.sets) else pile.photos).map { it.id }.toSet() }
+    fun tickAll(some: List<Photo>) {
+        val ids = some.mapTo(HashSet()) { it.id }
+        cleared = if (cleared.containsAll(ids)) cleared - ids else cleared + ids
+    }
+    fun tickWords(some: List<Photo>) = if (some.all { it.id in cleared }) "Untick all" else "Tick all"
     val chosen = goable.filter { it.id in cleared }
     val bytes = chosen.sumOf { it.bytes }
     val byId = remember(pile) { pile.sets.flatMap { listOfNotNull(it.keeper) + it.candidates }.associateBy { it.id } }
@@ -194,10 +192,10 @@ fun CleanKindScreen(
                     // The size counts down as the cleared photos leave.
                     CountingActionBar(
                         bytes = bytes,
-                        title = { shown -> if (chosen.isEmpty() && shown == 0L) "Nothing ticked yet" else "%,d going · %s".format(chosen.size, formatBytes(shown)) },
+                        title = { shown -> if (chosen.isEmpty() && shown == 0L) "Nothing ticked" else "%,d going · %s".format(chosen.size, formatBytes(shown)) },
                         detail =
                             when {
-                                chosen.isEmpty() -> "Tick what can go"
+                                chosen.isEmpty() -> "Tick photos to clear"
                                 chosen.size > TRASH_BATCH -> "First %,d now · restore within 30 days".format(TRASH_BATCH)
                                 else -> TRASH_LINE
                             },
@@ -213,59 +211,58 @@ fun CleanKindScreen(
             },
     ) {
         intro(cleanExplain(kind))
-        if (!sets && all.size > 1)
-            item(key = "sort") {
-                ChipRow(Modifier.padding(top = Space.m)) {
-                    listOf("Suggested", "Newest", "Oldest", "Largest").forEachIndexed { i, label -> Chip(label, sort == i, { sort = i }) }
-                }
-            }
+        if (sets && pile.sets.size > 1) orderChips(setPage)
+        if (!sets && pile.photos.size > 1) orderChips(page)
         if (canSpare)
             item(key = "spare") {
                 // One fixed 48dp line in both states, so the grid below never moves.
                 Row(Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.xs).height(Space.xxl), verticalAlignment = Alignment.CenterVertically) {
                     if (picking) {
-                        Text("Tap one to keep it, and ones like it", style = Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("Choose a photo to keep. Similar photos are kept too.", style = Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         SelectsButton("Cancel", { picking = false }, kind = ButtonKind.Tertiary, size = ButtonSize.S, flush = Flush.End)
                     } else SelectsButton("Keep photos like this", { picking = true }, kind = ButtonKind.Tertiary, size = ButtonSize.S, flush = Flush.Start)
                 }
             }
         if (goable.isEmpty() && pile.photos.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing of this kind is left to look at.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing left to review.") }
             return@PushedPage
         }
         item(key = "head") {
             SectionHeader(
                 if (sets) "Sets" else "Photos",
-                count = if (sets) pile.sets.size else all.size,
+                count = if (sets) setPage.items.size else all.size,
                 action =
                     when {
                         goable.isEmpty() -> null
                         allTicked -> "Untick all"
                         else -> "Tick all"
                     },
-                onAction = {
-                    when {
-                        allTicked -> cleared = emptySet()
-                        else -> cleared = goable.map { it.id }.toSet()
-                    }
-                },
+                onAction = { tickAll(goable) },
                 top = Space.l,
             )
         }
-        if (sets)
-            items(pile.sets, key = { setKey(it) }) { set -> KeepAndGo(set, cleared, kept, toggle, open, Modifier.animateItem()) }
-        else {
-            val captioned = pile.why.isNotEmpty()
-            tileRows(all, { it.id }, captioned) { photo ->
-                GoTile(photo, photo.id in cleared, photo.id in kept, { toggle(photo.id) }) {
-                    if (picking) {
-                        picking = false
-                        matches = null
-                        example = photo
-                    } else open(all, all.indexOf(photo))
-                }
-                if (captioned) TileCaption(pile.why[photo.id].orEmpty())
+        if (sets) {
+            val rows: Rows<CleanupGroup> = { some ->
+                items(some, key = { setKey(it) }) { set -> KeepAndGo(set, cleared, kept, toggle, open, Modifier.animateItem()) }
             }
+            if (setPage.byTrip)
+                tripSections(setPage.sections, { s -> s.candidates.sumOf { it.bytes } }, { some -> going(some).takeIf { it.isNotEmpty() }?.let { g -> tickWords(g) to { tickAll(g) } } }, rows)
+            else rows(setPage.items)
+        } else {
+            val captioned = pile.why.isNotEmpty()
+            val rows: Rows<Photo> = { some ->
+                tileRows(some, { it.id }, captioned) { photo ->
+                    GoTile(photo, photo.id in cleared, photo.id in kept, { toggle(photo.id) }) {
+                        if (picking) {
+                            picking = false
+                            matches = null
+                            example = photo
+                        } else open(all, all.indexOf(photo))
+                    }
+                    if (captioned) TileCaption(pile.why[photo.id].orEmpty())
+                }
+            }
+            if (page.byTrip) tripSections(page.sections, { it.bytes }, { some -> tickWords(some) to { tickAll(some) } }, rows) else rows(all)
         }
     }
 
@@ -303,13 +300,13 @@ private fun LikeThisSheet(example: Photo, matches: List<Pair<Photo, Float>>?, lo
     var ticked by remember(matches) { mutableStateOf(shown.filter { it.second >= 0.75f }.map { it.first.id }.toSet()) }
     GlassSheet(onDismiss = dismiss, title = "Keep photos like this") {
         ListRow(
-            "This one, and ones like it",
+            "This photo and similar ones",
             subtitle =
                 when {
-                    looking -> "Looking for photos like it…"
-                    matches == null -> "Not read yet. Only this one is kept."
-                    shown.isEmpty() -> "Nothing else here looks like it."
-                    else -> "New ones like these stay out too."
+                    looking -> "Finding similar photos"
+                    matches == null -> "Not analysed yet. Only this photo is kept."
+                    shown.isEmpty() -> "No similar photos here."
+                    else -> "Similar new photos are also kept."
                 },
             leading = { RowThumb(example) },
         )
@@ -412,7 +409,7 @@ fun RegretCheck(
         )
         if (total > batch.size)
             Text(
-                "First %,d of %,d now. The rest stay ticked.".format(batch.size, total),
+                "Moves %,d of %,d now. The others stay ticked.".format(batch.size, total),
                 style = Selects.type.numeric(Selects.type.bodyMedium),
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -420,7 +417,7 @@ fun RegretCheck(
             )
         if (picks.isNotEmpty())
             Text(
-                "Check these first. Tap one to keep it.",
+                "Check these photos. Tap one to keep it.",
                 style = Selects.type.labelLarge,
                 color = scheme.onSurface,
                 maxLines = 1,

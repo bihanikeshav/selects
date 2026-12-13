@@ -54,7 +54,7 @@ fun FoldersScreen(
         Box(Modifier.fillMaxSize()) {
             LazyColumn(state = list, contentPadding = inner, modifier = Modifier.fillMaxSize()) {
                 item(key = "title") { LargeTitle("Folders") }
-                intro("Albums come from these. Clean up checks them all.")
+                intro("Albums use the folders you choose. Clean up checks all folders.")
                 if (on.isNotEmpty()) {
                     item(key = "on") { SectionHeader("In your albums", count = on.size, top = Space.l) }
                     items(on, key = { it.id }) { FolderRow(it, toggle) }
@@ -64,7 +64,7 @@ fun FoldersScreen(
                     items(off, key = { it.id }) { FolderRow(it, toggle) }
                 }
                 if (folders.isEmpty())
-                    item(key = "empty") { EmptyState(Icons.Outlined.Folder, "No folders yet", "They appear once your gallery is read.", Modifier.padding(top = Space.s)) }
+                    item(key = "empty") { EmptyState(Icons.Outlined.Folder, "No folders yet", "Folders are listed after the gallery is read.", Modifier.padding(top = Space.s)) }
             }
             FastScroller(
                 rememberScrollTarget(list),

@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.LinearProgressIndicator
@@ -54,7 +55,7 @@ internal fun cleanTitle(kind: String) =
         Cleanup.REJECTED -> "You rejected"
         Cleanup.STRANGERS -> "Only strangers"
         Cleanup.FORWARDS -> "Forwards and memes"
-        Cleanup.DONE -> "Done their job"
+        Cleanup.DONE -> "Old tickets and codes"
         Cleanup.SENSITIVE -> "IDs and cards"
         Cleanup.POSTERS -> "Posters and ads"
         Cleanup.CHATS -> "Chat screenshots"
@@ -63,20 +64,20 @@ internal fun cleanTitle(kind: String) =
 
 internal fun cleanExplain(kind: String) =
     when (kind) {
-        Cleanup.EXACT -> "Same file, byte for byte. One copy always stays."
-        Cleanup.SIMILAR -> "Shots of one moment. Confirm the keeper in each."
-        Cleanup.RESAVED -> "Saved again, later or elsewhere. The first stays."
-        Cleanup.LOW_DETAIL -> "Might be soft on purpose: mist, motion, mood."
-        Cleanup.EXPOSURE -> "Nearly all black or white: pocket shots."
-        Cleanup.SCREENSHOTS -> "Screenshots older than a month."
-        Cleanup.STRANGERS -> "Only people you marked as strangers."
-        Cleanup.FORWARDS -> "Memes, wishes and jokes people sent you."
+        Cleanup.EXACT -> "Identical files. One copy stays."
+        Cleanup.SIMILAR -> "Several photos of one moment."
+        Cleanup.RESAVED -> "The same photo saved again. The first stays."
+        Cleanup.LOW_DETAIL -> "Blurred or low in detail. Check each one."
+        Cleanup.EXPOSURE -> "Almost fully black or white."
+        Cleanup.SCREENSHOTS -> "Screenshots older than 30 days."
+        Cleanup.STRANGERS -> "Everyone in these is marked as a stranger."
+        Cleanup.FORWARDS -> "Memes, greetings and jokes."
         Cleanup.DONE -> "Old tickets, codes, receipts and payments."
         Cleanup.SENSITIVE -> "Aadhaar, PAN, cards, passports, bank details."
-        Cleanup.POSTERS -> "Posters and offers. Some may be invites."
-        Cleanup.CHATS -> "Chat screenshots sent to you."
+        Cleanup.POSTERS -> "Posters and offers. Check for invitations."
+        Cleanup.CHATS -> "Screenshots of chats."
         else ->
-            if (app.selects.mobile.StoryBudget.isStory(kind)) "Repeats of the trip's best photos."
+            if (app.selects.mobile.StoryBudget.isStory(kind)) "Similar to photos in Best."
             else "Photos you marked Reject."
     }
 
@@ -164,9 +165,20 @@ fun CleanupScreen(
                 when {
                     deepIntro -> DeepIntro(state, startDeep)
                     !state.cleanupReady -> Checking()
-                    else -> Summary(safe.sumOf { it.bytes }, safe.size, look.sumOf { it.bytes }, look.size, state.freedBytes, state.cleanupUpdating, state.savedTotal)
+                    else -> Summary(safe.sumOf { it.bytes }, safe.size, look.sumOf { it.bytes }, look.size, state.freedBytes, state.cleanupUpdating)
                 }
             }
+            if (state.totals.items > 0)
+                item(key = "totals") {
+                    ListRow(
+                        "Freed so far",
+                        Modifier.padding(top = Space.xs),
+                        subtitle = "%,d photos and videos".format(state.totals.items),
+                        leading = { RowIcon(Icons.Outlined.BarChart) },
+                        value = formatBytes(state.totals.bytes),
+                        onClick = { openSpace(SPACE_TOTALS) },
+                    )
+                }
             if (running)
                 item(key = "progress") { Box(Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.m)) { ProgressStrip(state, pause, resume) } }
             state.received?.takeIf { it.status == "running" && it.total > it.done && !running }?.let { job ->
@@ -201,12 +213,12 @@ fun CleanupScreen(
                 val protected = state.space.protectedPhotos
                 val cleared = state.space.cleared
                 if (protected.isNotEmpty() || cleared.isNotEmpty())
-                    item(key = "kept-head") { SectionHeader("Kept and cleared", top = Space.s) }
+                    item(key = "kept-head") { SectionHeader("Protected and cleared", top = Space.s) }
                 if (protected.isNotEmpty())
                     item(key = "protected") {
                         ListRow(
                             "Never suggested",
-                            subtitle = "Kept out of Clean up",
+                            subtitle = "Protected photos",
                             leading = { RowIcon(Icons.Outlined.Shield) },
                             value = "%,d".format(protected.size),
                             onClick = { openSpace(SPACE_PROTECTED) },
@@ -216,7 +228,7 @@ fun CleanupScreen(
                     item(key = "cleared") {
                         ListRow(
                             "Recently cleared",
-                            subtitle = "%,d · bring any back".format(cleared.size),
+                            subtitle = "%,d photos".format(cleared.size),
                             leading = { RowIcon(Icons.Outlined.RestoreFromTrash) },
                             value = formatBytes(cleared.sumOf { it.bytes }),
                             onClick = { openSpace(SPACE_CLEARED) },
@@ -252,14 +264,14 @@ internal fun Progress(text: String, fraction: Float?) {
  * trash, freed when the trash empties. Numbers are tabular, so the count-up never jitters.
  */
 @Composable
-private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount: Int, inTrash: Long, updating: Boolean, savedTotal: Long) {
+private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount: Int, inTrash: Long, updating: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val shown by animateFloatAsState(safeBytes.toFloat(), tween(900, easing = Motion.Standard), label = "safe")
     val nothing = safeBytes == 0L && lookBytes == 0L
     Column(Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.l)) {
         if (nothing) {
             Text("All clear", style = Selects.type.displayLarge, color = scheme.onSurface)
-            Text("Nothing to look at right now.", style = Selects.type.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.xxs))
+            Text("Nothing to review.", style = Selects.type.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.xxs))
         } else {
             Text(
                 formatBytes(shown.toLong()),
@@ -268,7 +280,7 @@ private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount:
                 maxLines = 1,
             )
             Text(
-                if (safeCount == 0) "safe to clear: no exact copies" else "safe to clear · %,d exact cop%s, one of each stays".format(safeCount, if (safeCount == 1) "y" else "ies"),
+                if (safeCount == 0) "exact copies: none" else "in %,d exact cop%s. One of each stays.".format(safeCount, if (safeCount == 1) "y" else "ies"),
                 style = Selects.type.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -279,7 +291,7 @@ private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount:
                 Row(Modifier.padding(top = Space.m), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatBytes(lookBytes), style = Selects.type.numericTitle, color = scheme.onSurface, maxLines = 1)
                     Text(
-                        "worth a look · %,d photo%s, your call".format(lookCount, if (lookCount == 1) "" else "s"),
+                        "in %,d photo%s to review".format(lookCount, if (lookCount == 1) "" else "s"),
                         style = Selects.type.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -293,7 +305,6 @@ private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount:
             listOfNotNull(
                 "Checking new photos".takeIf { updating },
                 "${formatBytes(inTrash)} moved to trash today".takeIf { inTrash > 0 },
-                "${formatBytes(savedTotal)} total".takeIf { savedTotal > 0 },
             )
         if (status.isNotEmpty())
             Text(
@@ -313,7 +324,7 @@ private fun Checking() {
     Column(Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.l)) {
         SkeletonLine(Selects.type.displayLarge, 0.45f)
         Text(
-            "Looking for copies, bursts and low-detail shots.",
+            "Finding copies, bursts and blurred photos.",
             style = Selects.type.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = Space.xxs),
@@ -329,7 +340,7 @@ private fun DeepIntro(state: UiState, start: () -> Unit) {
         if (others.isNotEmpty()) Collage(others, Modifier.padding(bottom = Space.m).fillMaxWidth().aspectRatio(2f))
         Text("Check every photo on your phone", style = Selects.type.titleLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         Text(
-            "All %,d photos, in the background.".format(state.galleryCount),
+            "%,d photos. Runs in the background.".format(state.galleryCount),
             style = Selects.type.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = Space.xxs),

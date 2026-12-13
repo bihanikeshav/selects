@@ -64,7 +64,7 @@ import app.selects.mobile.ui.design.bleed
 private val ReasonBlock = 72.dp
 
 /**
- * "Needs your eye", one photo at a time: the photo, why it is here, and three answers on the glass
+ * "To review", one photo at a time: the photo, why it is here, and three answers on the glass
  * bar. The list is fixed when the screen opens, so decisions do not reshuffle what comes next.
  */
 @Composable

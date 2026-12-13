@@ -285,7 +285,7 @@ object Cleanup {
                     blank(it)
             }
         if (exposure.isNotEmpty()) {
-            val why = exposure.associate { p -> p.id to if ((luminance(p)?.max() ?: 0.0) < 12.0) "Almost all black: a pocket or covered lens?" else "Almost all white" }
+            val why = exposure.associate { p -> p.id to if ((luminance(p)?.max() ?: 0.0) < 12.0) "Almost all black" else "Almost all white" }
             result.add(CleanupGroup(EXPOSURE, null, exposure, why))
             assigned.addAll(exposure.map { it.id })
         }
@@ -505,7 +505,7 @@ object Cleanup {
         if (kd != null && others.isNotEmpty() && others.all { (it.detail ?: 0.0) < kd }) out += "Sharpest"
         val ksc = keeper.score
         if (ksc != null && others.isNotEmpty() && others.all { (it.score ?: -1) < ksc }) out += "Highest rated"
-        if (out.isEmpty()) out += "Best balance of the set"
+        if (out.isEmpty()) out += "Best overall"
         return out.take(3)
     }
 

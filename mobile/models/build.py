@@ -5,6 +5,7 @@ as LiteRT files with half-precision weights. Each is compared with its PyTorch o
 """
 import hashlib
 import json
+import math
 import sys
 import traceback
 from pathlib import Path
@@ -56,13 +57,63 @@ class Gelu(nn.Module):
 
 
 class Norm(nn.Module):
+    """A graphics chip counts in half precision, which ends at 65504. The squares in here went up to
+    985000, and the answers were nonsense. [tame] finds how much smaller they must be made first."""
+
     def __init__(self, old):
         super().__init__()
-        self.weight, self.bias, self.eps = old.weight, old.bias, old.eps
+        self.weight, self.bias, self.eps, self.scale = old.weight, old.bias, old.eps, 1.0
 
     def forward(self, x):
-        d = x - x.mean(-1, keepdim=True)
-        return d * torch.rsqrt((d * d).mean(-1, keepdim=True) + self.eps) * self.weight + self.bias
+        d = (x - x.mean(-1, keepdim=True)) * self.scale
+        return d * torch.rsqrt((d * d).mean(-1, keepdim=True) + self.eps * self.scale**2) * self.weight + self.bias
+
+
+class Pool(nn.Module):
+    """ResNet's 3 x 3 pooling. The edges are filled with 0 and not minus infinity, which half precision
+    and some drivers do not take; after a ReLU nothing is below 0, so it comes to the same."""
+
+    def forward(self, x):
+        return F.max_pool2d(F.pad(x, (1, 1, 1, 1)), 3, 2)
+
+
+def tame(model, xs):
+    """Sets each [Norm]'s scale, a power of two, so the sum of its squares stays below 4096 on [xs]."""
+    most = {}
+
+    def look(m, given, _):
+        d = given[0] - given[0].mean(-1, keepdim=True)
+        most[m] = max(most.get(m, 0.0), float((d * d).sum(-1).max()))
+
+    hooks = [m.register_forward_hook(look) for m in model.modules() if isinstance(m, Norm)]
+    with torch.no_grad():
+        for x in xs:
+            model(x)
+    for h in hooks:
+        h.remove()
+    for m, top in most.items():
+        m.scale = min(1.0, 2.0 ** math.floor(math.log2(math.sqrt(4096 / top))))
+    return model
+
+
+def plain(side):
+    """All black and all white: the photos that leave a model the least to work with."""
+    return [torch.full((1, 3, side, side), v) for v in (0.0, 1.0)]
+
+
+def survives_half(model, xs, limit):
+    """The whole model in half precision, as a graphics chip runs it, against itself in full."""
+    import copy
+
+    small = copy.deepcopy(model).half()
+    for m in small.modules():
+        for k, v in vars(m).items():
+            if isinstance(v, torch.Tensor) and v.is_floating_point():
+                setattr(m, k, v.half())
+    with torch.no_grad():
+        worst = max(float((small(x.half()).float() - model(x)).abs().max()) for x in xs)
+    print("  in half precision, largest difference", worst, flush=True)
+    assert worst < limit, f"Half precision changes the answers by {worst}"
 
 
 class Heads(nn.Module):
@@ -114,7 +165,8 @@ def friendly(net):
 
 
 def unit(x):
-    return x / torch.sqrt((x * x).sum(-1, keepdim=True))
+    """Length 1, by way of the mean: the converter would turn the plain form into a step graphics chips lack."""
+    return x * torch.rsqrt((x * x).mean(-1, keepdim=True)) * x.shape[-1] ** -0.5
 
 
 def same(new, old, xs, limit):
@@ -130,6 +182,21 @@ class SiglipImage(nn.Module):
         m = getattr(m, "vision_model", m)
         self.patch, self.layers, self.post, self.head = m.embeddings.patch_embedding, m.encoder.layers, m.post_layernorm, m.head
         self.position = nn.Parameter(m.embeddings.position_embedding.weight.data[None].clone())
+        # The last step asks one fixed question of every token.
+        self.question = nn.Parameter(self.head.attention.q(self.head.probe).detach()[0].clone())
+
+    def pool(self, x):
+        """The same attention, with the fixed side as the weights of a dense layer: graphics chips do
+        not multiply by a fixed matrix in any other form."""
+        a = self.head.attention
+        k, v = a.k(x), a.v(x)
+        size = k.shape[-1] // a.heads
+        done = []
+        for h in range(a.heads):
+            at = slice(h * size, (h + 1) * size)
+            score = F.linear(k[:, :, at], self.question[:, at]) * size**-0.5
+            done.append(torch.bmm(torch.softmax(score.transpose(1, 2), dim=-1), v[:, :, at]))
+        return a.out(torch.cat(done, dim=-1))
 
     def forward(self, image):
         x = self.patch(image * 2 - 1)
@@ -137,7 +204,7 @@ class SiglipImage(nn.Module):
         for layer in self.layers:
             x = x + layer.self_attn(layer.layer_norm1(x))[0]
             x = x + layer.mlp(layer.layer_norm2(x))
-        x = self.head.attention(self.head.probe, self.post(x))[0]
+        x = self.pool(self.post(x))
         x = x + self.head.mlp(self.head.layernorm(x))
         return unit(x).reshape(1, -1)
 
@@ -150,8 +217,9 @@ def siglip2_image():
     m = SiglipVisionModel.from_pretrained(SIGLIP, attn_implementation="eager").eval()
     xs = [image(p, 224, "crop") for p in photos()]
     old = Wrap(copy.deepcopy(m), lambda m, x: F.normalize(m(pixel_values=x * 2 - 1).pooler_output, dim=-1))
-    new = SiglipImage(friendly(m)).eval()
+    new = tame(SiglipImage(friendly(m)).eval(), xs + plain(224))
     same(new, old, xs, 1e-4)
+    survives_half(new, xs + plain(224), 0.01)
     return new, xs
 
 
@@ -228,8 +296,10 @@ def topiq_quality():
     old = Wrap(copy.deepcopy(net), lambda m, x: m(x).reshape(1, 1))
     with torch.no_grad():
         levels = net.semantic_model(xs[0])
-    new = Topiq(friendly(net), levels).eval()
+    net.semantic_model.maxpool = Pool()
+    new = tame(Topiq(friendly(net), levels).eval(), xs + plain(448))
     same(new, old, xs, 1e-3)
+    survives_half(new, xs + plain(448), 0.01)
     return new, xs
 
 
@@ -269,6 +339,108 @@ def face_attrib():
 MODELS = {"siglip2-image": siglip2_image, "siglip2-text": siglip2_text, "topiq-quality": topiq_quality, "face-detect": face_detect, "face-embed": face_embed, "face-attrib": face_attrib}
 
 
+def keep_dimensions(model):
+    """The converter lets a dense layer drop the leading 1 of [1, tokens, width] when what follows
+    would stretch it back. Graphics chips cannot stretch, so the 1 stays."""
+    from ai_edge_litert import schema_py_generated as schema
+
+    count = 0
+    kind = [max(c.builtinCode, c.deprecatedBuiltinCode) for c in model.operatorCodes]
+    for graph in model.subgraphs:
+        users = {}
+        for op in graph.operators:
+            for t in op.inputs:
+                users.setdefault(int(t), []).append(kind[op.opcodeIndex])
+        for op in graph.operators:
+            code = model.operatorCodes[op.opcodeIndex]
+            if max(code.builtinCode, code.deprecatedBuiltinCode) != schema.BuiltinOperator.FULLY_CONNECTED or op.builtinOptions.keepNumDims:
+                continue
+            given, made = graph.tensors[op.inputs[0]], graph.tensors[op.outputs[0]]
+            # Only where the result is added to something: other steps count dimensions from the front.
+            if len(made.shape) >= len(given.shape) or set(users.get(int(op.outputs[0]), [])) != {schema.BuiltinOperator.ADD}:
+                continue
+            made.shape = np.array([*given.shape[:-1], made.shape[-1]], np.int32)
+            made.shapeSignature = None
+            op.builtinOptions.keepNumDims = True
+            code.version = max(code.version, 2)
+            count += 1
+    print(f"  {count} dense layers keep their dimensions", flush=True)
+
+
+def keep_means(model):
+    """The converter turns "mean, kept as [1, tokens, 1]" into a mean that drops the last dimension and
+    a reshape that brings it back. Graphics chips lay the dropped one out differently: on real phones
+    the first number came out right and the rest were garbage. So the 1 stays throughout."""
+    from ai_edge_litert import schema_py_generated as schema
+
+    B = schema.BuiltinOperator
+    kind = [max(c.builtinCode, c.deprecatedBuiltinCode) for c in model.operatorCodes]
+    count = 0
+    for graph in model.subgraphs:
+        users = {}
+        for op in graph.operators:
+            for t in op.inputs:
+                users.setdefault(int(t), []).append(op)
+
+        def scalar(t):
+            return int(np.prod(graph.tensors[t].shape if graph.tensors[t].shape is not None else [])) == 1
+
+        for op in graph.operators:
+            if kind[op.opcodeIndex] not in (B.MEAN, B.SUM) or op.builtinOptions.keepDims:
+                continue
+            given, at = list(map(int, graph.tensors[op.inputs[0]].shape)), int(op.outputs[0])
+            kept = [*given[:-1], 1]
+            if len(given) != 3 or list(map(int, graph.tensors[at].shape)) != given[:-1]:
+                continue
+            # Through steps that go number by number, up to the reshape that restores the 1.
+            chain = [at]
+            while True:
+                after = users.get(chain[-1], [])
+                assert len(after) == 1, "A mean that loses a dimension is used in more than one place"
+                step = after[0]
+                if kind[step.opcodeIndex] == B.RESHAPE:
+                    assert list(map(int, graph.tensors[step.outputs[0]].shape)) == kept
+                    break
+                others = [int(t) for t in step.inputs if int(t) != chain[-1]]
+                assert kind[step.opcodeIndex] in (B.ADD, B.MUL, B.RSQRT, B.SQRT) and all(map(scalar, others))
+                chain.append(int(step.outputs[0]))
+            for t in chain:
+                graph.tensors[t].shape = np.array(kept, np.int32)
+                graph.tensors[t].shapeSignature = None
+            op.builtinOptions.keepDims = True
+            count += 1
+    print(f"  {count} means keep their dimensions", flush=True)
+
+
+def keep_products(model):
+    """Before a matrix product the converter drops the leading 1 of the second matrix, [1, tokens, width].
+    Graphics chips then take its rows for separate pictures: on real phones every attention head came
+    out wrong from there on. So the product takes the matrix as it was."""
+    from ai_edge_litert import schema_py_generated as schema
+
+    B = schema.BuiltinOperator
+    kind = [max(c.builtinCode, c.deprecatedBuiltinCode) for c in model.operatorCodes]
+    count = 0
+    for graph in model.subgraphs:
+        made = {int(t): op for op in graph.operators for t in op.outputs}
+        for op in graph.operators:
+            if kind[op.opcodeIndex] != B.BATCH_MATMUL:
+                continue
+            for side in (0, 1):
+                flat = int(op.inputs[side])
+                step = made.get(flat)
+                if step is None or kind[step.opcodeIndex] != B.RESHAPE:
+                    continue
+                whole = int(step.inputs[0])
+                if list(map(int, graph.tensors[whole].shape)) == [1, *map(int, graph.tensors[flat].shape)]:
+                    op.inputs[side] = whole
+                    count += 1
+        # Reshapes nothing reads any more.
+        read = {int(t) for op in graph.operators for t in op.inputs} | {int(t) for t in graph.outputs}
+        graph.operators = [op for op in graph.operators if kind[op.opcodeIndex] != B.RESHAPE or int(op.outputs[0]) in read]
+    print(f"  {count} matrix products take their input whole", flush=True)
+
+
 def half(path, out):
     """Weights as 16-bit floats: half the download, and what phone graphics chips compute in anyway."""
     import copy
@@ -277,6 +449,9 @@ def half(path, out):
     from ai_edge_litert.tools import flatbuffer_utils
 
     model = flatbuffer_utils.read_model(str(path))
+    keep_dimensions(model)
+    keep_means(model)
+    keep_products(model)
     code = schema.OperatorCodeT()
     code.builtinCode = code.deprecatedBuiltinCode = schema.BuiltinOperator.DEQUANTIZE
     code.version = 3  # The first version that reads 16-bit floats.
@@ -316,6 +491,39 @@ def half(path, out):
     print(f"  {count} weight tables halved", flush=True)
 
 
+def graphics_rules(path):
+    """What the graphics driver turns down, from its source and its logs on real phones. One such step
+    sends the whole model to the main processor, ten times slower."""
+    from ai_edge_litert import schema_py_generated as schema
+    from ai_edge_litert.tools import flatbuffer_utils
+
+    names = {v: k for k, v in vars(schema.BuiltinOperator).items() if isinstance(v, int)}
+    model = flatbuffer_utils.read_model(str(path))
+    graph = model.subgraphs[0]
+
+    def kind(op):
+        code = model.operatorCodes[op.opcodeIndex]
+        return names[max(code.builtinCode, code.deprecatedBuiltinCode)]
+
+    live = {int(t) for t in graph.inputs} | {int(t) for op in graph.operators if kind(op) != "DEQUANTIZE" for t in op.outputs}
+    trouble = []
+    for op in graph.operators:
+        name, shapes = kind(op), [list(map(int, graph.tensors[t].shape)) for t in op.inputs if t >= 0]
+        if name == "L2_NORMALIZATION":
+            trouble.append(name)
+        if name == "BATCH_MATMUL" and (not all(int(t) in live for t in op.inputs) or any(len(s) < 3 or s[0] != 1 for s in shapes)):
+            trouble.append(f"{name} {shapes}")
+        if name in ("MEAN", "SUM") and not op.builtinOptions.keepDims and len(shapes[0]) == 3:
+            trouble.append(f"{name} {shapes[0]} that drops a dimension")
+        if name in ("ADD", "SUB", "MUL") and min(map(len, shapes)) >= 2 and len(set(map(len, shapes))) > 1:
+            trouble.append(f"{name} {shapes}")
+    for op in graph.operators:
+        if kind(op) == "PADV2":
+            trouble.append("PADV2")
+    assert not trouble, f"{len(trouble)} steps graphics chips turn down: {trouble[:4]}"
+    print("  follows the graphics chips' rules", flush=True)
+
+
 def run_tflite(path, xs):
     from ai_edge_litert.interpreter import Interpreter
 
@@ -350,11 +558,14 @@ def main():
             litert_torch.convert(model, (xs[0],)).export(str(full))
             final = out / f"{name}.tflite"
             half(full, final)
+            if name in ("siglip2-image", "topiq-quality"):
+                graphics_rules(final)
             got = run_tflite(final, xs)
             diff = max(float(np.abs(g - w.numpy()).max()) for g, w in zip(got, want))
             cos = min(float((g.ravel() * w.numpy().ravel()).sum() / np.linalg.norm(g) / np.linalg.norm(w.numpy())) for g, w in zip(got, want))
             report[name] = {"bytes": final.stat().st_size, "max_difference": diff, "min_cosine": cos, "sha256": hashlib.sha256(final.read_bytes()).hexdigest()}
             print("  ", report[name], "first values", [round(float(g.ravel()[0]), 4) for g in got], [round(float(w.numpy().ravel()[0]), 4) for w in want], flush=True)
+            assert cos > 0.9999, f"{name} does not match its original: {cos}"
             np.savez(out / f"{name}-check.npz", **{f"x{i}": x.numpy() for i, x in enumerate(xs)}, **{f"y{i}": w.numpy() for i, w in enumerate(want)})
             full.unlink()
         except Exception:

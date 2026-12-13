@@ -184,7 +184,7 @@ fun CarouselScreen(album: Album, cull: TripCull?, contentPadding: PaddingValues,
             item(key = "title") { LargeTitle("Instagram carousel") }
             item(key = "sub") {
                 Text(
-                    if (slides.isEmpty()) "Up to 10 from Best, 4:5." else "%,d from Best, 4:5. Opens and ends strong.".format(slides.size),
+                    if (slides.isEmpty()) "Up to 10 from Best, 4:5." else "%,d from Best, 4:5.".format(slides.size),
                     style = Selects.type.bodyMedium,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -193,7 +193,7 @@ fun CarouselScreen(album: Album, cull: TripCull?, contentPadding: PaddingValues,
                 )
             }
             if (slides.isEmpty())
-                item(key = "empty") { EmptyState(Icons.Outlined.ViewCarousel, "Nothing to post yet", "Best is empty for this trip.", action = "Back to the trip", onAction = back) }
+                item(key = "empty") { EmptyState(Icons.Outlined.ViewCarousel, "Nothing to post", "Best is empty for this trip.", action = "Back to the trip", onAction = back) }
             else {
                 // How it will look, swiped through.
                 item(key = "preview") {
@@ -314,7 +314,7 @@ private fun roleLabel(role: PhotoRole?, i: Int, n: Int): String {
 private fun SwapSheet(options: List<Photo>, close: () -> Unit, pick: (Photo) -> Unit) {
     GlassSheet(onDismiss = close, title = "Swap in") {
         Text(
-            if (options.isEmpty()) "Everything from Best is already in." else "From Best and the close calls",
+            if (options.isEmpty()) "Everything from Best is already in." else "From Best and Close calls",
             style = Selects.type.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -379,7 +379,7 @@ fun FriendBundlesScreen(
             item(key = "title") { LargeTitle("Send to friends") }
             item(key = "sub") {
                 Text(
-                    "Everyone from ${album.title}, sent as originals.",
+                    "People in ${album.title}. Sends the original files.",
                     style = Selects.type.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -388,7 +388,7 @@ fun FriendBundlesScreen(
                 )
             }
             if (bundles.isEmpty())
-                item(key = "empty") { EmptyState(Icons.Outlined.Groups, "No friends found yet", "They appear once the trip's faces are read.") }
+                item(key = "empty") { EmptyState(Icons.Outlined.Groups, "No friends found yet", "Friends are listed after the trip's faces are read.") }
             itemsIndexed(bundles, key = { _, b -> b.personId }) { _, b ->
                 ListRow(
                     b.name,
@@ -419,40 +419,15 @@ fun FriendBundlesScreen(
             asking = null
             then()
         }
-        GlassSheet(onDismiss = { asking = null }, title = "Who is this?") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                FaceAvatar(s.card.cover, s.card.face, 72.dp)
-                Spacer(Modifier.weight(1f))
-                SelectsButton("Nobody I know", { answer { isNobody(s.card.person.id) } }, kind = ButtonKind.Secondary, size = ButtonSize.M)
-            }
-            val order = s.likely.withIndex().associate { it.value.first to it.index }
-            val choices = people.sortedBy { order[it.person.id] ?: Int.MAX_VALUE }
-            LazyVerticalGrid(
-                GridCells.Fixed(4),
-                contentPadding = PaddingValues(horizontal = Space.Gutter, vertical = Space.s),
-                verticalArrangement = Arrangement.spacedBy(Space.m),
-                horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                modifier = Modifier.heightIn(max = 420.dp),
-            ) {
-                items(choices.size, key = { choices[it].person.id }) { i ->
-                    val p = choices[i]
-                    Column(
-                        Modifier.clip(Corners.Thumb).clickable(role = Role.Button) { answer { isThem(s.card.person.id, p.person.id) } },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        FaceAvatar(p.cover, p.face, 56.dp)
-                        Text(
-                            if (p.person.id == meId) "You" else p.person.name,
-                            style = Selects.type.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = Space.xxs),
-                        )
-                    }
-                }
-            }
-        }
+        WhoSheet(
+            s.card.cover,
+            s.card.face,
+            people,
+            meId,
+            s.likely.map { it.first },
+            dismiss = { asking = null },
+            nobody = { answer { isNobody(s.card.person.id) } },
+        ) { id -> answer { isThem(s.card.person.id, id) } }
     }
 }
 

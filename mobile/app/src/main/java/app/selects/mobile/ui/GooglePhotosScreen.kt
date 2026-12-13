@@ -108,7 +108,7 @@ fun GoogleRow(ui: GoogleUi, open: () -> Unit) {
         if (batch == null) "Sort Google Photos" else batch.query?.let { "Google Photos, $it" } ?: "Google Photos batch",
         subtitle =
             when {
-                batch == null -> "Pick a place or a time, keep the best"
+                batch == null -> "Download, sort and keep the best"
                 ui.arrived + ui.videos == 0 -> "Tap to see what has arrived"
                 else -> photos(ui.arrived) + " · " + formatBytes(ui.bytes + ui.videoBytes)
             },
@@ -229,7 +229,7 @@ internal fun GooglePhotosPage(
         },
     ) {
         if (batch == null) {
-            intro("Choose what to bring from your cloud and sort.")
+            intro("Choose photos to download and sort.")
             item(key = "where") {
                 SearchField(
                     place,
@@ -310,22 +310,22 @@ internal fun GooglePhotosPage(
                 }
             item(key = "how") {
                 Steps(
-                    "Google Photos opens with your search. If it is empty, paste: what you chose is copied too.",
+                    "Google Photos opens with your search. If the search is empty, paste it.",
                     "Select the photos and videos and tap Download.",
-                    "Come back here. They are sorted as they arrive, with their dates and places.",
+                    "Return to this page. Photos are sorted as they arrive.",
                 )
             }
             item(key = "facts") {
                 InsetGroup(Modifier.padding(top = Space.l)) {
                     ListRow("Free space", trailing = { RowValue(formatBytes(ui.free)) })
-                    if (!ui.videosAllowed) ListRow("Videos", subtitle = "Not allowed, so left alone", trailing = { SelectsButton("Allow", askVideos, kind = ButtonKind.Secondary, size = ButtonSize.S) })
+                    if (!ui.videosAllowed) ListRow("Videos", subtitle = "Not allowed. Not changed.", trailing = { SelectsButton("Allow", askVideos, kind = ButtonKind.Secondary, size = ButtonSize.S) })
                     if (ui.arrived > 0 || ui.videos > 0)
                         ListRow(
                             listOfNotNull(photos(ui.arrived).takeIf { ui.arrived > 0 }, videos(ui.videos).takeIf { ui.videos > 0 }).joinToString(" and ") + " here",
                             subtitle = formatBytes(ui.bytes + ui.videoBytes) + " in Restored",
                             trailing = { SelectsButton("Sort these", { start(null, null, true) }, kind = ButtonKind.Secondary, size = ButtonSize.S) },
                         )
-                    if (ui.saved.waiting.isNotEmpty()) ListRow(photos(ui.saved.waiting.size) + " waiting", subtitle = "For the rest of their trip")
+                    if (ui.saved.waiting.isNotEmpty()) ListRow(photos(ui.saved.waiting.size) + " waiting", subtitle = "Kept until the trip is complete")
                 }
             }
             if (ui.marks.isNotEmpty()) {
@@ -333,8 +333,8 @@ internal fun GooglePhotosPage(
                 item(key = "list") {
                     InsetGroup {
                         ListRow("Picked", trailing = { RowValue("%,d".format(ui.marks["picked"] ?: 0)) })
-                        ListRow("Good, not picked", trailing = { RowValue("%,d".format(ui.marks["fine"] ?: 0)) })
-                        ListRow("Weak", subtitle = "Listed, to clear from Google later", trailing = { RowValue("%,d".format(ui.marks["weak"] ?: 0)) })
+                        ListRow("Good, not in Best", trailing = { RowValue("%,d".format(ui.marks["fine"] ?: 0)) })
+                        ListRow("Weak", subtitle = "Listed to delete from Google Photos", trailing = { RowValue("%,d".format(ui.marks["weak"] ?: 0)) })
                     }
                 }
             }
@@ -345,7 +345,7 @@ internal fun GooglePhotosPage(
             InsetGroup(Modifier.padding(top = Space.m)) {
                 ListRow(
                     if (ui.arrived == 0 && ui.videos == 0) "Nothing has arrived yet" else photos(ui.arrived) + " · " + formatBytes(ui.bytes),
-                    subtitle = if (ui.free in 1 until LOW_SPACE) "Only ${formatBytes(ui.free)} free: finish this one first" else "${formatBytes(ui.free)} free",
+                    subtitle = if (ui.free in 1 until LOW_SPACE) "${formatBytes(ui.free)} free. Finish this batch first." else "${formatBytes(ui.free)} free",
                     trailing = { SelectsButton(if (ui.arrived == 0 && ui.videos == 0) "Open" else "Add more", openGoogle, kind = ButtonKind.Secondary, size = ButtonSize.S) },
                 )
                 if (ui.videos > 0) ListRow(videos(ui.videos), subtitle = formatBytes(ui.videoBytes) + " · removed unless you keep them")
@@ -361,7 +361,7 @@ internal fun GooglePhotosPage(
                     }
                     Side("Keep", plan.keep, "To the Selects album") { openList(GOOGLE_KEEP) }
                     Side("Remove", plan.remove, "Stay in Google Photos") { openList(GOOGLE_REMOVE) }
-                    if (plan.waiting.isNotEmpty()) Side("Wait", plan.waiting, "Their trip may go on") { openList(GOOGLE_WAIT) }
+                    if (plan.waiting.isNotEmpty()) Side("Wait", plan.waiting, "The trip may continue in the next batch") { openList(GOOGLE_WAIT) }
                 }
             }
         }
@@ -482,13 +482,13 @@ internal fun GoogleListPage(
     ) {
         intro(
             when (kind) {
-                GOOGLE_KEEP -> "Tap any you don't need on this phone."
-                GOOGLE_REMOVE -> "Tap any you want to keep on this phone."
-                else -> "Their trip may go on in the next batch."
+                GOOGLE_KEEP -> "Tap photos to remove from this phone."
+                GOOGLE_REMOVE -> "Tap photos to keep on this phone."
+                else -> "The trip may continue in the next batch."
             }
         )
         if (list.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.CloudDownload, "Nothing here", "Photos change sides as you choose.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.CloudDownload, "Nothing here", "The list updates as you choose.") }
             return@PushedPage
         }
         item(key = "head") { SectionHeader(things(list), meta = "%s".format( formatBytes(list.sumOf { it.bytes })), top = Space.l) }

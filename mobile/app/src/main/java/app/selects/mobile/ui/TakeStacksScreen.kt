@@ -39,6 +39,7 @@ import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.CountingActionBar
 import app.selects.mobile.ui.design.EmptyState
+import app.selects.mobile.TripSpan
 import app.selects.mobile.ui.design.GlassSheet
 import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.PhotoTile
@@ -66,9 +67,9 @@ internal object StacksView {
 
 private fun stacksIntro(kind: String) =
     when {
-        StoryBudget.isStory(kind) -> "Repeats of %s's Best. The Best ones stay.".format(StoryBudget.title(kind))
-        kind == Cleanup.RESAVED -> "The same photo saved again. The first one stays."
-        else -> "Each stack is one moment. Its best take stays."
+        StoryBudget.isStory(kind) -> "Similar to photos in %s's Best. The photos in Best stay.".format(StoryBudget.title(kind))
+        kind == Cleanup.RESAVED -> "The same photo saved again. The first stays."
+        else -> "Each burst is one moment. The best photo stays."
     }
 
 private val CaptionTime = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault())
@@ -95,6 +96,7 @@ fun TakeStacksScreen(
     /** For previews: where the page starts ([StacksView]), and how far into the walkthrough. */
     start: String = StacksView.GRID,
     walkFrom: Int = 0,
+    trips: List<TripSpan> = emptyList(),
 ) {
     val all = remember(groups, kind) { TakeStacks.of(groups.filter { it.kind == kind }) }
     // The owner's chosen best per stack, and stacks kept whole this visit.
@@ -104,12 +106,18 @@ fun TakeStacksScreen(
     var walk by remember(kind) { mutableStateOf(if (start == StacksView.WALK) (0 until walkFrom).fold(StackWalk(all)) { w, i -> if (i % 4 == 3) w.keepAll() else w.keepBest() } else null) }
     var confirm by remember(kind) { mutableStateOf<List<Photo>?>(null) }
     var smaller by remember(kind) { mutableStateOf<List<TakeStack>?>(null) }
-    val stacks = all.filter { it.key !in hidden }
+    // "Keep all" of one stack, with space to win: as they are, or smaller?
+    var keeping by remember(kind) { mutableStateOf<TakeStack?>(null) }
+    val left = remember(all, hidden) { all.filter { it.key !in hidden } }
+    // One trip's extra takes are all from that trip already.
+    val orders = if (StoryBudget.isStory(kind)) listOf(Order.OLDEST) else listOf(Order.OLDEST, Order.TRIP, Order.NEWEST)
+    val page = rememberTripPage("stacks:$kind", left, trips, orders, { it.best.taken }, { s -> s.takes.sumOf { it.bytes } })
+    val stacks = page.items
     val going = TakeStacks.clearing(stacks, chosen)
     fun reasons(s: TakeStack, best: Photo): List<String> =
         buildList {
             if (best.id in s.locked && StoryBudget.isStory(kind)) add("In Best")
-            addAll(Cleanup.keeperReasons(best, s.takes.filter { it.id != best.id }, signals).filter { it != "Best balance of the set" || isEmpty() })
+            addAll(Cleanup.keeperReasons(best, s.takes.filter { it.id != best.id }, signals).filter { it != "Best overall" || isEmpty() })
         }.take(3)
     fun keepWhole(s: TakeStack) {
         s.takes.forEach { protect?.invoke(it, true) }
@@ -129,22 +137,37 @@ fun TakeStacksScreen(
 
     val opened = view.removePrefix("open:").takeIf { view.startsWith("open:") }?.let { key -> stacks.firstOrNull { it.key == key } }
     val walking = walk
+    fun walkTo(from: StackWalk, next: StackWalk) {
+        (next.keptAll - from.keptAll.toSet()).forEach(::keepWhole)
+        chosen = chosen + next.chosen
+        if (next.exited) {
+            walk = null
+            view = StacksView.GRID
+        } else walk = next
+    }
+    fun keepAllOf(s: TakeStack) {
+        keeping = null
+        val now = walk
+        if (view == StacksView.WALK && now != null) walkTo(now, now.keepAll())
+        else {
+            keepWhole(s)
+            view = StacksView.GRID
+        }
+    }
     when {
         view == StacksView.WALK && walking != null ->
             StackWalkScreen(
                 walking,
                 ::reasons,
                 contentPadding,
-                update = { next ->
-                    (next.keptAll - walking.keptAll.toSet()).forEach(::keepWhole)
-                    chosen = chosen + next.chosen
-                    if (next.exited) {
-                        walk = null
-                        view = StacksView.GRID
-                    } else walk = next
-                },
+                update = { next -> walkTo(walking, next) },
                 open = { s, i -> open(s.takes, i) },
                 confirm = { confirm = it },
+                keepAll = { s ->
+                    // The best picked on this screen is the one that stays as it is.
+                    chosen = chosen + walking.chosen
+                    if (shrinkable(listOf(s)).isEmpty()) keepAllOf(s) else keeping = s
+                },
             )
         opened != null -> {
             val best = opened.bestOf(chosen[opened.key])
@@ -156,12 +179,8 @@ fun TakeStacksScreen(
                 back = { view = StacksView.GRID },
                 choose = { chosen = chosen + (opened.key to it.id) },
                 open = { i -> open(opened.takes, i) },
-                keepAll = {
-                    keepWhole(opened)
-                    view = StacksView.GRID
-                },
+                keepAll = { if (shrinkable(listOf(opened)).isEmpty()) keepAllOf(opened) else keeping = opened },
                 keepBest = { confirm = opened.clears(best) },
-                shrink = if (shrinkable(listOf(opened)).isEmpty()) null else ({ smaller = listOf(opened) }),
             )
         }
         else ->
@@ -177,7 +196,7 @@ fun TakeStacksScreen(
                             CountingActionBar(
                                 bytes = going.sumOf { it.bytes },
                                 title = { shown -> "%,d takes · %s".format(going.size, formatBytes(shown)) },
-                                detail = if (going.size > TRASH_BATCH) "First %,d now. Best ones stay".format(TRASH_BATCH) else "The best of each stack stays",
+                                detail = if (going.size > TRASH_BATCH) "First %,d now".format(TRASH_BATCH) else "The best of each stays",
                                 button = "Keep best of all",
                             ) { confirm = going.take(TRASH_BATCH) }
                         }
@@ -185,9 +204,10 @@ fun TakeStacksScreen(
             ) {
                 intro(stacksIntro(kind))
                 if (stacks.isEmpty()) {
-                    item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "No more takes to look at here.") }
+                    item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing left to review.") }
                     return@PushedPage
                 }
+                orderChips(page)
                 item(key = "head") {
                     SectionHeader(
                         "Stacks",
@@ -204,35 +224,53 @@ fun TakeStacksScreen(
                 if (takes.isNotEmpty())
                     item(key = "smaller") {
                         ListRow(
-                            "Keep them all, smaller",
-                            subtitle = "Shrink the other takes instead",
+                            "Keep all, make smaller",
+                            subtitle = "Shrinks all but the best",
                             leading = { RowIcon(Icons.Outlined.Compress) },
                             value = "~" + formatBytes(PhotoShrink.saving(takes)),
                             onClick = { smaller = stacks },
                         )
                     }
-                stacks.chunked(2).forEach { row ->
-                    item(key = "row" + row.first().key) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, bottom = Space.m).animateItem(),
-                            horizontalArrangement = Arrangement.spacedBy(Space.s),
-                        ) {
-                            row.forEach { s ->
-                                StackCard(s, s.bestOf(chosen[s.key]), caption(s.bestOf(chosen[s.key])), { view = StacksView.open(s.key) }, Modifier.weight(1f))
+                val rows: Rows<TakeStack> = { some ->
+                    some.chunked(2).forEach { row ->
+                        item(key = "row" + row.first().key) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, bottom = Space.m).animateItem(),
+                                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                            ) {
+                                row.forEach { s ->
+                                    StackCard(s, s.bestOf(chosen[s.key]), caption(s.bestOf(chosen[s.key])), { view = StacksView.open(s.key) }, Modifier.weight(1f))
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
                             }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
+                if (page.byTrip)
+                    tripSections(
+                        page.sections,
+                        { s -> s.clears(s.bestOf(chosen[s.key])).sumOf { it.bytes } },
+                        { some -> TakeStacks.clearing(some, chosen).takeIf { it.isNotEmpty() }?.let { takes -> "Keep best" to { confirm = takes.take(TRASH_BATCH) } } },
+                        rows,
+                    )
+                else rows(stacks)
             }
+    }
+
+    keeping?.let { s ->
+        val takes = shrinkable(listOf(s))
+        KeepAllSheet(s.takes.size, takes, "The best stays", { keeping = null }, { keepAllOf(s) }) {
+            shrink?.invoke(takes)
+            keepAllOf(s)
+        }
     }
 
     smaller?.let { some ->
         val takes = shrinkable(some)
         GlassSheet(onDismiss = { smaller = null }, title = "Shrink %,d photo%s?".format(takes.size, if (takes.size == 1) "" else "s")) {
             SheetText(
-                "Every take stays, at the same resolution, in about half the space: %s less. The best of each stack is left alone. ".format(formatBytes(PhotoShrink.saving(takes))) +
-                    "The extra brightness of HDR and the clips of motion photos are not copied.\n\nYou compare them before any original goes."
+                "All photos stay, at the same resolution. The best of each burst is not changed. Saves about %s.\n\n".format(formatBytes(PhotoShrink.saving(takes))) +
+                    "HDR brightness and motion photo clips are not copied. The originals stay until you clear them."
             )
             SheetButtons("Cancel", { smaller = null }, "Shrink") {
                 shrink?.invoke(takes)

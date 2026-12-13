@@ -86,7 +86,7 @@ private val ProgressHeight = 4.dp
 private data class Step(val index: Int, val liked: Map<Int, Set<Long>>)
 
 /**
- * "Teach it your taste": a few screens of six photos, tap the ones you like, then what the answers
+ * "Set your taste": a few screens of six photos, tap the ones you like, then what the answers
  * changed in Best. Every tap and every Next can be undone. [load] picks the photos; [finish] saves (null: it could not, and the last screen stays)
  * the answers, refits and re-sorts; [keep] saves what was answered when the owner leaves early.
  */
@@ -147,7 +147,7 @@ fun TasteSession(
                 EmptyState(
                     Icons.Outlined.ThumbsUpDown,
                     "Nothing to compare yet",
-                    "Photos appear once this trip's photos are read.",
+                    "This trip is still being analysed.",
                     Modifier.padding(inner),
                     action = "Back",
                     onAction = back,
@@ -393,10 +393,10 @@ fun LikedScreen(
             }
         },
     ) {
-        intro("Best is learned from these. Tap any that aren't your taste.")
+        intro("Best uses these. Tap a photo to remove it.")
         if (photos == null) return@PushedPage
         if (list.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.ThumbUp, "No photos yet", "Photos you like while teaching it, or add to Best, show up here.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.ThumbUp, "No photos yet", "Photos you like or add to Best are listed here.") }
             return@PushedPage
         }
         item(key = "head") { SectionHeader("Photos", count = list.size, action = "Clear all", onAction = { confirm = true }, top = Space.l) }
@@ -418,7 +418,7 @@ fun LikedScreen(
 @Composable
 fun ClearTasteSheet(dismiss: () -> Unit, clear: () -> Unit) {
     GlassSheet(onDismiss = dismiss, title = "Clear your taste?") {
-        SheetText("Best goes back to its usual picks. Your photos and anything you added to Best stay.")
+        SheetText("Deletes your choices. Photos you added to Best stay.")
         SheetButtons("Cancel", dismiss, "Clear") {
             dismiss()
             clear()
@@ -431,9 +431,9 @@ internal fun tasteLine(outcome: TasteOutcome): String {
     val likes = (LearnedTaste.MIN_LABELS - outcome.answers + 1) / 2
     val proof = outcome.proof
     return when {
-        outcome.answers < LearnedTaste.MIN_LABELS -> "About %,d more like%s and it can start to help.".format(likes, if (likes == 1) "" else "s")
-        proof == null || outcome.weight <= 0.0 -> "Your likes don't follow one line yet, so Best is left alone."
-        else -> "It now guesses %d in 10 of your choices. The better it guesses, the more it counts.".format((10.0 * proof.right / proof.asked).roundToInt())
+        outcome.answers < LearnedTaste.MIN_LABELS -> "Needs about %,d more like%s.".format(likes, if (likes == 1) "" else "s")
+        proof == null || outcome.weight <= 0.0 -> "No clear pattern yet. Best is not changed."
+        else -> "Predicts %d in 10 of your choices.".format((10.0 * proof.right / proof.asked).roundToInt())
     }
 }
 

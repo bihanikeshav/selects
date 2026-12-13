@@ -2,6 +2,7 @@ package app.selects.mobile.ui
 
 import app.selects.mobile.ui.design.GlassActionBar
 import app.selects.mobile.ui.design.ActionSummary
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,6 +93,7 @@ import app.selects.mobile.ui.design.SheetButtons
 import app.selects.mobile.ui.design.SummaryActionBar
 import app.selects.mobile.ui.design.TileCheck
 import app.selects.mobile.ui.design.CheckTone
+import app.selects.mobile.TripSpan
 
 /** A video as the photo thumbnails see it (Android makes video thumbnails the same way). */
 internal fun Video.asPhoto() =
@@ -135,13 +137,17 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
             SpaceRow(
                 Icons.Outlined.Compress,
                 "%,d smaller cop%s ready".format(space.replaced.size, if (space.replaced.size == 1) "y is" else "ies are"),
-                if (cuts > 0) "Check each original first · %,d cut".format(cuts) else "Check each original first",
+                if (cuts > 0) "Compare with the originals · %,d cut".format(cuts) else "Compare with the originals",
                 space.replaced.sumOf { it.saved },
             ) { open(SPACE_REPLACED) }
         }
+    if (space.late.isNotEmpty())
+        item(key = "space-late") {
+            SpaceRow(Icons.Outlined.History, "Fix dates for Instagram", "%,d smaller cop%s in the wrong order".format(space.late.size, if (space.late.size == 1) "y" else "ies"), null) { open(SPACE_DATES) }
+        }
     if (!space.videoAccess)
         item(key = "space-access") {
-            SpaceRow(Icons.Outlined.VideoLibrary, "Videos", "Allow access to find the big ones", null) { askVideos() }
+            SpaceRow(Icons.Outlined.VideoLibrary, "Videos", "Allow access to videos", null) { askVideos() }
         }
     if (space.bigVideos.isNotEmpty())
         item(key = "space-videos") {
@@ -149,7 +155,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
         }
     if (space.longVideos.isNotEmpty())
         item(key = "space-long") {
-            SpaceRow(Icons.Outlined.ContentCut, "Keep the good part", "%,d long videos · cut to 15-30 s".format(space.longVideos.size), null) { open(SPACE_LONG) }
+            SpaceRow(Icons.Outlined.ContentCut, "Cut long videos", "%,d videos · keep 15-30 s of each".format(space.longVideos.size), null) { open(SPACE_LONG) }
         }
     if (space.rawCopies.isNotEmpty())
         item(key = "space-rawcopies") {
@@ -162,6 +168,9 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
 }
 
 const val SPACE_VIDEOS = "space:videos"
+
+/** Not a page: fixes the dates at once. */
+const val SPACE_DATES = "space:dates"
 const val SPACE_LONG = "space:long"
 const val SPACE_RAW_COPIES = "space:rawcopies"
 const val SPACE_REPLACED = "space:replaced"
@@ -201,19 +210,33 @@ private fun minutes(seconds: Long): String =
  * originals stay until they are cleared on their own page.
  */
 @Composable
-fun BigVideosScreen(videos: List<Video>, contentPadding: PaddingValues, back: () -> Unit, shrink: (List<Long>, app.selects.mobile.ShrinkTo) -> Unit) {
+fun BigVideosScreen(
+    videos: List<Video>,
+    contentPadding: PaddingValues,
+    back: () -> Unit,
+    trips: List<TripSpan> = emptyList(),
+    /** Videos whose original the owner chose over a smaller copy: they start unticked. */
+    leave: Set<Long> = emptySet(),
+    shrink: (List<Long>, app.selects.mobile.ShrinkTo) -> Unit,
+) {
     var age by rememberSaveable { mutableIntStateOf(0) }
     var size by rememberSaveable { mutableIntStateOf(1) }
     var fps30 by rememberSaveable { mutableStateOf(false) }
-    var kept by rememberSaveable { mutableStateOf(emptySet<Long>()) }
+    var kept by rememberSaveable { mutableStateOf(leave) }
     val to = app.selects.mobile.ShrinkTo.ALL[size].copy(fps30 = fps30)
     val now = remember { System.currentTimeMillis() }
-    val shown =
+    val fitting =
         remember(videos, age, size, fps30) {
             val cutoff = now - AGES[age].second * 86_400_000L
             Videos.shrinkable(videos.filter { AGES[age].second == 0L || it.taken in 1 until cutoff }, to)
         }
+    val page = rememberTripPage("big", fitting, trips, listOf(Order.LARGEST, Order.TRIP, Order.NEWEST), { it.taken }, { Videos.saving(it, to) })
+    val shown = page.items
     val chosen = shown.filter { it.id !in kept }
+    fun tickAll(some: List<Video>) {
+        val ids = some.mapTo(HashSet()) { it.id }
+        kept = if (some.all { it.id !in kept }) kept + ids else kept - ids
+    }
     val all = shown.isNotEmpty() && chosen.size == shown.size
     var playing by remember { mutableStateOf<Video?>(null) }
     PushedPage(
@@ -222,7 +245,7 @@ fun BigVideosScreen(videos: List<Video>, contentPadding: PaddingValues, back: ()
         back,
         actionBar = {
             SummaryActionBar(
-                title = if (chosen.isEmpty()) "Nothing ticked yet" else "Could free ~" + formatBytes(chosen.sumOf { Videos.saving(it, to) }),
+                title = if (chosen.isEmpty()) "Nothing ticked" else "Could free ~" + formatBytes(chosen.sumOf { Videos.saving(it, to) }),
                 detail = if (chosen.isEmpty()) "Tick the videos to shrink" else "%,d video%s · %s".format(chosen.size, s(chosen.size), minutes(chosen.sumOf { Videos.seconds(it) })),
                 button = "Shrink",
                 enabled = chosen.isNotEmpty(),
@@ -232,7 +255,7 @@ fun BigVideosScreen(videos: List<Video>, contentPadding: PaddingValues, back: ()
             }
         },
     ) {
-        intro("Only the size changes. The originals stay.")
+        intro("Makes smaller copies. The originals stay until you clear them.")
         item(key = "filters") {
             Column(Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 SegmentedControl(AGES.map { it.first }, age, { age = it }, Modifier.fillMaxWidth())
@@ -240,28 +263,33 @@ fun BigVideosScreen(videos: List<Video>, contentPadding: PaddingValues, back: ()
                 SegmentedControl(listOf("Original fps", "30 fps"), if (fps30) 1 else 0, { fps30 = it == 1 }, Modifier.fillMaxWidth())
             }
         }
+        orderChips(page)
         item(key = "head") {
             SectionHeader(
                 "Videos",
                 meta = "%,d of %,d".format(chosen.size, shown.size),
                 action = if (shown.isEmpty()) null else if (all) "Select none" else "Select all",
-                onAction = { kept = if (all) kept + shown.map { it.id } else kept - shown.map { it.id }.toSet() },
+                onAction = { tickAll(shown) },
                 top = Space.l,
             )
         }
         if (shown.isEmpty())
-            item(key = "empty") { EmptyState(Icons.Outlined.VideoLibrary, "Nothing to shrink here", "No video in this range gets much smaller.") }
-        items(shown, key = { it.id }) { v ->
-            val on = v.id !in kept
-            val flip = { kept = if (on) kept + v.id else kept - v.id }
-            ListRow(
-                dateLabel(v.taken),
-                subtitle = "${quality(v)} · ${formatBytes(v.bytes)} → ${formatBytes(Videos.estimate(v, to))} · ${duration(v.durationMs)}",
-                leading = { VideoThumb(v.asPhoto()) { playing = v } },
-                trailing = { Checkbox(checked = on, onCheckedChange = { flip() }) },
-                onClick = flip,
-            )
+            item(key = "empty") { EmptyState(Icons.Outlined.VideoLibrary, "Nothing to shrink here", "No videos here can be made much smaller.") }
+        val rows: Rows<Video> = { some ->
+            items(some, key = { it.id }) { v ->
+                val on = v.id !in kept
+                val flip = { kept = if (on) kept + v.id else kept - v.id }
+                ListRow(
+                    dateLabel(v.taken),
+                    subtitle = "${quality(v)} · ${formatBytes(v.bytes)} → ${formatBytes(Videos.estimate(v, to))} · ${duration(v.durationMs)}",
+                    leading = { VideoThumb(v.asPhoto()) { playing = v } },
+                    trailing = { Checkbox(checked = on, onCheckedChange = { flip() }) },
+                    onClick = flip,
+                )
+            }
         }
+        if (page.byTrip) tripSections(page.sections, { it.bytes }, { some -> (if (some.all { it.id !in kept }) "Select none" else "Select all") to { tickAll(some) } }, rows)
+        else rows(shown)
     }
     playing?.let { v ->
         val on = v.id !in kept
@@ -370,27 +398,33 @@ fun LongVideosScreen(
     contentPadding: PaddingValues,
     back: () -> Unit,
     find: suspend (Video) -> VideoMoments.Moment?,
+    trips: List<TripSpan> = emptyList(),
     keep: (Video, Long, Long) -> Unit,
 ) {
+    val page = rememberTripPage("long", videos, trips, listOf(Order.LARGEST, Order.TRIP, Order.NEWEST), { it.taken }, { it.bytes })
     var open by remember { mutableStateOf<Video?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
-    PushedPage("Keep the good part", contentPadding, back) {
-        intro("The best 15-30 s of each, as a new clip.")
-        item(key = "head") { SectionHeader("Long videos", count = videos.size, top = Space.l) }
+    PushedPage("Cut long videos", contentPadding, back) {
+        intro("Saves 15-30 s of a video as a new file.")
+        orderChips(page)
+        if (!page.byTrip) item(key = "head") { SectionHeader("Long videos", count = videos.size, top = Space.l) }
         if (videos.isEmpty())
-            item(key = "empty") { EmptyState(Icons.Outlined.ContentCut, "No long videos", "Videos over a few minutes show up here.") }
-        items(videos, key = { it.id }) { v ->
-            ListRow(
-                v.album.ifBlank { v.name },
-                subtitle = "${duration(v.durationMs)} · ${formatBytes(v.bytes)}",
-                leading = { VideoThumb(v.asPhoto()) { playing = v } },
-                onClick = { open = v },
-            )
+            item(key = "empty") { EmptyState(Icons.Outlined.ContentCut, "No long videos", "Videos longer than a few minutes are listed here.") }
+        val rows: Rows<Video> = { some ->
+            items(some, key = { it.id }) { v ->
+                ListRow(
+                    v.album.ifBlank { v.name },
+                    subtitle = "${duration(v.durationMs)} · ${formatBytes(v.bytes)}",
+                    leading = { VideoThumb(v.asPhoto()) { playing = v } },
+                    onClick = { open = v },
+                )
+            }
         }
+        if (page.byTrip) tripSections(page.sections, { it.bytes }, { null }, rows) else rows(page.items)
     }
     playing?.let { v ->
         VideoPlayer(v, dismiss = { playing = null }) {
-            SelectsButton("Find the good part", { playing = null; open = v }, kind = ButtonKind.Secondary, size = ButtonSize.S)
+            SelectsButton("Choose part", { playing = null; open = v }, kind = ButtonKind.Secondary, size = ButtonSize.S)
         }
     }
     open?.let { v -> GoodPartSheet(v, find, dismiss = { open = null }) { from, to -> keep(v, from, to); open = null } }
@@ -417,7 +451,7 @@ internal fun GoodPartSheet(
     val from = (range.start * video.durationMs).toLong()
     val to = (range.endInclusive * video.durationMs).toLong()
     val colors = Selects.colors
-    GlassSheet(onDismiss = dismiss, title = "The good part") {
+    GlassSheet(onDismiss = dismiss, title = "Part to keep") {
         Box(
             Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xs).fillMaxWidth().aspectRatio(16f / 9f).clip(Corners.Card).background(MaterialTheme.colorScheme.scrim),
             contentAlignment = Alignment.Center,
@@ -425,7 +459,7 @@ internal fun GoodPartSheet(
             if (looking)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(Modifier.size(Space.l), color = colors.onPhoto, strokeWidth = 2.dp)
-                    Text("Finding its best moment…", style = Selects.type.labelMedium, color = colors.onPhoto, maxLines = 1, modifier = Modifier.padding(top = Space.xs))
+                    Text("Finding the best part", style = Selects.type.labelMedium, color = colors.onPhoto, maxLines = 1, modifier = Modifier.padding(top = Space.xs))
                 }
             else ClipPlayer(video, from, to)
         }
@@ -493,14 +527,21 @@ fun RawScreen(
     contentPadding: PaddingValues,
     back: () -> Unit,
     open: (List<Photo>, Int) -> Unit,
+    trips: List<TripSpan> = emptyList(),
     act: (List<Photo>) -> Unit,
 ) {
+    val orders = if (copies) listOf(Order.LARGEST, Order.TRIP, Order.NEWEST) else listOf(Order.OLDEST, Order.TRIP, Order.LARGEST)
+    val page = rememberTripPage("raw$copies", photos, trips, orders, { it.taken }, { it.bytes })
+    val shown = page.items
     // Keep-first: nothing starts ticked.
     var picked by rememberSaveable(copies) { mutableStateOf(emptySet<Long>()) }
     LaunchedEffect(photos) { picked = picked intersect photos.map { it.id }.toSet() }
-    val chosen = photos.filter { it.id in picked }
-    val all = photos.isNotEmpty() && chosen.size == photos.size
-    val colors = Selects.colors
+    val chosen = shown.filter { it.id in picked }
+    val all = shown.isNotEmpty() && chosen.size == shown.size
+    fun tickAll(some: List<Photo>) {
+        val ids = some.mapTo(HashSet()) { it.id }
+        picked = if (picked.containsAll(ids)) picked - ids else picked + ids
+    }
     PushedPage(
         if (copies) "RAW copies" else "Old RAW files",
         contentPadding,
@@ -512,16 +553,16 @@ fun RawScreen(
                     SummaryActionBar(
                         title =
                             when {
-                                chosen.isEmpty() -> "Nothing ticked yet"
+                                chosen.isEmpty() -> "Nothing ticked"
                                 copies -> "%,d RAW%s going · %s".format(chosen.size, s(chosen.size), formatBytes(chosen.sumOf { it.bytes }))
                                 else -> "Could free ~" + formatBytes(Raws.saving(chosen))
                             },
                         detail =
                             when {
-                                chosen.isEmpty() && copies -> "Tick the RAWs you won't edit"
-                                chosen.isEmpty() -> "Tick the ones to save as JPEG"
+                                chosen.isEmpty() && copies -> "Tick RAW files to clear"
+                                chosen.isEmpty() -> "Tick RAW files to save as JPEG"
                                 copies -> TRASH_LINE
-                                else -> "%,d RAW%s · the RAWs stay for now".format(chosen.size, s(chosen.size))
+                                else -> "%,d RAW%s · originals stay".format(chosen.size, s(chosen.size))
                             },
                         button = if (copies) "Clear" else "Save as JPEG",
                         enabled = chosen.isNotEmpty(),
@@ -533,31 +574,36 @@ fun RawScreen(
             },
     ) {
         intro(
-            if (copies) "Each has a matching JPEG. The JPEG stays."
-            else "Saved as JPEG first. The RAW stays until cleared."
+            if (copies) "Each has a JPEG. The JPEG stays."
+            else "Saves a JPEG. The RAW file stays until you clear it."
         )
         if (photos.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.Camera, "No RAW files here", "Nothing of this kind is left.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.Camera, "No RAW files here", "No files left.") }
             return@PushedPage
         }
+        orderChips(page)
         item(key = "head") {
-            SectionHeader("RAW files", count = photos.size, action = if (all) "Untick all" else "Tick all", onAction = { picked = if (all) emptySet() else photos.map { it.id }.toSet() }, top = Space.l)
+            SectionHeader("RAW files", count = shown.size, action = if (all) "Untick all" else "Tick all", onAction = { tickAll(shown) }, top = Space.l)
         }
-        tileRows(photos, { it.id }, captioned = false) { p ->
-            val on = p.id in picked
-            val flip = { picked = if (on) picked - p.id else picked + p.id }
-            PhotoTile(
-                p,
-                Modifier.fillMaxWidth(),
-                size = 320,
-                onClick = { open(photos, photos.indexOf(p)) },
-                onLongClick = flip,
-                overlay = {
-                    if (copies) TileCheck(on, if (on) "Keep this one" else "Clear this one", flip, tone = CheckTone.Going)
-                    else TileCheck(on, if (on) "Chosen" else "Choose", flip)
-                },
-            )
+        val rows: Rows<Photo> = { some ->
+            tileRows(some, { it.id }, captioned = false) { p ->
+                val on = p.id in picked
+                val flip = { picked = if (on) picked - p.id else picked + p.id }
+                PhotoTile(
+                    p,
+                    Modifier.fillMaxWidth(),
+                    size = 320,
+                    onClick = { open(shown, shown.indexOf(p)) },
+                    onLongClick = flip,
+                    overlay = {
+                        if (copies) TileCheck(on, if (on) "Keep this one" else "Clear this one", flip, tone = CheckTone.Going)
+                        else TileCheck(on, if (on) "Chosen" else "Choose", flip)
+                    },
+                )
+            }
         }
+        if (page.byTrip) tripSections(page.sections, { it.bytes }, { some -> (if (some.all { it.id in picked }) "Untick all" else "Tick all") to { tickAll(some) } }, rows)
+        else rows(shown)
     }
 }
 
@@ -571,11 +617,23 @@ fun ClearedScreen(
     restore: (List<app.selects.mobile.ClearedItem>) -> Unit = {},
     /** Chosen from the start, for screenshots. */
     start: Set<Long> = emptySet(),
+    trips: List<TripSpan> = emptyList(),
 ) {
-    var picked by remember { mutableStateOf(start) }
+    // By trip, the photos and videos of a trip sit together in the order they were taken.
+    val page =
+        rememberTripPage(
+            "cleared", items, trips, listOf(Order.TRIP, Order.TAKEN, Order.LEAVING), { it.taken }, { it.bytes },
+            leaving = { it.expires }, inTrip = compareBy<app.selects.mobile.ClearedItem> { it.taken }.thenBy { it.uri },
+        )
+    // By address: a photo and a video can carry the same number.
+    var picked by remember { mutableStateOf(items.filter { it.id in start }.map { it.uri }.toSet()) }
     var shown by remember { mutableStateOf<app.selects.mobile.ClearedItem?>(null) }
-    val chosen = items.filter { it.id in picked }
-    val cleared = items
+    val cleared = page.items
+    val chosen = cleared.filter { it.uri in picked }
+    fun chooseAll(some: List<app.selects.mobile.ClearedItem>) {
+        val uris = some.mapTo(HashSet()) { it.uri }
+        picked = if (picked.containsAll(uris)) picked - uris else picked + uris
+    }
     shown?.let { item ->
         ClearedPreview(
             item,
@@ -600,17 +658,14 @@ fun ClearedScreen(
                     GlassActionBar {
                         ActionSummary(
                             if (chosen.isEmpty()) "Nothing chosen" else "%,d chosen".format(chosen.size),
-                            if (chosen.isEmpty()) "Tap to choose, hold to look" else formatBytes(chosen.sumOf { it.bytes }),
+                            if (chosen.isEmpty()) "Tap to choose, hold to look" else if (chosen.size > TRASH_BATCH) "First %,d now".format(TRASH_BATCH) else formatBytes(chosen.sumOf { it.bytes }),
                         )
                         if (chosen.isNotEmpty())
                             // Android asks once more. What it leaves in the trash is still here after.
                             SelectsButton("Delete", { deleteForGood(chosen) }, kind = ButtonKind.Secondary, size = ButtonSize.L)
                         SelectsButton(
                             "Restore",
-                            {
-                                restore(chosen)
-                                picked = emptySet()
-                            },
+                            { restore(chosen) },
                             size = ButtonSize.L,
                             enabled = chosen.isNotEmpty(),
                         )
@@ -618,39 +673,45 @@ fun ClearedScreen(
                 }
             },
     ) {
-        intro("Hidden on your phone for 30 days, in case you want them back. They take up space until then, or until you delete them here.")
+        intro("Files stay here for 30 days, then Android deletes them. They use space until then.")
         if (cleared.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.RestoreFromTrash, "Nothing here", "What Selects clears waits here for 30 days.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.RestoreFromTrash, "Nothing here", "Cleared files stay here for 30 days.") }
             return@PushedPage
         }
-        item(key = "head") { SectionHeader(
+        orderChips(page)
+        item(key = "head") {
+            SectionHeader(
                 "Waiting",
                 meta = "%,d · %s".format(cleared.size, formatBytes(cleared.sumOf { it.bytes })),
                 action = if (chosen.size == cleared.size) "Choose none" else "Choose all",
-                onAction = { picked = if (chosen.size == cleared.size) emptySet() else cleared.map { it.id }.toSet() },
+                onAction = { chooseAll(cleared) },
                 top = Space.l,
             )
         }
-        tileRows(cleared, { it.id }, captioned = false) { item ->
-            val on = item.id in picked
-            PhotoTile(
-                item.asPhoto(),
-                Modifier.fillMaxWidth(),
-                size = 320,
-                selected = on,
-                onClick = { picked = if (on) picked - item.id else picked + item.id },
-                onLongClick = { shown = item },
-                badge = { Badge("%,dd left".format(app.selects.mobile.Cleared.daysLeft(item))) },
-                overlay = {
-                    // The tick of a chosen one takes this corner.
-                    if (item.video && !on)
-                        Box(Modifier.align(Alignment.TopEnd).padding(Space.xs).size(20.dp).clip(Corners.Pill).background(Selects.colors.photoScrim), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.PlayArrow, contentDescription = "Video", tint = Selects.colors.onPhoto, modifier = Modifier.size(14.dp))
-                        }
-                    if (item.taken > 0) Badge(dateLabel(item.taken), Modifier.align(Alignment.BottomStart).padding(Space.xs))
-                },
-            )
+        val rows: Rows<app.selects.mobile.ClearedItem> = { some ->
+            tileRows(some, { it.uri }, captioned = false) { item ->
+                val on = item.uri in picked
+                PhotoTile(
+                    item.asPhoto(),
+                    Modifier.fillMaxWidth(),
+                    size = 320,
+                    selected = on,
+                    onClick = { picked = if (on) picked - item.uri else picked + item.uri },
+                    onLongClick = { shown = item },
+                    badge = { Badge("%,dd left".format(app.selects.mobile.Cleared.daysLeft(item))) },
+                    overlay = {
+                        // The tick of a chosen one takes this corner.
+                        if (item.video && !on)
+                            Box(Modifier.align(Alignment.TopEnd).padding(Space.xs).size(20.dp).clip(Corners.Pill).background(Selects.colors.photoScrim), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.PlayArrow, contentDescription = "Video", tint = Selects.colors.onPhoto, modifier = Modifier.size(14.dp))
+                            }
+                        if (item.taken > 0) Badge(dateLabel(item.taken), Modifier.align(Alignment.BottomStart).padding(Space.xs))
+                    },
+                )
+            }
         }
+        if (page.byTrip) tripSections(page.sections, { it.bytes }, { some -> (if (some.all { it.uri in picked }) "Choose none" else "Choose all") to { chooseAll(some) } }, rows)
+        else rows(cleared)
     }
 }
 
@@ -674,13 +735,19 @@ internal fun replacedKind(r: Replacements.Done): String =
  * cut kept only part of its video, so its original holds the rest.
  */
 @Composable
-fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues, back: () -> Unit, trash: (Set<String>) -> Unit) {
-    val whole = items.filter { !it.isCut }
-    val cuts = items.filter { it.isCut }
+fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues, back: () -> Unit, trips: List<TripSpan> = emptyList(), keep: (Set<String>) -> Unit = {}, trash: (Set<String>) -> Unit) {
+    val page = rememberTripPage("replaced", items, trips, listOf(Order.SUGGESTED, Order.TRIP, Order.NEWEST, Order.LARGEST), { it.taken }, { it.saved })
+    val whole = page.items.filter { !it.isCut }
+    val cuts = page.items.filter { it.isCut }
     var picked by rememberSaveable { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(items) { picked = picked intersect items.map { it.key }.toSet() }
-    val chosen = items.filter { it.key in picked }
+    val chosen = page.items.filter { it.key in picked }
+    fun tickAll(some: List<Replacements.Done>) {
+        val keys = some.mapTo(HashSet()) { it.key }
+        picked = if (picked.containsAll(keys)) picked - keys else picked + keys
+    }
     var confirmCuts by remember { mutableStateOf(false) }
+    var confirmKeep by remember { mutableStateOf(false) }
     var comparing by remember { mutableStateOf<String?>(null) }
     val flip = { r: Replacements.Done -> picked = if (r.key in picked) picked - r.key else picked + r.key }
     PushedPage(
@@ -691,22 +758,28 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
             if (items.isEmpty()) null
             else {
                 {
-                    SummaryActionBar(
-                        title = if (chosen.isEmpty()) "Nothing ticked yet" else "%,d original%s · %s".format(chosen.size, s(chosen.size), formatBytes(chosen.sumOf { it.originalBytes })),
-                        detail = if (chosen.isEmpty()) "Tick the originals that can go" else TRASH_LINE,
-                        button = "Clear",
-                        enabled = chosen.isNotEmpty(),
-                    ) {
-                        if (chosen.any { it.isCut }) confirmCuts = true else trash(picked)
+                    GlassActionBar {
+                        ActionSummary(
+                            if (chosen.isEmpty()) "Nothing ticked" else "%,d original%s".format(chosen.size, s(chosen.size)),
+                            if (chosen.isEmpty()) "Keep or clear originals" else formatBytes(chosen.sumOf { it.originalBytes }),
+                        )
+                        SelectsButton("Keep", { confirmKeep = true }, kind = ButtonKind.Secondary, size = ButtonSize.L, enabled = chosen.isNotEmpty())
+                        SelectsButton(
+                            "Clear",
+                            { if (chosen.any { it.isCut }) confirmCuts = true else trash(chosen.map { it.key }.toSet()) },
+                            size = ButtonSize.L,
+                            enabled = chosen.isNotEmpty(),
+                        )
                     }
                 }
             },
     ) {
-        intro("Tap one to compare it with its original.")
+        intro("Tap to compare. Clear removes the original. Keep removes the copy.")
         if (items.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.Compress, "Nothing waiting", "Smaller copies show up here once they are made.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.Compress, "Nothing waiting", "Finished copies are listed here.") }
             return@PushedPage
         }
+        orderChips(page)
         if (whole.isNotEmpty()) {
             item(key = "whole-head") {
                 val all = whole.all { it.key in picked }
@@ -714,21 +787,40 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
                     "Whole copies",
                     count = whole.size,
                     action = if (all) "Untick all" else "Tick all",
-                    onAction = { picked = if (all) picked - whole.map { it.key }.toSet() else picked + whole.map { it.key } },
+                    onAction = { tickAll(whole) },
                     top = Space.l,
                 )
             }
-            item(key = "whole-note") { Note("The copy has all of it, just smaller.") }
-            items(whole, key = { "w" + it.key }) { r -> ReplacedRow(r, r.key in picked, { comparing = r.key }) { flip(r) } }
+            item(key = "whole-note") { Note("Full length, smaller file.") }
+            val rows: Rows<Replacements.Done> = { some ->
+                items(some, key = { "w" + it.key }) { r -> ReplacedRow(r, r.key in picked, { comparing = r.key }) { flip(r) } }
+            }
+            // Cuts stay in their own list below, so a trip's "Tick all" never takes one along.
+            if (page.byTrip) tripSections(page.sectionsWith { !it.isCut }, { it.originalBytes }, { some -> (if (some.all { it.key in picked }) "Untick all" else "Tick all") to { tickAll(some) } }, rows)
+            else rows(whole)
         }
         if (cuts.isNotEmpty()) {
             item(key = "cuts-head") { SectionHeader("Cuts", count = cuts.size, top = if (whole.isEmpty()) Space.l else Space.Section) }
-            item(key = "cuts-note") { Note("Only your chosen part was kept.") }
+            item(key = "cuts-note") { Note("Only the chosen part was saved.") }
             items(cuts, key = { "c" + it.key }) { r -> ReplacedRow(r, r.key in picked, { comparing = r.key }) { flip(r) } }
         }
     }
     items.firstOrNull { it.key == comparing }?.let { r ->
         CompareScreen(r, r.asPhoto(), r.key in picked, { comparing = null }, { flip(r) })
+    }
+    if (confirmKeep) {
+        val n = chosen.size
+        val cut = chosen.any { it.isCut }
+        GlassSheet(onDismiss = { confirmKeep = false }, title = "Keep %,d original%s?".format(n, s(n))) {
+            SheetText(
+                (if (n == 1) "Deletes the smaller copy permanently. The original is not changed." else "Deletes the smaller copies permanently. The originals are not changed.") +
+                    if (cut) " This includes cut videos." else ""
+            )
+            SheetButtons("Cancel", { confirmKeep = false }, if (n == 1) "Delete copy" else "Delete copies") {
+                confirmKeep = false
+                keep(chosen.map { it.key }.toSet())
+            }
+        }
     }
     if (confirmCuts) {
         val n = chosen.count { it.isCut }
@@ -736,7 +828,7 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
             SheetText("Only the cut part of ${if (n == 1) "it" else "each"} stays. The rest of the video goes to the trash with the original, and is gone when the trash empties.")
             SheetButtons("Cancel", { confirmCuts = false }, "Clear anyway") {
                 confirmCuts = false
-                trash(picked)
+                trash(chosen.map { it.key }.toSet())
             }
         }
     }
@@ -776,7 +868,7 @@ fun ProtectedScreen(photos: List<Photo>, contentPadding: PaddingValues, back: ()
     var picked by remember { mutableStateOf(emptySet<Long>()) }
     val chosen = photos.filter { it.id in picked }
     PushedPage(
-        "Never suggested",
+        "Protected photos",
         contentPadding,
         back,
         actionBar =
@@ -785,7 +877,7 @@ fun ProtectedScreen(photos: List<Photo>, contentPadding: PaddingValues, back: ()
                 {
                     SummaryActionBar(
                         title = if (chosen.isEmpty()) "Nothing chosen" else "Allow %,d again".format(chosen.size),
-                        detail = if (chosen.isEmpty()) "Tick any to let it be suggested" else "They can show up in Clean up",
+                        detail = if (chosen.isEmpty()) "Tick photos to allow" else "Clean up can suggest them",
                         button = "Allow",
                         enabled = chosen.isNotEmpty(),
                     ) {
@@ -795,9 +887,9 @@ fun ProtectedScreen(photos: List<Photo>, contentPadding: PaddingValues, back: ()
                 }
             },
     ) {
-        intro("Kept out of Clean up. Never suggested.")
+        intro("Clean up does not suggest these.")
         if (photos.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.Shield, "Nothing kept out", "Untick a photo in any pile and it stays out.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.Shield, "No protected photos", "Untick a photo in Clean up to protect it.") }
             return@PushedPage
         }
         item(key = "head") { SectionHeader("Keeping", count = photos.size, top = Space.l) }

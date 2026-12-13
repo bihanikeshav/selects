@@ -132,7 +132,7 @@ fun TripScreen(
     peek: Long? = null,
     /** Coverage moment opened from the start, by index. */
     openMoment: Int? = null,
-    /** "Teach it your taste": quick "Which do you like more?" pairs from this trip. */
+    /** "Set your taste": quick "Which do you like more?" pairs from this trip. */
     teach: (() -> Unit)? = null,
     /** Share sets: an Instagram carousel from Best, and each friend's photos. */
     carousel: (() -> Unit)? = null,
@@ -267,7 +267,7 @@ fun TripScreen(
                     Coverage(moments, cull, placeOf, moment, { moment = if (moment == it) null else it }, open, addToBest)
                 }
             if (needs.isNotEmpty()) {
-                item(key = "review") { SectionHeader("Needs your eye", count = needs.size, action = "Start", onAction = review, link = true) }
+                item(key = "review") { SectionHeader("To review", count = needs.size, action = "Start", onAction = review, link = true) }
                 item(key = "reviewRow") {
                     Row(Modifier.padding(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.Related)) {
                         needs.take(3).forEachIndexed { i, v ->
@@ -304,8 +304,8 @@ fun TripScreen(
                 if (canTeach)
                     item(key = "teach") {
                         ListRow(
-                            "Teach it your taste",
-                            subtitle = "20 quick pairs. Best follows you.",
+                            "Set your taste",
+                            subtitle = "Compare 20 pairs of photos",
                             leading = { RowThumb(cover) },
                             value = "20",
                             link = true,
@@ -316,7 +316,7 @@ fun TripScreen(
                     item(key = "extras") {
                         ListRow(
                             "Extra takes",
-                            subtitle = "%,d takes, stacked behind the best".format(extras.size),
+                            subtitle = "%,d photos in bursts".format(extras.size),
                             leading = { RowThumb(extras.first()) },
                             value = Formatter.formatShortFileSize(context, extras.sumOf { it.bytes }),
                             onClick = openExtras,
@@ -549,7 +549,7 @@ private fun CloseCallCard(v: Verdict, onOpen: () -> Unit, onAdd: () -> Unit) {
             onClick = onOpen,
             overlay = { TileAction(Icons.Outlined.Add, "Add to Best", onAdd) },
         )
-        TileCaption(v.missed ?: "Just missed the cut")
+        TileCaption(v.missed ?: "Just below the limit for Best")
     }
 }
 
@@ -639,7 +639,7 @@ private fun Coverage(
             val top = m.candidates.mapNotNull { byId[it] }
             val name = m.photos.firstNotNullOfOrNull { id -> byId[id]?.photo?.let(placeOf) }
             Text(
-                if (m.best.isEmpty()) "No pick at ${name ?: "this spot"} yet. Its strongest:" else "More from ${name ?: "here"}:",
+                if (m.best.isEmpty()) "No pick at ${name ?: "this spot"}. Other photos:" else "More from ${name ?: "here"}:",
                 style = Selects.type.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -647,7 +647,7 @@ private fun Coverage(
                 modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.m, bottom = Space.xs),
             )
             if (top.isEmpty())
-                Text("Nothing else worth a look here", style = Selects.type.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Space.Gutter))
+                Text("No other photos here", style = Selects.type.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Space.Gutter))
             else
                 Row(Modifier.padding(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.Related)) {
                     top.take(4).forEachIndexed { i, v ->

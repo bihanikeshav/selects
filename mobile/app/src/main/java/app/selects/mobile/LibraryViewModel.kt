@@ -103,13 +103,10 @@ data class PersonCard(val person: app.selects.mobile.faces.Person, val cover: Ph
 /** A face seen once or twice that matched nobody well enough: [likely] are people it resembles, most alike first. */
 data class StrayCard(val card: PersonCard, val photos: List<Photo>, val likely: List<Pair<Long, Float>>)
 
-/** Two people who are probably one: the owner says "same" (merge) or "different". */
-data class MergeHint(val a: PersonCard, val b: PersonCard, val similarity: Float)
 
 private data class LoadedPeople(
     val people: List<PersonCard>,
     val hidden: List<PersonCard>,
-    val hints: List<MergeHint>,
     val art: List<PersonCard>,
     val me: Long?,
     val confirmed: Boolean,
@@ -131,6 +128,10 @@ data class Space(
     val rawCopies: List<Photo> = emptyList(),
     val oldRaws: List<Photo> = emptyList(),
     val replaced: List<Replacements.Done> = emptyList(),
+    /** Smaller copies that other apps list as new, see [GalleryDates]. */
+    val late: List<GalleryDates.Late> = emptyList(),
+    /** Videos the owner kept as they are over a smaller copy: not suggested for shrinking again. */
+    val keptOriginals: Set<Long> = emptySet(),
     /** What Selects moved to the phone's trash, restorable for up to 30 days. */
     val cleared: List<ClearedItem> = emptyList(),
     /** Photos the owner told Clean up never to suggest. */
@@ -183,7 +184,7 @@ data class UiState(
     val freedBytes: Long = 0,
     val freedPhotos: Int = 0,
     /** Everything Selects has freed, ever. */
-    val savedTotal: Long = 0,
+    val totals: Saved.Totals = Saved.Totals(),
     /** Free up space: videos worth shrinking, RAW files, and originals that now have a smaller copy. */
     val space: Space = Space(),
     /** Per trip: photos that repeat one of its best ("beyond the story"). */
@@ -194,7 +195,6 @@ data class UiState(
     /** False until the face list has been read once; the People tab shows placeholders. */
     val peopleLoaded: Boolean = false,
     val hiddenPeople: List<PersonCard> = emptyList(),
-    val mergeHints: List<MergeHint> = emptyList(),
     /** People who look like statues, idols or paintings, suggested for moving out of People. */
     val artHints: List<PersonCard> = emptyList(),
     /** Saved card details per trip, shown until this session's sort is ready. */
@@ -235,8 +235,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val state = mutable.asStateFlow()
     private val lock = Mutex()
     private val peopleLock = Mutex()
-    /** The person merged last: people who look like them are suggested first. */
-    private var lastMerged: Long? = null
     private var catalog: List<Photo> = emptyList()
     private var groups: List<SmartGroup> = emptyList()
     private var groupsKey = 0
@@ -285,8 +283,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             if (ModelStore(app).root.list()?.isNotEmpty() == true && ChipFiles.missing(app)) ChipFiles.start(app)
         }
         viewModelScope.launch {
-            val total = withContext(Dispatchers.IO) { Saved.bytes(app) }
-            mutable.update { it.copy(savedTotal = total) }
+            readTotals()
         }
         viewModelScope.launch {
             combine(work.getWorkInfosForUniqueWorkFlow(VideoShrinkWorker.WORK), work.getWorkInfosForUniqueWorkFlow(RawConvertWorker.WORK), work.getWorkInfosForUniqueWorkFlow(PhotoShrinkWorker.WORK)) { a, b, c -> a + b + c }
@@ -305,7 +302,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         if (failed > 0 && failed != lastFailed) message("%,d video%s could not be made smaller and stay%s as before".format(failed, if (failed == 1) "" else "s", if (failed == 1) "s" else ""))
                         lastFailed = failed
                         val left = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(PhotoShrinkWorker.LEFT, 0) }
-                        if (left > 0 && left != lastLeft) message("%,d photo%s as before: no smaller copy worth having".format(left, if (left == 1) " stays" else "s stay"))
+                        if (left > 0 && left != lastLeft) message("%,d photo%s not changed. No clear saving.".format(left, if (left == 1) " stays" else "s stay"))
                         lastLeft = left
                     }
                 }
@@ -669,6 +666,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     val access = MediaAccess.videos(app)
                     val videos = if (access) FrameRates.on(app, Videos.list(app)) else emptyList()
                     runCatching { VideoPlace.repair(app) }
+                    if (!fixingDates) runCatching { GalleryDates.recover(app) }
                     val replaced = Replacements.all(app)
                     // Originals already gone (trashed here or elsewhere) are forgotten. Video ids are
                     // MediaStore's, RAW ids are Selects' own photo rows: each is checked against its own list.
@@ -687,21 +685,25 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                                 originalBytes = before ?: r.originalBytes.takeIf { it > 0 } ?: (r.saved + copy.bytes),
                                 copyBytes = copy.bytes,
                                 durationMs = r.durationMs.takeIf { it > 0 } ?: presentVideos[r.original]?.durationMs ?: 0,
+                                taken = (if (r.isVideo) presentVideos[r.original]?.taken else presentPhotos[r.original]?.taken) ?: 0,
                             )
                         }
                     val doneVideos = waiting.filter { it.isVideo }.mapTo(HashSet()) { it.original }
                     val donePhotos = Replacements.photoRowIds(waiting).toHashSet()
+                    val keptOriginals = Replacements.keptOriginals(app)
                     val spared = CleanupSpared.read(app)
                     val raws = Raws.split(gallery.filter { it.id !in donePhotos }, Raws.favourites(app), protected = CleanupSpared.protectedIn(spared, gallery).mapTo(HashSet()) { it.id })
                     Space(
                         loaded = true,
                         videoAccess = access,
-                        bigVideos = Videos.shrinkable(videos).filter { it.id !in doneVideos },
+                        bigVideos = Videos.shrinkable(videos).filter { it.id !in doneVideos && it.id !in keptOriginals },
                         videos = videos.filter { it.shortSide > 480 && it.id !in doneVideos },
                         longVideos = videos.filter { it.durationMs >= VideoMoments.MIN_LENGTH_MS && it.id !in doneVideos && !it.name.contains(" cut.") }.sortedByDescending { it.bytes },
                         rawCopies = (saved?.rawCopies ?: raws.withCopy).filter { it.id !in donePhotos },
                         oldRaws = (saved?.oldRaws ?: raws.alone).filter { it.id !in donePhotos },
                         replaced = waiting,
+                        keptOriginals = keptOriginals,
+                        late = GalleryDates.late(app, gallery.mapNotNull { p -> p.uri.substringAfterLast('/').toLongOrNull()?.let { it to p.taken } }.toMap()),
                         cleared = Cleared.list(app),
                         protectedPhotos = CleanupSpared.protectedIn(spared, saved?.protectedPhotos ?: gallery),
                     )
@@ -778,7 +780,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun keepPart(video: Video, fromMs: Long, toMs: Long) {
         VideoShrinkWorker.trim(app, video.id, fromMs, toMs)
-        message("Saving the part you chose as a new video")
+        message("Saving the part as a new video")
     }
 
     suspend fun findMoment(video: Video): VideoMoments.Moment? = withContext(Dispatchers.Default) { VideoMoments.find(app, video) }
@@ -788,11 +790,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         message("Saving %,d RAW photo%s as JPEG in the background".format(ids.size, if (ids.size == 1) "" else "s"))
     }
 
+    /** Everything freed so far, for the totals page. */
+    suspend fun readTotals() {
+        val totals = withContext(Dispatchers.IO) { Saved.totals(app) }
+        mutable.update { it.copy(totals = totals) }
+    }
+
     /** Asks Android to take these out of the trash again. */
     fun restoreRequest(items: List<ClearedItem>): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30 || items.isEmpty()) return null
         return try {
-            val intent = MediaStore.createTrashRequest(app.contentResolver, items.take(500).map { Uri.parse(it.uri) }, false)
+            comingBack = items.take(500)
+            val intent = MediaStore.createTrashRequest(app.contentResolver, comingBack.map { Uri.parse(it.uri) }, false)
             IntentSenderRequest.Builder(intent.intentSender).build()
         } catch (_: Exception) {
             message("Android could not prepare the restore. Try again.")
@@ -800,6 +809,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private var comingBack: List<ClearedItem> = emptyList()
     private var forGood: List<ClearedItem> = emptyList()
 
     /** Asks Android to delete these from the trash now. Android says once more that it is for good. */
@@ -832,9 +842,20 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun restored(ok: Boolean) {
-        if (ok) message("Restored")
-        loadSpace()
-        refresh(force = true)
+        val asked = comingBack
+        comingBack = emptyList()
+        viewModelScope.launch {
+            if (ok && asked.isNotEmpty()) {
+                withContext(Dispatchers.IO) {
+                    val left = Cleared.list(app).mapTo(HashSet()) { it.uri }
+                    Saved.restored(app, asked.filter { it.uri !in left })
+                }
+                readTotals()
+                message("Restored")
+            }
+            loadSpace()
+            refresh(force = true)
+        }
     }
 
     /**
@@ -843,7 +864,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      */
     suspend fun trashReplacedRequest(chosen: Set<String>): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) {
-            message("Moving originals to trash needs Android 11 or later. Delete them in your gallery app.")
+            message("Needs Android 11 or later. Delete them in your gallery app.")
             return null
         }
         val all = state.value.space.replaced
@@ -865,6 +886,67 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             null
         }
     }
+
+    @Volatile private var fixingDates = false
+
+    /** Gives the smaller copies the dates of their photos. Stops at the first one Android refuses. */
+    fun fixDates() {
+        val late = state.value.space.late
+        if (fixingDates || late.isEmpty()) return
+        fixingDates = true
+        viewModelScope.launch {
+            message("Fixing the dates of %,d file%s".format(late.size, if (late.size == 1) "" else "s"))
+            val done = withContext(Dispatchers.IO) { late.takeWhile { GalleryDates.fix(app, it) }.size }
+            fixingDates = false
+            message(if (done == late.size) "Fixed the dates of %,d file%s".format(done, if (done == 1) "" else "s") else "Fixed %,d of %,d. This phone refused the next one.".format(done, late.size))
+            loadSpace()
+        }
+    }
+
+    private var dropping: List<Replacements.Done> = emptyList()
+
+    /**
+     * The owner prefers these originals: their smaller copies go. A copy is only deleted while its
+     * original is there and can be read. Selects made the copies, so Android lets it delete them;
+     * ones from before the app was installed again need its question, which is returned.
+     */
+    suspend fun keepOriginals(chosen: Set<String>): IntentSenderRequest? {
+        val all = state.value.space.replaced
+        val batch = withContext(Dispatchers.IO) { Replacements.confirmed(all, chosen) { Replacements.copyInfo(app, it.originalUri) != null } }
+        val left =
+            withContext(Dispatchers.IO) {
+                batch.filter { r ->
+                    runCatching { app.contentResolver.delete(Uri.parse(r.copy), null, null) }
+                    Replacements.copyInfo(app, r.copy) != null
+                }
+            }
+        dropping = batch
+        val request =
+            if (left.isEmpty() || Build.VERSION.SDK_INT < 30) null
+            else
+                runCatching { IntentSenderRequest.Builder(MediaStore.createDeleteRequest(app.contentResolver, left.take(500).map { Uri.parse(it.copy) }).intentSender).build() }.getOrNull()
+        if (request == null) copiesDropped()
+        if (batch.size < all.count { it.key in chosen }) message("Some originals could not be read. Their copies stay.")
+        return request
+    }
+
+    /** Notes which copies are really gone: those originals are settled. */
+    fun copiesDropped() =
+        viewModelScope.launch {
+            val asked = dropping
+            dropping = emptyList()
+            val gone =
+                withContext(Dispatchers.IO) {
+                    val gone = asked.filter { Replacements.copyInfo(app, it.copy) == null }
+                    Replacements.forget(app, gone)
+                    Replacements.keepOriginals(app, gone.filter { it.kind == Replacements.VIDEO }.map { it.original })
+                    store.markUnavailable(gone.mapNotNull { store.find(it.copy)?.id })
+                    gone
+                }
+            if (gone.isNotEmpty()) message("Kept %,d original%s, deleted the smaller cop%s".format(gone.size, if (gone.size == 1) "" else "s", if (gone.size == 1) "y" else "ies"))
+            loadSpace()
+            refresh(force = true)
+        }
 
     /** Unit image embeddings of these photos; photos not read yet are absent. */
     private fun embeddings(ids: Collection<Long>): Map<Long, FloatArray> =
@@ -1134,26 +1216,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         }
                         val people = persons.map(::card)
                         val hidden = hiddenPersons.map(::card)
-                        val cards = people.associateBy { it.person.id }
-                        val pairs = Faces.mergeSuggestions(app)
-                        // One of a pair may be a stray, which People does not list.
-                        val strays = pairs.flatMap { listOf(it.first, it.second) }.filter { it !in cards }.distinct()
-                        val strayCards = if (strays.isEmpty()) emptyMap() else Faces.people(app, all = true).filter { it.id in strays }.associate { p -> p.id to Faces.cover(app, p.id).let { f -> PersonCard(p, f?.let { byId[it.photoId] }, f) } }
-                        val usual =
-                            pairs.mapNotNull { (a, b, s) ->
-                                val ca = cards[a] ?: strayCards[a] ?: return@mapNotNull null
-                                val cb = cards[b] ?: strayCards[b] ?: return@mapNotNull null
-                                MergeHint(ca, cb, s)
-                            }
-                        val follow =
-                            lastMerged?.let { id ->
-                                val target = cards[id] ?: return@let emptyList()
-                                Faces.similarTo(app, id).mapNotNull { (other, s) -> cards[other]?.let { MergeHint(target, it, s) } }
-                            }.orEmpty()
-                        fun pair(h: MergeHint) = minOf(h.a.person.id, h.b.person.id) to maxOf(h.a.person.id, h.b.person.id)
-                        val hints = (follow + usual).distinctBy(::pair)
                         val me = Faces.me(app)
-                        LoadedPeople(people, hidden, hints, emptyList(), me?.person?.id, me?.confirmed == true)
+                        LoadedPeople(people, hidden, emptyList(), me?.person?.id, me?.confirmed == true)
                     }
                     .getOrNull()
             }
@@ -1165,7 +1229,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 people = result.people,
                 hiddenPeople = result.hidden,
-                mergeHints = result.hints,
                 meId = result.me,
                 meConfirmed = result.confirmed,
                 peopleLoaded = true,
@@ -1173,7 +1236,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
         if (known.isNotEmpty()) {
             val byId = known.associateBy { it.id }
-            val strangers = withContext(Dispatchers.IO) { runCatching { Faces.strangerPhotos(app).mapNotNull(byId::get) }.getOrDefault(emptyList()) }
+            val strangers = withContext(Dispatchers.IO) { runCatching { unprotected(Faces.strangerPhotos(app).mapNotNull(byId::get)) }.getOrDefault(emptyList()) }
             mutable.update { it.copy(strangerPhotos = strangers.sortedByDescending { p -> p.taken }) }
         }
         if (art && known.isNotEmpty()) {
@@ -1221,13 +1284,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     /** Photos of people without any of [chosen], newest first: (surely, perhaps). Photos the owner kept, starred or protected never appear. */
     suspend fun withoutPeople(chosen: Set<Long>): Pair<List<Photo>, List<Photo>> =
         withContext(Dispatchers.IO) {
-            val gallery = catalog.filter { it.source == "gallery" && it.decision != "keep" }
-            val starred = favouriteIds(gallery)
-            val spared = CleanupSpared.read(app)
-            val byId = gallery.filter { it.id !in starred && !spared.has(it) }.associateBy { it.id }
+            val byId = unprotected(catalog).associateBy { it.id }
             fun photos(ids: List<Long>) = ids.mapNotNull(byId::get).sortedByDescending { it.taken }
             runCatching { Faces.without(app, chosen).let { photos(it.sure) to photos(it.unsure) } }.getOrDefault(emptyList<Photo>() to emptyList())
         }
+
+    /** [photos] without the ones the owner kept, starred or protected. */
+    private fun unprotected(photos: List<Photo>): List<Photo> {
+        val gallery = photos.filter { it.source == "gallery" && it.decision != "keep" }
+        val starred = favouriteIds(gallery)
+        val spared = CleanupSpared.read(app)
+        return gallery.filter { it.id !in starred && !spared.has(it) }
+    }
 
     /** [photos] of the people in [who], best first. */
     suspend fun bestOf(photos: List<Photo>, who: Set<Long>): List<Photo> =
@@ -1267,6 +1335,110 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 .getOrDefault(emptyList())
         }
 
+    /** Answers are written one after the other, in the order they were given. */
+    private val naming = Mutex()
+    private var namedSome = false
+
+    /** Takes the last answer back. Only touched while [naming] is held. */
+    private var takeBack: (() -> Unit)? = null
+
+    /** [write] returns how to take the answer back. [people]: it changed who is on the People page. */
+    private fun answer(people: Boolean = false, write: () -> (() -> Unit)) {
+        namedSome = true
+        viewModelScope.launch {
+            naming.withLock {
+                takeBack = null
+                withContext(Dispatchers.IO) { runCatching(write) }.onSuccess { takeBack = it }.onFailure { message("Not saved. Try again.") }
+                if (people) loadPeople(art = false)
+            }
+        }
+    }
+
+    private fun undoing(back: () -> Unit) = back
+
+    private fun List<NamelessCard>.stacks() = mapNotNull { it.stack }
+
+    private fun List<NamelessCard>.faces() = filter { it.stack == null }.flatMap { it.ids }
+
+    val whoAnswers =
+        WhoAnswers(
+            them = { yes, no, id ->
+                answer(people = yes.stacks().isNotEmpty()) {
+                    // Stacks first: when one is gone by now, nothing is written.
+                    val joined = yes.stacks().takeIf { it.isNotEmpty() }?.let { Faces.join(app, it, id) }
+                    if (yes.faces().isNotEmpty()) Faces.place(app, yes.faces(), id)
+                    if (no.faces().isNotEmpty()) Faces.refuse(app, no.faces(), id)
+                    no.stacks().forEach { Faces.notSame(app, it, id) }
+                    undoing {
+                        Faces.unplace(app, yes.faces())
+                        joined?.let { Faces.unjoin(app, it) }
+                        Faces.refuse(app, no.faces(), id, not = false)
+                        no.stacks().forEach { Faces.maybeSame(app, it, id) }
+                    }
+                }
+            },
+            someoneNew = { some, name ->
+                answer(people = true) {
+                    val stack = some.stacks().singleOrNull()
+                    if (stack != null) {
+                        Faces.rename(app, stack, name)
+                        undoing { Faces.rename(app, stack, null) }
+                    } else {
+                        val added = Faces.placeNew(app, some.faces(), name)
+                        undoing { Faces.unplace(app, some.faces(), added) }
+                    }
+                }
+            },
+            strangers = { some ->
+                answer(people = some.stacks().isNotEmpty()) {
+                    some.stacks().forEach { Faces.setKind(app, it, FacePerson.STRANGER) }
+                    Faces.placeStrangers(app, some.faces())
+                    undoing {
+                        some.stacks().forEach { Faces.setKind(app, it, null) }
+                        Faces.unplace(app, some.faces())
+                    }
+                }
+            },
+            undo = {
+                viewModelScope.launch {
+                    naming.withLock {
+                        val back = takeBack
+                        takeBack = null
+                        withContext(Dispatchers.IO) { runCatching { back?.invoke() } }.onFailure { message("Not undone. Try again.") }
+                        loadPeople(art = false)
+                    }
+                }
+            },
+        )
+
+    /** Clear faces without a name. [again]: after answers, which first sort the rest anew. */
+    suspend fun nameless(again: Boolean): List<NamelessCard> =
+        naming.withLock {
+            if (again) {
+                withContext(Dispatchers.IO) { runCatching { Faces.regroup(app) } }
+                // Grouping may have joined people: only those still there can be picked.
+                loadPeople(art = false)
+            }
+            withContext(Dispatchers.IO) {
+                runCatching {
+                        val byId = catalog.filter { it.source == "gallery" }.associateBy { it.id }
+                        Faces.nameless(app).mapNotNull { n ->
+                            val here = n.faces.filter { it.photoId in byId }
+                            val face = here.firstOrNull() ?: return@mapNotNull null
+                            NamelessCard(n.faces.map { it.id }, face, byId.getValue(face.photoId), n.faces.mapTo(HashSet()) { it.photoId }, n.likely, n.stack)
+                        }
+                    }
+                    .getOrDefault(emptyList())
+            }
+        }
+
+    /** Done naming for now: people and trips follow from the new names. */
+    fun doneNaming() {
+        if (!namedSome) return
+        namedSome = false
+        people { kotlinx.coroutines.runBlocking { naming.withLock { Faces.regroup(app) } } }
+    }
+
     /** Photo ids where this person appears, newest first. */
     fun photosOf(personId: Long): List<Photo> {
         val byId = catalog.associateBy { it.id }
@@ -1286,16 +1458,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     /** One take of a burst kept, the others go to Weak ones. */
     fun keepOnly(keep: Photo, others: List<Photo>) =
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                store.decide(keep.id, "keep")
-                others.forEach { store.decide(it.id, "reject") }
+            deciding.withLock {
+                withContext(Dispatchers.IO) {
+                    store.decide(keep.id, "keep")
+                    others.forEach { store.decide(it.id, "reject") }
+                }
             }
             refresh(force = true)
         }
 
     fun keepAll(photos: List<Photo>) =
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { photos.forEach { store.decide(it.id, "keep") } }
+            deciding.withLock { withContext(Dispatchers.IO) { photos.forEach { store.decide(it.id, "keep") } } }
             refresh(force = true)
         }
 
@@ -1390,7 +1564,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun changeTaste(change: () -> Unit): Boolean {
         val ok = lock.withLock { withContext(Dispatchers.Default) { runCatching(change).isSuccess } }
-        if (!ok) message("Your taste could not be saved. Undo brings it back as it was.")
+        if (!ok) message("Your choices could not be saved. Use Undo.")
         refresh(force = true)
         return ok
     }
@@ -1437,33 +1611,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         people { ids.forEach { Faces.hide(app, it, true) } }
     }
 
-    /**
-     * Merges a suggested pair, naming them when [name] is given. The one kept is "me", else the
-     * named one, else the bigger one, so a name and P-number follow the person.
-     */
-    fun acceptHint(hint: MergeHint, name: String?) {
-        val now = state.value
-        fun weight(c: PersonCard) = (if (c.person.id == now.meId && now.meConfirmed) 4 else 0) + (if (c.person.named) 2 else 0)
-        val a = hint.a
-        val b = hint.b
-        val keep = if (weight(b) > weight(a) || (weight(b) == weight(a) && b.person.faces > a.person.faces)) b else a
-        val drop = if (keep === a) b else a
-        dropHint(hint)
-        lastMerged = keep.person.id
-        people {
-            Faces.merge(app, keep.person.id, drop.person.id)
-            name?.trim()?.takeIf { it.isNotEmpty() }?.let { Faces.rename(app, keep.person.id, it) }
-        }
-    }
-
-    fun rejectHint(hint: MergeHint) {
-        dropHint(hint)
-        people { Faces.notSame(app, hint.a.person.id, hint.b.person.id) }
-    }
-
-    private fun dropHint(hint: MergeHint) =
-        mutable.update { s -> s.copy(mergeHints = s.mergeHints.filterNot { it.a.person.id == hint.a.person.id && it.b.person.id == hint.b.person.id }) }
-
     fun message(text: String?) = mutable.update { it.copy(message = text) }
 
     fun setTracked(folder: String, tracked: Boolean) {
@@ -1487,9 +1634,16 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             refresh(force = true)
         }
 
+    /** Keep and Reject are written in the order they were tapped, and all of them before anything is cleared. */
+    private val deciding = Mutex()
+
+    /** Which of [photos] the owner kept, as of this moment: the lists on screen may be older. */
+    private suspend fun keptNow(photos: List<Photo>): Set<Long> =
+        deciding.withLock { withContext(Dispatchers.IO) { store.photosById(photos.map { it.id }).filter { it.decision == "keep" }.mapTo(HashSet()) { it.id } } }
+
     fun decide(photo: Photo, decision: String) =
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { store.decide(photo.id, decision) }
+            deciding.withLock { withContext(Dispatchers.IO) { store.decide(photo.id, decision) } }
             refresh(force = true)
         }
 
@@ -1526,13 +1680,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun trashRequest(selected: Set<Long>, scope: CleanupScope): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) {
-            message("Moving photos to trash needs Android 11 or later. Delete them in your gallery app.")
+            message("Needs Android 11 or later. Delete them in your gallery app.")
             return null
         }
         val groups = (if (scope == CleanupScope.DEEP) state.value.deepCleanup else state.value.albumCleanup) + state.value.storyPiles
         // Checked again now: a photo starred or marked "never suggest" since the count stays.
         val asked = groups.flatMap { it.candidates + listOfNotNull(it.keeper) }.filter { it.id in selected }.distinctBy { it.id }
-        val protected = withContext(Dispatchers.IO) { protectedIds + favouriteIds(asked) + CleanupSpared.protectedIn(CleanupSpared.read(app), asked).map { it.id } }
+        val protected = withContext(Dispatchers.IO) { protectedIds + favouriteIds(asked) + CleanupSpared.protectedIn(CleanupSpared.read(app), asked).map { it.id } } + keptNow(asked)
         val batch =
             Cleanup.allowedSelection(groups, selected, protected)
                 .filter { MediaAccess.direct(Uri.parse(it.uri)) }
@@ -1569,13 +1723,19 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         return if (batch.isEmpty()) null else trashPhotosRequest(batch)
     }
 
-    /** Android's own trash prompt for a trip's rejected photos (recoverable for 30 days). */
-    fun trashPhotosRequest(photos: List<Photo>): IntentSenderRequest? {
+    /**
+     * Android's own trash prompt for these photos (recoverable for 30 days). What the owner has kept
+     * since the list was made stays; [suggested] lists also leave what is starred or protected.
+     */
+    suspend fun trashPhotosRequest(photos: List<Photo>, suggested: Boolean = false): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) {
-            message("Moving photos to trash needs Android 11 or later. Delete them in your gallery app.")
+            message("Needs Android 11 or later. Delete them in your gallery app.")
             return null
         }
-        val batch = photos.filter { MediaAccess.direct(Uri.parse(it.uri)) }.take(500)
+        val kept = keptNow(photos)
+        val going = photos.filter { it.id !in kept }.let { if (suggested) withContext(Dispatchers.IO) { unprotected(it) } else it }
+        if (going.size < photos.size) (photos.size - going.size).let { message("%,d photo%s you kept or protected stay%s".format(it, if (it == 1) "" else "s", if (it == 1) "s" else "")) }
+        val batch = going.filter { MediaAccess.direct(Uri.parse(it.uri)) }.take(500)
         if (batch.isEmpty()) return null
         return try {
             val intent = MediaStore.createTrashRequest(app.contentResolver, batch.map { Uri.parse(it.uri) }, true)
@@ -1606,10 +1766,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 store.markUnavailable(rows)
                 // Recently cleared lists only what Selects put in the trash.
                 ClearedLog.record(app, moved.map { it.uri } + movedOriginals.map { it.originalUri })
-                Saved.add(app, bytes, count)
+                Saved.add(app, moved.map { Saved.Entry(it.uri, Saved.Kind.CLEARED, it.bytes) } + movedOriginals.map { Saved.Entry(it.originalUri, Saved.kindOf(it), Saved.freedBy(it)) })
                 if (movedOriginals.isNotEmpty()) Replacements.forget(app, movedOriginals)
             }
-            mutable.update { it.copy(savedTotal = Saved.bytes(app)) }
+            readTotals()
             if (count > 0)
                 message(
                     "Cleared %,d %s · %s · in Recently cleared for %d days"

@@ -155,7 +155,7 @@ fun AlbumsScreen(
                         EmptyState(
                             Icons.Outlined.Folder,
                             "No photos here yet",
-                            "Pick the folders your photos live in.",
+                            "Choose the folders that hold your photos.",
                             Modifier.padding(top = Space.l),
                             action = "Open settings",
                             onAction = openSettings,
@@ -195,7 +195,7 @@ fun AlbumsScreen(
                             ListRow(
                                 "Months and folders",
                                 Modifier.padding(top = Space.l),
-                                subtitle = "Photos from everyday life",
+                                subtitle = "Photos not from trips",
                                 leading = { RowThumb(everyday.first().covers.firstOrNull()) },
                                 value = "%,d".format(everyday.size),
                                 onClick = openEveryday,
@@ -309,7 +309,7 @@ fun ProgressStrip(state: UiState, pause: () -> Unit, resume: () -> Unit) {
             Text(
                 when {
                     state.paused -> "Paused"
-                    state.scanning -> "Looking for new photos"
+                    state.scanning -> "Checking for new photos"
                     counting -> "${job!!.stage}, %,d of %,d".format(job.done, job.total)
                     else -> "Getting photos ready"
                 },
@@ -344,7 +344,7 @@ private fun PlacePrompt(allow: () -> Unit) {
     Box(Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.m).clip(Corners.Card).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         ListRow(
             "Find your trips",
-            subtitle = "Uses photo places, never live GPS",
+            subtitle = "Uses the location saved in photos",
             leading = { RowIcon(Icons.Outlined.Place) },
             trailing = { SelectsButton("Allow", allow, kind = ButtonKind.Secondary, size = ButtonSize.S) },
         )
@@ -572,7 +572,7 @@ private fun Starting(stage: String?) {
             modifier = Modifier.padding(horizontal = Space.Gutter),
         )
         Text(
-            "Everything stays on this phone.",
+            "Photos stay on this phone.",
             style = Selects.type.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, bottom = Space.m),

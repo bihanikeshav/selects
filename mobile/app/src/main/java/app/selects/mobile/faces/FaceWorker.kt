@@ -279,17 +279,30 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             }
 
         /** Runs clustering over every stored face and saves the result. */
+        @Synchronized
         fun cluster(store: FaceStore, refine: Boolean) {
             val all = store.clusterFaces()
-            val people = store.people(all = true).map { ClusterPerson(it.id, it.named || it.isMe || it.kind != null) }
-            val input = clusterInput(all)
-            val result = FaceClustering.cluster(input, people, refine)
+            // Strangers are many people under one entry: it looks like nobody, and draws nobody in.
+            val strangers = store.strangers()
+            val people = store.people(all = true).filter { it.id != strangers }.map { ClusterPerson(it.id, it.named || it.isMe || it.kind != null) }
+            fun grouped(faces: List<Face>) = clusterInput(faces).filter { strangers == null || it.personId != strangers }
+            val input = grouped(all)
+            val result = FaceClustering.cluster(input, people, refine).without(store.refused(), all)
             if (result.assignments.isNotEmpty() || result.merges.isNotEmpty()) store.apply(result)
             if (refine) {
-                val after = clusterInput(store.clusterFaces())
+                val after = grouped(store.clusterFaces())
                 store.saveCentroids(FaceClustering.centroids(after))
                 store.setMeta(CLUSTER_KEY, CLUSTER_VERSION.toString())
             }
+        }
+
+        /** The owner said some faces are not someone ([refused]: face, person): they never go there by themselves. */
+        private fun ClusterResult.without(refused: Set<Pair<Long, Long>>, faces: List<Face>): ClusterResult {
+            if (refused.isEmpty()) return this
+            val now = faces.associate { it.id to it.personId }
+            val kept = HashMap<Long, Long?>()
+            for ((face, to) in assignments) if (to == null || (face to to) !in refused) kept[face] = to else if (now[face] != null) kept[face] = null
+            return copy(assignments = kept, merges = merges.filter { (keep, drop) -> faces.none { it.personId == drop && (it.id to keep) in refused } })
         }
 
         /** True when faces were grouped by an older version of the grouping and should be regrouped. */

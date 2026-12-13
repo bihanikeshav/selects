@@ -48,7 +48,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         val cuts = inputData.getString(CUT)?.let { Replacements.decodeCut(it) }
         val to = ShrinkTo(inputData.getInt(SHORT, 720), inputData.getInt(BITRATE, ShrinkTo.P720.bitrate), inputData.getBoolean(FPS30, false))
         if (ids.isEmpty()) return Result.success()
-        val title = if (cuts != null) "Keeping the good part" else "Shrinking videos"
+        val title = if (cuts != null) "Cutting video" else "Shrinking videos"
         var foreground = tryForeground(Work.progress(applicationContext, title, 0, ids.size, Work.VIDEO_NOTIFICATION))
         val log = withContext(Dispatchers.IO) {
             // Half-made copies of a job that was cut short.
@@ -259,7 +259,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                 val copied =
                     runCatching {
                             resolver.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o) } } ?: error("no stream")
-                            GallerySave.finish(context, uri)
+                            GallerySave.finish(context, uri, GalleryDates.of(context, video.uri.toUri()))
                         }
                         .isSuccess
                 if (copied) return uri
@@ -299,6 +299,8 @@ object Replacements {
         val fromMs: Long = 0,
         val toMs: Long = 0,
         val durationMs: Long = 0,
+        /** When the original was photographed or filmed, looked up when shown; 0 when not known. */
+        val taken: Long = 0,
     ) {
         /** Videos and photos are numbered apart, so the same number can be one of each. */
         val key: String
@@ -361,6 +363,15 @@ object Replacements {
             if (!d.isVideo && json.optJSONObject("${d.original}")?.let { !isVideo(it.optString("kind", VIDEO)) } == true) json.remove("${d.original}")
         }
         JobLog.writeWhole(File(context.filesDir, FILE), json.toString())
+    }
+
+    private fun choices(context: Context) = context.getSharedPreferences("replacements", Context.MODE_PRIVATE)
+
+    /** Videos (MediaStore ids) the owner wanted as they are after seeing a smaller copy. */
+    fun keptOriginals(context: Context): Set<Long> = choices(context).getStringSet("kept", emptySet()).orEmpty().mapNotNullTo(HashSet()) { it.toLongOrNull() }
+
+    fun keepOriginals(context: Context, ids: Collection<Long>) {
+        if (ids.isNotEmpty()) choices(context).edit().putStringSet("kept", (keptOriginals(context) + ids).mapTo(HashSet()) { it.toString() }).apply()
     }
 
     private fun read(context: Context): JSONObject =

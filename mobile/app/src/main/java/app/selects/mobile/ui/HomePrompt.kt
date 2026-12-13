@@ -32,7 +32,7 @@ fun HomePrompt(openHomeTowns: () -> Unit) {
     if (dismissed) return
     Box(Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.m).clip(Corners.Card).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         ListRow(
-            "Set your home town for better trips",
+            "Set your home town",
             leading = { RowIcon(Icons.Outlined.Home) },
             trailing = {
                 SelectsIconButton(
