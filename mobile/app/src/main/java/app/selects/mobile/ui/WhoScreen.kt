@@ -243,7 +243,7 @@ private fun LazyListScope.faceRows(faces: List<NamelessCard>, ticked: Set<Long>,
                                     )
                                     .semantics { selected = on }
                             ) {
-                                FaceAvatar(n.photo, n.face, 96.dp, Modifier.alpha(if (!matching || on) 1f else 0.4f))
+                                FaceAvatar(n.photo, n.face, 96.dp, Modifier.alpha(if (!matching || on) 1f else 0.4f), close = true)
                             }
                             if (on) SelectionMark(Modifier.align(Alignment.TopEnd))
                         }
@@ -272,25 +272,38 @@ internal fun WhoSheet(
     meId: Long?,
     likely: List<Long>,
     dismiss: () -> Unit,
-    nobody: () -> Unit,
+    /** Null where somebody has to be chosen. */
+    nobody: (() -> Unit)?,
     /** Null where a new person cannot be added. */
     someoneNew: ((String) -> Unit)? = null,
     /** Shows the whole photo. */
     look: (() -> Unit)? = null,
+    title: String = "Who is this?",
+    /** Who this is taken to be now. */
+    now: String? = null,
     them: (Long) -> Unit,
 ) {
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(TextFieldValue("")) }
-    GlassSheet(onDismiss = dismiss, title = "Who is this?") {
+    GlassSheet(onDismiss = dismiss, title = title) {
+        if (photo != null && face != null)
+            Box(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), contentAlignment = Alignment.Center) {
+                RingedPhoto(photo, face, if (look == null) Modifier else Modifier.clickable(onClickLabel = "See the photo", onClick = look))
+            }
+        if (now != null)
+            Text(
+                "Now: $now",
+                style = Selects.type.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Space.Gutter, vertical = Space.xxs),
+            )
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-            FaceAvatar(photo, face, 72.dp, if (look == null) Modifier else Modifier.clip(Corners.Pill).clickable(onClickLabel = "See the photo", onClick = look))
-            Spacer(Modifier.weight(1f))
             if (someoneNew != null && !naming) SelectsButton("Someone new", { naming = true }, kind = ButtonKind.Secondary, size = ButtonSize.S)
-            SelectsButton("A stranger", nobody, kind = ButtonKind.Secondary, size = ButtonSize.S)
+            if (nobody != null) SelectsButton("Nobody I know", nobody, kind = ButtonKind.Secondary, size = ButtonSize.S)
         }
         if (look != null)
             Text(
-                "Tap the face to see the photo.",
+                "Tap the photo to enlarge it.",
                 style = Selects.type.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Space.Gutter, vertical = Space.xs),

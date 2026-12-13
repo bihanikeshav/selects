@@ -1056,6 +1056,30 @@ class ScreenshotTest {
         }
     }
 
+    /** Who a face is: the photo with that face ringed. */
+    @Test
+    fun whoIsThisOne() {
+        val cards = fixture().people.filter { it.face != null && it.cover != null }
+        reprime(cards.mapNotNull { it.cover })
+        shot("who-sheet") { app.selects.mobile.ui.WhoSheet(cards[0].cover, cards[0].face, cards.drop(1), null, emptyList(), {}, {}, {}, {}) {} }
+    }
+
+    @Test
+    fun peopleInAPhoto() {
+        val cards = fixture().people.filter { it.face != null && it.cover != null }
+        val photo = cards[0].cover!!.copy(source = "gallery")
+        reprime(cards.mapNotNull { it.cover })
+        val here = listOf(app.selects.mobile.ui.InPhoto(cards[0].face, cards[0].person.id, "You"), app.selects.mobile.ui.InPhoto(cards[0].face!!.copy(id = 77, x = .1f), null, "No name"), app.selects.mobile.ui.InPhoto(null, cards[1].person.id, "Palak"))
+        val added = mutableListOf<Long>()
+        val who = app.selects.mobile.ui.PhotoWho(cards, cards[0].person.id, { here }, { _, _ -> }, { _, _ -> }, {}, { _, id -> added += id }, { _, _ -> }, {})
+        shot("photo-people-button") { Viewer(listOf(photo), 0, {}, who = who) { _, _ -> } }
+        compose.onNodeWithContentDescription("People in this photo").performClick()
+        repeat(10) { compose.mainClock.advanceTimeBy(100) }
+        shootNow("photo-people")
+        compose.onNodeWithText("Tap to name").assertExists()
+        compose.onNodeWithText("Added by you").assertExists()
+    }
+
     @Test fun whoGuess() = whoShot("who-guess", true)
 
     @Test @Config(qualifiers = "+night") fun whoRest() = whoShot("who-rest", false)

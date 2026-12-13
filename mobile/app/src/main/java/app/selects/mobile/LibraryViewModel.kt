@@ -5,6 +5,7 @@ import app.selects.mobile.ml.ModelStore
 import app.selects.mobile.ml.Taste
 import app.selects.mobile.ml.LearnedTaste
 import app.selects.mobile.ml.SmartsWorker
+import app.selects.mobile.ui.PhotoWho
 import app.selects.mobile.faces.FaceStore
 import app.selects.mobile.faces.ArtPeople
 import app.selects.mobile.faces.Person as FacePerson
@@ -1466,6 +1467,32 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 }
             },
         )
+
+    /** Who is in one photo, for the viewer. */
+    fun photoWho(state: UiState): PhotoWho? {
+        if (!state.peopleLoaded) return null
+        suspend fun say(write: () -> Unit) {
+            namedSome = true
+            naming.withLock {
+                takeBack = null
+                withContext(Dispatchers.IO) { runCatching(write) }.onFailure { message("Not saved. Try again.") }
+            }
+        }
+        return PhotoWho(
+            state.people,
+            state.meId.takeIf { state.meConfirmed },
+            load = { photo -> naming.withLock { withContext(Dispatchers.IO) { runCatching { Faces.inPhoto(app, photo.id) }.getOrDefault(emptyList()) } } },
+            them = { face, id -> say { Faces.place(app, listOf(face.id), id) } },
+            someoneNew = { face, name ->
+                say { Faces.placeNew(app, listOf(face.id), name) }
+                loadPeople(art = false)
+            },
+            nobody = { face -> say { Faces.placeStrangers(app, listOf(face.id)) } },
+            add = { photo, id -> say { Faces.addTo(app, photo.id, id) } },
+            remove = { photo, id -> say { Faces.takeFrom(app, photo.id, id) } },
+            finished = ::doneNaming,
+        )
+    }
 
     /** Clear faces without a name. [again]: after answers, which first sort the rest anew. */
     suspend fun nameless(again: Boolean): List<NamelessCard> =

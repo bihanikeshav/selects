@@ -96,7 +96,7 @@ object Faces {
         val done = store.doneAmong(photoIds)
         val read = photoIds.filter { it in done }
         if (read.isEmpty()) return emptyMap()
-        val faces = store.faces(read)
+        val faces = store.faces(read, added = true)
         val people = store.people(all = true).associateBy { it.id }
         val me = store.me()?.first?.id
         return read.associateWith { id ->
@@ -111,7 +111,7 @@ object Faces {
                 hasMe = if (me == null) null else mine.isNotEmpty(),
                 eyesClosed = clear.count { (it.eyesClosed ?: 0f) >= CLOSED },
                 myEyesClosed = mine.mapNotNull { it.eyesClosed }.maxOrNull()?.let { it >= CLOSED },
-                boxes = list.map { FaceBox(it.id, it.personId, it.x, it.y, it.w, it.h, it.score, it.eyesClosed, it.px) },
+                boxes = list.filter { it.px > 0 }.map { FaceBox(it.id, it.personId, it.x, it.y, it.w, it.h, it.score, it.eyesClosed, it.px) },
             )
         }
     }
@@ -159,6 +159,30 @@ object Faces {
 
     /** Says who [faceIds] are: someone known. */
     fun place(context: Context, faceIds: Collection<Long>, personId: Long) = FaceStore(context).use { it.place(faceIds, personId) }
+
+    /** Everyone in one photo, the largest face first, then those the owner added. Faces too small to tell are left out. */
+    fun inPhoto(context: Context, photoId: Long): List<app.selects.mobile.ui.InPhoto> =
+        FaceStore(context).use { store ->
+            val people = store.people(all = true).associateBy { it.id }
+            store.faces(listOf(photoId), added = true)[photoId].orEmpty().filter { it.px == 0 || it.px >= COUNT_PX }.map { f ->
+                // Grouped with one other photo at most: nobody the owner has seen on the People page.
+                val p = f.personId?.let(people::get)?.takeIf { it.known || it.kind != null || it.hidden }
+                val name =
+                    when {
+                        p == null -> "No name"
+                        p.isMe -> "You"
+                        p.kind == Person.STRANGER -> "Nobody you know"
+                        p.art -> "Statue or picture"
+                        else -> p.name
+                    }
+                app.selects.mobile.ui.InPhoto(f.takeIf { it.px > 0 }, p?.id, name)
+            }
+        }
+
+    /** Says someone is in a photo without pointing at a face, or takes that back. */
+    fun addTo(context: Context, photoId: Long, personId: Long) = FaceStore(context).use { it.addTo(photoId, personId) }
+
+    fun takeFrom(context: Context, photoId: Long, personId: Long) = FaceStore(context).use { it.takeFrom(photoId, personId) }
 
     fun placeNew(context: Context, faceIds: Collection<Long>, name: String) = FaceStore(context).use { it.placeNew(faceIds, name) }
 

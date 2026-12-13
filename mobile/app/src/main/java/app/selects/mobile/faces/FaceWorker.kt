@@ -40,7 +40,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    private class Pending(val id: Long, val uri: String, val modified: Long)
+    private class Pending(val id: Long, val uri: String, val modified: Long, val aspect: Double)
 
     /** A decoded photo; [found] and [foundLong] carry the thumbnail's faces into the sharper pass. */
     private class Prepared(
@@ -75,7 +75,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 if (faces.meta(CLOSER_KEY) == null) {
                     // Grouped first: many of them find their person without being read again.
                     if (outdated(faces)) cluster(faces, refine = true)
-                    faces.readAgain(faces.nameless().filter { it.stack == null }.flatMap { n -> n.faces.map { it.photoId } }.distinct())
+                    faces.readAgain(faces.nameless(worthAsking = false).filter { it.stack == null }.flatMap { n -> n.faces.map { it.photoId } }.distinct())
                     faces.setMeta(CLOSER_KEY, "1")
                 }
                 val done = faces.done()
@@ -140,12 +140,12 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val inFolders = "AND album_id IN (" + folders.joinToString(",") { DatabaseUtils.sqlEscapeString(it) } + ")"
         return store.readableDatabase
             .rawQuery(
-                "SELECT id,uri,modified FROM photos WHERE present=1 AND source='gallery' ${if (waiting) "" else "AND status='ready'"} $inFolders ORDER BY taken DESC,id DESC",
+                "SELECT id,uri,modified,aspect FROM photos WHERE present=1 AND source='gallery' ${if (waiting) "" else "AND status='ready'"} $inFolders ORDER BY taken DESC,id DESC",
                 null,
             )
             .use { c ->
                 val list = ArrayList<Pending>(c.count)
-                while (c.moveToNext()) list += Pending(c.getLong(0), c.getString(1), c.getLong(2))
+                while (c.moveToNext()) list += Pending(c.getLong(0), c.getString(1), c.getLong(2), c.getDouble(3))
                 list
             }
     }
@@ -192,6 +192,12 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     val bitmap = item.bitmap
                     if (bitmap == null) {
                         rows += PhotoFaces(item.photo.id, item.photo.modified, emptyList(), failed = true)
+                        continue
+                    }
+                    if (!item.detail && !sameShape(bitmap.width, bitmap.height, item.photo.aspect)) {
+                        // This small copy is cut or has bars: a place in it is another place in the photo.
+                        pipeline.stats[4]++
+                        load(item.photo, emptyList(), 1)
                         continue
                     }
                     var thumbFaces: List<Detection>? = null
@@ -263,9 +269,13 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val WEAK_SCORE = 0.6f
 
         /** Bump when the grouping changes: existing faces are then regrouped once. */
-        const val CLUSTER_VERSION = 3
+        const val CLUSTER_VERSION = 4
         private const val CLUSTER_KEY = "cluster_version"
         private const val CLOSER_KEY = "read_closer"
+
+        /** Some small copies show less than the photo, or have black bars. [aspect] is the photo's, 0 when not known. */
+        internal fun sameShape(width: Int, height: Int, aspect: Double): Boolean =
+            aspect <= 0 || height <= 0 || kotlin.math.abs(width / (height * aspect) - 1) <= 0.03
 
         fun good(f: Face) = f.px >= GOOD_PX && f.score >= GOOD_SCORE && f.yaw < GOOD_YAW
 
@@ -307,6 +317,8 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             if (refine) {
                 val after = grouped(store.clusterFaces())
                 store.saveCentroids(FaceClustering.centroids(after))
+                // After the average looks are saved: odd views must not change them.
+                store.applySameDay()
                 store.setMeta(CLUSTER_KEY, CLUSTER_VERSION.toString())
             }
         }

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material3.MaterialTheme
@@ -98,7 +99,7 @@ private val StripHeight = 52.dp
  * shrinks into its thumbnail so it is clear which one was open.
  */
 @Composable
-fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Photo) -> List<LookNote> = { emptyList() }, decide: (Photo, String) -> Unit) {
+fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Photo) -> List<LookNote> = { emptyList() }, who: PhotoWho? = null, decide: (Photo, String) -> Unit) {
     if (photos.isEmpty()) {
         LaunchedEffect(Unit) { back() }
         return
@@ -107,6 +108,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
     var chrome by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var showText by remember { mutableStateOf<String?>(null) }
+    var showWho by remember { mutableStateOf<Photo?>(null) }
     var showNotes by remember { mutableStateOf<List<LookNote>?>(null) }
     val strip = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
@@ -179,6 +181,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
                         back,
                         text?.let { t -> { showText = t } },
                         about.takeIf { it.isNotEmpty() }?.let { a -> { showNotes = a } },
+                        who?.takeIf { photo.source == "gallery" && !app.selects.mobile.MediaAccess.video(android.net.Uri.parse(photo.uri)) }?.let { { showWho = photo } },
                     )
                 }
                 AnimatedVisibility(
@@ -253,6 +256,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
         }
     }
     showText?.let { t -> TextSheet(t) { showText = null } }
+    showWho?.let { p -> who?.let { PhotoPeopleSheet(p, it) { showWho = null } } }
     showNotes?.let { n -> GlassSheet(onDismiss = { showNotes = null }, title = "Photo check") { NoteRows(n) } }
 }
 
@@ -262,15 +266,16 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
  * at the end if it has any.
  */
 @Composable
-private fun TopChrome(title: String, position: String, back: () -> Unit, openText: (() -> Unit)?, openNotes: (() -> Unit)?) {
+private fun TopChrome(title: String, position: String, back: () -> Unit, openText: (() -> Unit)?, openNotes: (() -> Unit)?, openWho: (() -> Unit)?) {
     Box(Modifier.fillMaxWidth().glass(RectangleShape, shadow = false, bottomEdgeOnly = true).statusBarsPadding().height(TopBarHeight)) {
         Row(Modifier.align(Alignment.CenterStart).padding(start = Space.xs)) { TopBarAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", back) }
-        Column(Modifier.align(Alignment.Center).padding(horizontal = if (openText != null && openNotes != null) 112.dp else 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.Center).padding(horizontal = (8 + 52 * listOfNotNull(openText, openNotes, openWho).size.coerceAtLeast(1)).dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = Selects.type.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(position, style = Selects.type.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         // The slot stays when there is no text, so the title never moves between photos.
         Row(Modifier.align(Alignment.CenterEnd).padding(end = Space.xs)) {
+            if (openWho != null) TopBarAction(Icons.Outlined.Group, "People in this photo", openWho)
             if (openText != null) TopBarAction(Icons.Outlined.Notes, "Text in this photo", openText)
             if (openNotes != null) TopBarAction(Icons.Outlined.Info, "Photo check", openNotes)
         }

@@ -138,13 +138,21 @@ private object AvatarSize {
     val Row = 48.dp
 }
 
-/** Where a face's round picture is cut, in a picture [w] by [h]: the face with some room around it. */
-internal fun faceSquare(face: Face, w: Int, h: Int): android.graphics.Rect {
-    val side = max(face.w * w, face.h * h) * 1.6f
-    val left = ((face.x + face.w / 2) * w - side / 2).roundToInt().coerceIn(0, w - 1)
-    val top = ((face.y + face.h / 2) * h - side / 2).roundToInt().coerceIn(0, h - 1)
-    val s = min(side.roundToInt(), min(w - left, h - top)).coerceAtLeast(1)
-    return android.graphics.Rect(left, top, left + s, top + s)
+/**
+ * Where a face's round picture is cut, in a picture [w] by [h]: the face in the middle, with some
+ * room around it. Near the edge of the photo there is less room; only then is the square moved
+ * inwards. [close]: hardly any room, so that somebody beside them is not in it too.
+ */
+internal fun faceSquare(face: Face, w: Int, h: Int, close: Boolean = false): android.graphics.Rect {
+    val x = (face.x + face.w / 2) * w
+    val y = (face.y + face.h / 2) * h
+    val long = max(face.w * w, face.h * h)
+    val least = long * 1.1f
+    val room = 2 * min(min(x, w - x), min(y, h - y))
+    val side = min(room, long * if (close) 1.2f else 1.6f).coerceAtLeast(least).roundToInt().coerceIn(1, min(w, h))
+    val left = (x - side / 2f).roundToInt().coerceIn(0, w - side)
+    val top = (y - side / 2f).roundToInt().coerceIn(0, h - side)
+    return android.graphics.Rect(left, top, left + side, top + side)
 }
 
 /**
@@ -152,11 +160,13 @@ internal fun faceSquare(face: Face, w: Int, h: Int): android.graphics.Rect {
  * small in it is then cut from the photo itself, or it would be a blur nobody can name.
  */
 @Composable
-fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifier) {
+fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifier, close: Boolean = false) {
     val context = LocalContext.current
     val wanted = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
-    var image by remember(face?.id) { mutableStateOf(face?.let { avatars.get(it.id) }) }
-    LaunchedEffect(face?.id, wanted) {
+    // One cache for both cuts of a face.
+    val key = face?.let { it.id * 2 + if (close) 1 else 0 } ?: -1L
+    var image by remember(key) { mutableStateOf(if (face == null) null else avatars.get(key)) }
+    LaunchedEffect(key, wanted) {
         if (photo == null || face == null) return@LaunchedEffect
         if (image == null)
             image =
@@ -164,18 +174,18 @@ fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifi
                     withContext(Dispatchers.Default) {
                         runCatching {
                                 val bitmap = thumb.asAndroidBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
-                                val at = faceSquare(face, bitmap.width, bitmap.height)
+                                val at = faceSquare(face, bitmap.width, bitmap.height, close)
                                 Bitmap.createBitmap(bitmap, at.left, at.top, at.width(), at.height()).asImageBitmap()
                             }
                             .getOrNull()
                     }
                 }
-        if ((image?.width ?: 0) < wanted * 3 / 4 && sharpest.get(face.id).let { it == null || it < wanted })
-            Images.part(context, photo, wanted) { w, h -> faceSquare(face, w, h) }?.let { sharp ->
-                sharpest.put(face.id, wanted)
+        if ((image?.width ?: 0) < wanted * 3 / 4 && sharpest.get(key).let { it == null || it < wanted })
+            Images.part(context, photo, wanted) { w, h -> faceSquare(face, w, h, close) }?.let { sharp ->
+                sharpest.put(key, wanted)
                 if (sharp.width > (image?.width ?: 0)) image = sharp
             }
-        image?.let { avatars.put(face.id, it) }
+        image?.let { avatars.put(key, it) }
     }
     Box(modifier.size(size).clip(Corners.Pill).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
