@@ -401,7 +401,7 @@ fun LongVideosScreen(
     var open by remember { mutableStateOf<Video?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
     PushedPage("Cut long videos", contentPadding, back) {
-        if (videos.isNotEmpty()) head(formatBytes(videos.sumOf { it.bytes }), "in %,d long video%s. Tap one to keep its best 15-30 s.".format(videos.size, s(videos.size)))
+        if (videos.isNotEmpty()) head(formatBytes(page.items.sumOf { it.bytes }), "in %,d long video%s. Tap one to keep its best 15-30 s.".format(page.items.size, s(page.items.size)))
         orderChips(page)
         if (videos.isEmpty())
             item(key = "empty") { EmptyState(Icons.Outlined.ContentCut, "No long videos", "Videos longer than a few minutes are listed here.") }

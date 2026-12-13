@@ -231,6 +231,9 @@ fun LazyListScope.intro(text: String?) {
     item(key = "intro") { PageIntro(text) }
 }
 
+/** A size such as "26 MB", which is never split over two lines. */
+private val SIZE = Regex("(\\d) ([KMGT]?B)\\b")
+
 /**
  * What a page holds, right under its title: [figure] in the large type Clean up uses, and [text]
  * going on from it in one sentence or two. [end] is a face or a photo beside it.
@@ -241,7 +244,7 @@ fun PageHead(figure: String, text: String, modifier: Modifier = Modifier, end: (
         Column(Modifier.weight(1f)) {
             Text(figure, style = Selects.type.numericDisplay, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                text,
+                text.replace(SIZE, "$1\u00A0$2"),
                 style = Selects.type.bodyMedium.copy(lineBreak = LineBreak.Heading),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = Space.xxs),

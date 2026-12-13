@@ -861,6 +861,10 @@ class ScreenshotTest {
 
     @Test @Config(fontScale = 1.3f) fun longTitleFontScale() = longTitle("long-title-font130")
 
+    @Test @Config(qualifiers = "+ar-ldrtl") fun longTitleRightToLeft() = longTitle("long-title-rtl")
+
+    @Test @Config(qualifiers = "+ar-ldrtl") fun longTitleRightToLeftScrolled() = longTitle("long-title-rtl-scrolled", 300f)
+
     @Test fun longTitleScrolled() = longTitle("long-title-scrolled", 300f)
 
     @Test

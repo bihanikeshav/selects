@@ -78,10 +78,12 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.ui.Corners
 import app.selects.mobile.ui.Motion
@@ -190,6 +192,9 @@ fun GlassTopBar(
 internal fun collapseFraction(scrolled: Float, travel: Float, minTravel: Float): Float =
     (scrolled / maxOf(travel, minTravel)).coerceIn(0f, 1f)
 
+/** A title is set no smaller than this share of its size. */
+private const val SMALLEST_TITLE = 0.5f
+
 /** The one visible title of a screen with a [LargeTitle]: drawn by the bar, transformed by scroll. */
 @Composable
 private fun BoxScope.CollapsingTitle(collapse: TitleCollapse, topInset: Dp, barWidth: Dp, besideButton: Boolean, actionsWidth: Int) {
@@ -199,8 +204,11 @@ private fun BoxScope.CollapsingTitle(collapse: TitleCollapse, topInset: Dp, barW
     // Docked, the title must clear two 48dp buttons on each side: cap its width so it fits at 20sp.
     val maxWidth = minOf(barWidth - Space.Gutter * 2, (barWidth - 104.dp * 2) / small)
     var width by remember { mutableIntStateOf(0) }
-    // Level with the buttons, a title too long for the room beside them (or in large type) is set smaller, never cut.
+    // Level with the buttons, a title too long for the room beside them (or in large type) is set smaller. Only one
+    // that would be too small to read, such as a very long name, is cut.
     val inRow = with(density) { collapse.restTop + Space.xxs.toPx() + line.toPx() / 2 - (topInset + TopBarHeight / 2).toPx() < 1.dp.toPx() }
+    val room = (barWidth - (if (besideButton) 60.dp else Space.Gutter) - maxOf(Space.Gutter, with(density) { actionsWidth.toDp() })).coerceAtLeast(48.dp)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Text(
         collapse.text,
         style = Selects.type.headlineMedium,
@@ -209,7 +217,7 @@ private fun BoxScope.CollapsingTitle(collapse: TitleCollapse, topInset: Dp, barW
         overflow = TextOverflow.Ellipsis,
         modifier =
             Modifier.align(Alignment.CenterStart)
-                .then(if (inRow) Modifier.wrapContentWidth(Alignment.Start, unbounded = true) else Modifier.widthIn(max = maxWidth))
+                .then(if (inRow) Modifier.wrapContentWidth(Alignment.Start, unbounded = true).widthIn(max = room / SMALLEST_TITLE) else Modifier.widthIn(max = maxWidth))
                 .onSizeChanged { width = it.width }
                 .clearAndSetSemantics {}
                 .graphicsLayer {
@@ -217,17 +225,16 @@ private fun BoxScope.CollapsingTitle(collapse: TitleCollapse, topInset: Dp, barW
                         // Where the title's centre line rests, relative to the row's centre line.
                         val rest = collapse.restTop + Space.xxs.toPx() + line.toPx() / 2 - (topInset + TopBarHeight / 2).toPx()
                         val f = collapseFraction(collapse.scrolled, rest, 40.dp.toPx())
-                        val room = barWidth.toPx() - (if (besideButton) 60.dp else Space.Gutter).toPx() - maxOf(Space.Gutter.toPx(), actionsWidth.toFloat())
-                        val fit = if (inRow && width > room) (room / width).coerceAtLeast(0.5f) else 1f
+                        val fit = if (inRow && width > room.toPx()) room.toPx() / width else 1f
                         val scale = fit * (1f + (small - 1f) * f)
-                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
                         scaleX = scale
                         scaleY = scale
                         // A tab root's title already sits in the bar's row: it only shrinks, in place,
                         // and makes room when a button (Cancel) appears before it.
                         val startX = (if (inRow && besideButton) 60.dp else Space.Gutter).toPx()
                         val centreX = if (inRow) startX else (barWidth.toPx() - width * scale) / 2
-                        translationX = startX + (centreX - startX) * f
+                        translationX = (startX + (centreX - startX) * f) * if (rtl) -1 else 1
                         // Rides up with the content, then pins on the row's centre line.
                         translationY = (rest - collapse.scrolled).coerceAtLeast(0f)
                     }
