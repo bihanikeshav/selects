@@ -75,7 +75,7 @@ fun ModelsScreen(contentPadding: PaddingValues, back: () -> Unit, model: ModelsV
     ) { inner ->
         LazyColumn(state = list, contentPadding = inner, modifier = Modifier.fillMaxSize()) {
             item(key = "title") { LargeTitle("Models & health") }
-            intro("On-device models, where they run and how fast.")
+            intro("Models on this phone and their speed.")
             item(key = "source-head") { SectionHeader("Model list", top = Space.l) }
             item(key = "source") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter)) {

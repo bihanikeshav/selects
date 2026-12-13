@@ -107,7 +107,7 @@ fun BurstScreen(
         index++
     }
     if (keeping)
-        KeepAllSheet(stack.photos.size, smaller, "The one on screen stays", { keeping = false }, ::keepThemAll) {
+        KeepAllSheet(stack.photos.size, smaller, "The photo on screen stays", { keeping = false }, ::keepThemAll) {
             shrink?.invoke(smaller)
             keepThemAll()
         }
@@ -236,8 +236,8 @@ private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.Phot
 internal fun KeepAllSheet(count: Int, takes: List<Photo>, stays: String, dismiss: () -> Unit, full: () -> Unit, smaller: () -> Unit) {
     app.selects.mobile.ui.design.GlassSheet(onDismiss = dismiss, title = "Keep all %,d?".format(count)) {
         app.selects.mobile.ui.design.SheetText(
-            "%s at full quality. The other%s can be saved at the same resolution in about half the space: ~%s less. ".format(stays, if (count == 2) "" else "s", formatBytes(app.selects.mobile.PhotoShrink.saving(takes))) +
-                "The extra brightness of HDR and the clips of motion photos are not copied.\n\nYou compare them before any original goes."
+            "%s at full quality. The other%s can be made smaller at the same resolution. Saves about %s.\n\n".format(stays, if (count == 2) "" else "s", formatBytes(app.selects.mobile.PhotoShrink.saving(takes))) +
+                "HDR brightness and motion photo clips are not copied. The originals stay until you clear them."
         )
         app.selects.mobile.ui.design.SheetButtons("Full size", full, "Make smaller", onConfirm = smaller)
     }
@@ -358,18 +358,18 @@ internal fun StackWalkScreen(
             contentPadding,
             topBar = { GlassTopBar("All %,d seen".format(walk.stacks.size), topInset = topInset, scrolledUnder = false, showTitle = true, navigation = { update(walk.back()) }) },
             actionBar = {
-                if (queued.isEmpty()) SummaryActionBar("Nothing to clear", "Every take stays", "Done") { update(walk.back()) }
+                if (queued.isEmpty()) SummaryActionBar("Nothing to clear", "All photos stay", "Done") { update(walk.back()) }
                 else SummaryActionBar("Clearing %,d takes · %s".format(queued.size, formatBytes(bytes)), "Restore within 30 days", "Clear") { confirm(queued) }
             },
         ) { inner ->
             Column(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding() + Space.l)) {
                 EmptyState(
                     Icons.Outlined.TaskAlt,
-                    if (queued.isEmpty()) "Everything kept" else "Best of %,d %s stays".format(stacks, if (stacks == 1) "stack" else "stacks"),
+                    if (queued.isEmpty()) "All photos kept" else "Best of %,d %s stays".format(stacks, if (stacks == 1) "stack" else "stacks"),
                     when {
-                        walk.keptAll.isEmpty() -> "Only the other takes go."
-                        walk.keptAll.size == 1 -> "One stack kept whole, not suggested again."
-                        else -> "%,d stacks kept whole, not suggested again.".format(walk.keptAll.size)
+                        walk.keptAll.isEmpty() -> "The other photos are cleared."
+                        walk.keptAll.size == 1 -> "1 burst kept. It is not suggested again."
+                        else -> "%,d bursts kept. They are not suggested again.".format(walk.keptAll.size)
                     },
                 )
             }

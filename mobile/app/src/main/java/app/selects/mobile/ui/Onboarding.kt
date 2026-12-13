@@ -49,7 +49,7 @@ fun Onboarding(step: OnboardingStep, allow: () -> Unit, openSettings: () -> Unit
         Image(painterResource(R.drawable.selects_mark), contentDescription = null, modifier = Modifier.size(Space.xxl))
         Text("Your trips,\nsorted.", style = Selects.type.displayLarge, color = scheme.onSurface, modifier = Modifier.padding(top = Space.l))
         Text(
-            "Selects turns your camera roll into albums by trip and month, and finds photos you can clear. Your photos never leave your phone.",
+            "Selects sorts your photos by trip and month, and finds photos you can clear. Photos stay on this phone.",
             style = Selects.type.bodyLarge,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(top = Space.s),

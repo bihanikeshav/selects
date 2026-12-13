@@ -137,17 +137,17 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
             SpaceRow(
                 Icons.Outlined.Compress,
                 "%,d smaller cop%s ready".format(space.replaced.size, if (space.replaced.size == 1) "y is" else "ies are"),
-                if (cuts > 0) "Check each original first · %,d cut".format(cuts) else "Check each original first",
+                if (cuts > 0) "Compare with the originals · %,d cut".format(cuts) else "Compare with the originals",
                 space.replaced.sumOf { it.saved },
             ) { open(SPACE_REPLACED) }
         }
     if (space.late.isNotEmpty())
         item(key = "space-late") {
-            SpaceRow(Icons.Outlined.History, "Fix dates for Instagram", "%,d smaller cop%s shown as new".format(space.late.size, if (space.late.size == 1) "y" else "ies"), null) { open(SPACE_DATES) }
+            SpaceRow(Icons.Outlined.History, "Fix dates for Instagram", "%,d smaller cop%s in the wrong order".format(space.late.size, if (space.late.size == 1) "y" else "ies"), null) { open(SPACE_DATES) }
         }
     if (!space.videoAccess)
         item(key = "space-access") {
-            SpaceRow(Icons.Outlined.VideoLibrary, "Videos", "Allow access to find the big ones", null) { askVideos() }
+            SpaceRow(Icons.Outlined.VideoLibrary, "Videos", "Allow access to videos", null) { askVideos() }
         }
     if (space.bigVideos.isNotEmpty())
         item(key = "space-videos") {
@@ -155,7 +155,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
         }
     if (space.longVideos.isNotEmpty())
         item(key = "space-long") {
-            SpaceRow(Icons.Outlined.ContentCut, "Keep the good part", "%,d long videos · cut to 15-30 s".format(space.longVideos.size), null) { open(SPACE_LONG) }
+            SpaceRow(Icons.Outlined.ContentCut, "Cut long videos", "%,d videos · keep 15-30 s of each".format(space.longVideos.size), null) { open(SPACE_LONG) }
         }
     if (space.rawCopies.isNotEmpty())
         item(key = "space-rawcopies") {
@@ -245,7 +245,7 @@ fun BigVideosScreen(
         back,
         actionBar = {
             SummaryActionBar(
-                title = if (chosen.isEmpty()) "Nothing ticked yet" else "Could free ~" + formatBytes(chosen.sumOf { Videos.saving(it, to) }),
+                title = if (chosen.isEmpty()) "Nothing ticked" else "Could free ~" + formatBytes(chosen.sumOf { Videos.saving(it, to) }),
                 detail = if (chosen.isEmpty()) "Tick the videos to shrink" else "%,d video%s · %s".format(chosen.size, s(chosen.size), minutes(chosen.sumOf { Videos.seconds(it) })),
                 button = "Shrink",
                 enabled = chosen.isNotEmpty(),
@@ -255,7 +255,7 @@ fun BigVideosScreen(
             }
         },
     ) {
-        intro("Only the size changes. The originals stay.")
+        intro("Makes smaller copies. The originals stay until you clear them.")
         item(key = "filters") {
             Column(Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 SegmentedControl(AGES.map { it.first }, age, { age = it }, Modifier.fillMaxWidth())
@@ -274,7 +274,7 @@ fun BigVideosScreen(
             )
         }
         if (shown.isEmpty())
-            item(key = "empty") { EmptyState(Icons.Outlined.VideoLibrary, "Nothing to shrink here", "No video in this range gets much smaller.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.VideoLibrary, "Nothing to shrink here", "No videos here can be made much smaller.") }
         val rows: Rows<Video> = { some ->
             items(some, key = { it.id }) { v ->
                 val on = v.id !in kept
@@ -404,12 +404,12 @@ fun LongVideosScreen(
     val page = rememberTripPage("long", videos, trips, listOf(Order.LARGEST, Order.TRIP, Order.NEWEST), { it.taken }, { it.bytes })
     var open by remember { mutableStateOf<Video?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
-    PushedPage("Keep the good part", contentPadding, back) {
-        intro("The best 15-30 s of each, as a new clip.")
+    PushedPage("Cut long videos", contentPadding, back) {
+        intro("Saves 15-30 s of a video as a new file.")
         orderChips(page)
         if (!page.byTrip) item(key = "head") { SectionHeader("Long videos", count = videos.size, top = Space.l) }
         if (videos.isEmpty())
-            item(key = "empty") { EmptyState(Icons.Outlined.ContentCut, "No long videos", "Videos over a few minutes show up here.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.ContentCut, "No long videos", "Videos longer than a few minutes are listed here.") }
         val rows: Rows<Video> = { some ->
             items(some, key = { it.id }) { v ->
                 ListRow(
@@ -424,7 +424,7 @@ fun LongVideosScreen(
     }
     playing?.let { v ->
         VideoPlayer(v, dismiss = { playing = null }) {
-            SelectsButton("Find the good part", { playing = null; open = v }, kind = ButtonKind.Secondary, size = ButtonSize.S)
+            SelectsButton("Choose part", { playing = null; open = v }, kind = ButtonKind.Secondary, size = ButtonSize.S)
         }
     }
     open?.let { v -> GoodPartSheet(v, find, dismiss = { open = null }) { from, to -> keep(v, from, to); open = null } }
@@ -451,7 +451,7 @@ internal fun GoodPartSheet(
     val from = (range.start * video.durationMs).toLong()
     val to = (range.endInclusive * video.durationMs).toLong()
     val colors = Selects.colors
-    GlassSheet(onDismiss = dismiss, title = "The good part") {
+    GlassSheet(onDismiss = dismiss, title = "Part to keep") {
         Box(
             Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xs).fillMaxWidth().aspectRatio(16f / 9f).clip(Corners.Card).background(MaterialTheme.colorScheme.scrim),
             contentAlignment = Alignment.Center,
@@ -459,7 +459,7 @@ internal fun GoodPartSheet(
             if (looking)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(Modifier.size(Space.l), color = colors.onPhoto, strokeWidth = 2.dp)
-                    Text("Finding its best moment…", style = Selects.type.labelMedium, color = colors.onPhoto, maxLines = 1, modifier = Modifier.padding(top = Space.xs))
+                    Text("Finding the best part", style = Selects.type.labelMedium, color = colors.onPhoto, maxLines = 1, modifier = Modifier.padding(top = Space.xs))
                 }
             else ClipPlayer(video, from, to)
         }
@@ -553,16 +553,16 @@ fun RawScreen(
                     SummaryActionBar(
                         title =
                             when {
-                                chosen.isEmpty() -> "Nothing ticked yet"
+                                chosen.isEmpty() -> "Nothing ticked"
                                 copies -> "%,d RAW%s going · %s".format(chosen.size, s(chosen.size), formatBytes(chosen.sumOf { it.bytes }))
                                 else -> "Could free ~" + formatBytes(Raws.saving(chosen))
                             },
                         detail =
                             when {
-                                chosen.isEmpty() && copies -> "Tick the RAWs you won't edit"
-                                chosen.isEmpty() -> "Tick the ones to save as JPEG"
+                                chosen.isEmpty() && copies -> "Tick RAW files to clear"
+                                chosen.isEmpty() -> "Tick RAW files to save as JPEG"
                                 copies -> TRASH_LINE
-                                else -> "%,d RAW%s · the RAWs stay for now".format(chosen.size, s(chosen.size))
+                                else -> "%,d RAW%s · originals stay".format(chosen.size, s(chosen.size))
                             },
                         button = if (copies) "Clear" else "Save as JPEG",
                         enabled = chosen.isNotEmpty(),
@@ -574,11 +574,11 @@ fun RawScreen(
             },
     ) {
         intro(
-            if (copies) "Each has a matching JPEG. The JPEG stays."
-            else "Saved as JPEG first. The RAW stays until cleared."
+            if (copies) "Each has a JPEG. The JPEG stays."
+            else "Saves a JPEG. The RAW file stays until you clear it."
         )
         if (photos.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.Camera, "No RAW files here", "Nothing of this kind is left.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.Camera, "No RAW files here", "No files left.") }
             return@PushedPage
         }
         orderChips(page)
@@ -673,9 +673,9 @@ fun ClearedScreen(
                 }
             },
     ) {
-        intro("Hidden on your phone for 30 days, in case you want them back. They take up space until then, or until you delete them here.")
+        intro("Files stay here for 30 days, then Android deletes them. They use space until then.")
         if (cleared.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.RestoreFromTrash, "Nothing here", "What Selects clears waits here for 30 days.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.RestoreFromTrash, "Nothing here", "Cleared files stay here for 30 days.") }
             return@PushedPage
         }
         orderChips(page)
@@ -774,9 +774,9 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
                 }
             },
     ) {
-        intro("Tap one to compare. Clear the original to save space, or keep it and delete the copy.")
+        intro("Tap to compare. Clear removes the original. Keep removes the copy.")
         if (items.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.Compress, "Nothing waiting", "Smaller copies show up here once they are made.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.Compress, "Nothing waiting", "Finished copies are listed here.") }
             return@PushedPage
         }
         orderChips(page)
@@ -791,7 +791,7 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
                     top = Space.l,
                 )
             }
-            item(key = "whole-note") { Note("The copy has all of it, just smaller.") }
+            item(key = "whole-note") { Note("Full length, smaller file.") }
             val rows: Rows<Replacements.Done> = { some ->
                 items(some, key = { "w" + it.key }) { r -> ReplacedRow(r, r.key in picked, { comparing = r.key }) { flip(r) } }
             }
@@ -801,7 +801,7 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
         }
         if (cuts.isNotEmpty()) {
             item(key = "cuts-head") { SectionHeader("Cuts", count = cuts.size, top = if (whole.isEmpty()) Space.l else Space.Section) }
-            item(key = "cuts-note") { Note("Only your chosen part was kept.") }
+            item(key = "cuts-note") { Note("Only the chosen part was saved.") }
             items(cuts, key = { "c" + it.key }) { r -> ReplacedRow(r, r.key in picked, { comparing = r.key }) { flip(r) } }
         }
     }
@@ -813,8 +813,8 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
         val cut = chosen.any { it.isCut }
         GlassSheet(onDismiss = { confirmKeep = false }, title = "Keep %,d original%s?".format(n, s(n))) {
             SheetText(
-                (if (n == 1) "Its smaller copy is deleted for good. The original stays as it is." else "Their smaller copies are deleted for good. The originals stay as they are.") +
-                    if (cut) " That includes the parts you cut out." else ""
+                (if (n == 1) "Deletes the smaller copy permanently. The original is not changed." else "Deletes the smaller copies permanently. The originals are not changed.") +
+                    if (cut) " This includes cut videos." else ""
             )
             SheetButtons("Cancel", { confirmKeep = false }, if (n == 1) "Delete copy" else "Delete copies") {
                 confirmKeep = false
@@ -868,7 +868,7 @@ fun ProtectedScreen(photos: List<Photo>, contentPadding: PaddingValues, back: ()
     var picked by remember { mutableStateOf(emptySet<Long>()) }
     val chosen = photos.filter { it.id in picked }
     PushedPage(
-        "Never suggested",
+        "Protected photos",
         contentPadding,
         back,
         actionBar =
@@ -877,7 +877,7 @@ fun ProtectedScreen(photos: List<Photo>, contentPadding: PaddingValues, back: ()
                 {
                     SummaryActionBar(
                         title = if (chosen.isEmpty()) "Nothing chosen" else "Allow %,d again".format(chosen.size),
-                        detail = if (chosen.isEmpty()) "Tick any to let it be suggested" else "They can show up in Clean up",
+                        detail = if (chosen.isEmpty()) "Tick photos to allow" else "Clean up can suggest them",
                         button = "Allow",
                         enabled = chosen.isNotEmpty(),
                     ) {
@@ -887,9 +887,9 @@ fun ProtectedScreen(photos: List<Photo>, contentPadding: PaddingValues, back: ()
                 }
             },
     ) {
-        intro("Kept out of Clean up. Never suggested.")
+        intro("Clean up does not suggest these.")
         if (photos.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.Shield, "Nothing kept out", "Untick a photo in any pile and it stays out.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.Shield, "No protected photos", "Untick a photo in Clean up to protect it.") }
             return@PushedPage
         }
         item(key = "head") { SectionHeader("Keeping", count = photos.size, top = Space.l) }

@@ -302,7 +302,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         if (failed > 0 && failed != lastFailed) message("%,d video%s could not be made smaller and stay%s as before".format(failed, if (failed == 1) "" else "s", if (failed == 1) "s" else ""))
                         lastFailed = failed
                         val left = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(PhotoShrinkWorker.LEFT, 0) }
-                        if (left > 0 && left != lastLeft) message("%,d photo%s as before: no smaller copy worth having".format(left, if (left == 1) " stays" else "s stay"))
+                        if (left > 0 && left != lastLeft) message("%,d photo%s not changed. No clear saving.".format(left, if (left == 1) " stays" else "s stay"))
                         lastLeft = left
                     }
                 }
@@ -780,7 +780,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun keepPart(video: Video, fromMs: Long, toMs: Long) {
         VideoShrinkWorker.trim(app, video.id, fromMs, toMs)
-        message("Saving the part you chose as a new video")
+        message("Saving the part as a new video")
     }
 
     suspend fun findMoment(video: Video): VideoMoments.Moment? = withContext(Dispatchers.Default) { VideoMoments.find(app, video) }
@@ -864,7 +864,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      */
     suspend fun trashReplacedRequest(chosen: Set<String>): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) {
-            message("Moving originals to trash needs Android 11 or later. Delete them in your gallery app.")
+            message("Needs Android 11 or later. Delete them in your gallery app.")
             return null
         }
         val all = state.value.space.replaced
@@ -926,7 +926,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             else
                 runCatching { IntentSenderRequest.Builder(MediaStore.createDeleteRequest(app.contentResolver, left.take(500).map { Uri.parse(it.copy) }).intentSender).build() }.getOrNull()
         if (request == null) copiesDropped()
-        if (batch.size < all.count { it.key in chosen }) message("Some originals could not be read, so their copies stay")
+        if (batch.size < all.count { it.key in chosen }) message("Some originals could not be read. Their copies stay.")
         return request
     }
 
@@ -1564,7 +1564,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun changeTaste(change: () -> Unit): Boolean {
         val ok = lock.withLock { withContext(Dispatchers.Default) { runCatching(change).isSuccess } }
-        if (!ok) message("Your taste could not be saved. Undo brings it back as it was.")
+        if (!ok) message("Your choices could not be saved. Use Undo.")
         refresh(force = true)
         return ok
     }
@@ -1680,7 +1680,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     suspend fun trashRequest(selected: Set<Long>, scope: CleanupScope): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) {
-            message("Moving photos to trash needs Android 11 or later. Delete them in your gallery app.")
+            message("Needs Android 11 or later. Delete them in your gallery app.")
             return null
         }
         val groups = (if (scope == CleanupScope.DEEP) state.value.deepCleanup else state.value.albumCleanup) + state.value.storyPiles
@@ -1729,7 +1729,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      */
     suspend fun trashPhotosRequest(photos: List<Photo>, suggested: Boolean = false): IntentSenderRequest? {
         if (Build.VERSION.SDK_INT < 30) {
-            message("Moving photos to trash needs Android 11 or later. Delete them in your gallery app.")
+            message("Needs Android 11 or later. Delete them in your gallery app.")
             return null
         }
         val kept = keptNow(photos)

@@ -69,7 +69,7 @@ fun SettingsScreen(
     openHomeTowns: () -> Unit,
     openAdvanced: () -> Unit,
     changed: () -> Unit,
-    /** "Teach it your taste" across the latest trips. */
+    /** "Set your taste" across the latest trips. */
     teach: (() -> Unit)? = null,
     liked: () -> Unit = {},
     clearTaste: () -> Unit = {},
@@ -127,12 +127,12 @@ fun SettingsScreen(
                             modifier = Modifier.padding(top = Space.xs),
                         )
                     }
-                    Toggle("Keep artistic motion blur", "Never flags panning or long exposures as weak", blur) {
+                    Toggle("Keep artistic motion blur", "Does not mark motion blur as weak", blur) {
                         blur = it
                         AppSettings.setKeepMotionBlur(context, it)
                         changed()
                     }
-                    Toggle("Your eyes open comes first", "In group shots, you over friends", eyes) {
+                    Toggle("Check your eyes first", "In group photos, your open eyes count most", eyes) {
                         eyes = it
                         AppSettings.setMyEyesFirst(context, it)
                         changed()
@@ -143,9 +143,9 @@ fun SettingsScreen(
                 item(key = "taste-head") { SectionHeader("Your taste") }
                 item(key = "taste") {
                     InsetGroup {
-                        ListRow("Teach it your taste", subtitle = "Tap the photos you like", link = true, onClick = teach)
-                        ListRow("Photos you like", subtitle = "What Best is learned from", trailing = { RowChevron() }, onClick = liked)
-                        ListRow("Clear your taste", subtitle = "Start again from nothing", onClick = { clearing = true })
+                        ListRow("Set your taste", subtitle = "Choose photos you like", link = true, onClick = teach)
+                        ListRow("Photos you like", subtitle = "Used to choose Best", trailing = { RowChevron() }, onClick = liked)
+                        ListRow("Clear your taste", subtitle = "Deletes all your choices", onClick = { clearing = true })
                     }
                 }
             }
@@ -164,7 +164,7 @@ fun SettingsScreen(
                             Modifier.fillMaxWidth().padding(top = Space.s),
                         )
                     }
-                    Toggle("Reduce transparency", "Solid bars instead of frosted glass", Appearance.reduceTransparency) {
+                    Toggle("Reduce transparency", "Uses solid bars", Appearance.reduceTransparency) {
                         Appearance.reduceTransparency = it
                         AppSettings.setReduceTransparency(context, it)
                     }
@@ -243,14 +243,14 @@ private fun PhotoSmarts(model: ModelsViewModel = viewModel()) {
     val done = rows.sumOf { if (it.status == ModelStatus.READY) it.spec.bytes else it.done }
     val (title, detail, action) =
         when {
-            rows.isEmpty() && ui.checking -> Triple("Getting AI photo picking ready", "One moment", null)
+            rows.isEmpty() && ui.checking -> Triple("Preparing photo picking", "One moment", null)
             // The technical reason (host, exception) stays in Advanced; here it is plain words.
             rows.isEmpty() -> Triple("Couldn't download models", "Check your connection", "Try again")
-            downloading.isNotEmpty() -> Triple("Downloading AI photo picking", "${Formatter.formatShortFileSize(context, done)} of $size", null)
+            downloading.isNotEmpty() -> Triple("Downloading photo picking", "${Formatter.formatShortFileSize(context, done)} of $size", null)
             rows.any { it.status == ModelStatus.FAILED } -> Triple("Download stopped", "Resumes where it stopped", "Try again")
-            rows.all { it.status == ModelStatus.READY } -> Triple("AI photo picking is on", "Runs on this phone · $size", null)
-            rows.any { it.status == ModelStatus.UPDATE_AVAILABLE } -> Triple("Update ready", "Better picking · $size", "Update")
-            else -> Triple("Turn on AI photo picking", "Finds your best shots, on this phone · $size", "Download")
+            rows.all { it.status == ModelStatus.READY } -> Triple("Photo picking is on", "Runs on this phone · $size", null)
+            rows.any { it.status == ModelStatus.UPDATE_AVAILABLE } -> Triple("Update ready", "Update · $size", "Update")
+            else -> Triple("Turn on photo picking", "Chooses the best photos · $size", "Download")
         }
     InsetGroup {
         ListRow(

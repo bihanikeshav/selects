@@ -495,7 +495,7 @@ fun StoryScreen(
             val shown = slides
             if (shown != null && shown.isEmpty())
                 item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
-                    EmptyState(Icons.Outlined.Slideshow, "No frames yet", "This trip has no photos to pick from.", Modifier.bleed())
+                    EmptyState(Icons.Outlined.Slideshow, "No frames yet", "This trip has no photos to use.", Modifier.bleed())
                 }
             else
                 items(shown?.size ?: count, key = { "frame$it" }) { i ->
@@ -683,7 +683,7 @@ private const val SuggestedClips = 4
 private val ClipTile = 88.dp
 
 private fun reelSummary(slides: List<Slide>, seconds: Int): String {
-    if (slides.isEmpty()) return "Your trip as one video."
+    if (slides.isEmpty()) return "A video of the trip."
     val clips = slides.count { it is Slide.Clip }
     val photos = slides.size - clips
     val length = duration(Reels.timing(slides, seconds * 1000L).sum())
@@ -700,7 +700,7 @@ private object PostSettings {
 }
 
 private fun summary(picks: List<StoryPick>): String {
-    if (picks.isEmpty()) return "Picking one frame per moment, in trip order."
+    if (picks.isEmpty()) return "Choosing one photo per moment."
     val places = picks.mapNotNull { it.caption.substringAfter(", ", "").ifBlank { null } }.distinct().size
     val people = picks.count { it.role == PickRole.PEOPLE }
     val views = picks.count { it.role == PickRole.VIEW }
@@ -709,8 +709,8 @@ private fun summary(picks: List<StoryPick>): String {
         if (views > 0) add("$views views")
         if (people > 0) add("$people with people")
     }
-    return if (parts.isEmpty()) "One frame per moment, in trip order."
-    else parts.joinToString(", ").replaceFirstChar { it.uppercase() } + ". In trip order."
+    return if (parts.isEmpty()) "One photo per moment, in date order."
+    else parts.joinToString(", ").replaceFirstChar { it.uppercase() } + ". In date order."
 }
 
 /**
@@ -806,7 +806,7 @@ private fun FrameEditor(
                 Modifier.fillMaxWidth().padding(top = Space.m),
             )
             Text(
-                if (frame.fit) "The whole photo, nothing cut off." else "Drag to choose what stays in the frame.",
+                if (frame.fit) "Shows the whole photo." else "Drag to move the photo in the frame.",
                 style = Selects.type.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -859,7 +859,7 @@ fun StoriesTab(state: app.selects.mobile.UiState, contentPadding: PaddingValues,
                 Column {
                     LargeTitle("Stories", Modifier.bleed())
                     Text(
-                        "Each trip in a few frames, ready to post.",
+                        "Makes a post from each trip.",
                         style = Selects.type.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -869,7 +869,7 @@ fun StoriesTab(state: app.selects.mobile.UiState, contentPadding: PaddingValues,
             }
             if (trips.isEmpty())
                 item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                    EmptyState(Icons.Outlined.Slideshow, "No trips yet", "Trips appear once your photos have places.", Modifier.bleed())
+                    EmptyState(Icons.Outlined.Slideshow, "No trips yet", "Trips are made from photos with a location.", Modifier.bleed())
                 }
             itemsIndexed(trips, key = { _, a -> a.key }) { _, album ->
                 val cover = state.culls[album.key]?.covers?.firstOrNull() ?: album.covers.firstOrNull()

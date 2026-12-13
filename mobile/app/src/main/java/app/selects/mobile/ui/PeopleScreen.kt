@@ -260,14 +260,14 @@ fun PeopleScreen(
             }
             if (state.peopleLoaded && state.people.isEmpty() && state.hiddenPeople.isEmpty())
                 item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                    EmptyState(Icons.Outlined.Face, "No faces yet", "They appear once Selects has read your photos.", Modifier.bleed())
+                    EmptyState(Icons.Outlined.Face, "No faces yet", "Faces are listed after your photos are analysed.", Modifier.bleed())
                 }
             if (me != null && !state.meConfirmed && !selecting)
                 item(span = { GridItemSpan(maxLineSpan) }, key = "me") {
                     ListRow(
                         "Is this you?",
                         Modifier.bleed().padding(top = Space.s).animateItem(),
-                        subtitle = "Stories are built around you.",
+                        subtitle = "Used for stories and picks.",
                         leading = { FaceAvatar(me.cover, me.face, AvatarSize.Row) },
                         trailing = { SelectsButton("Yes", { setMe(me.person.id) }, kind = ButtonKind.Secondary, size = ButtonSize.S) },
                     )
@@ -277,7 +277,7 @@ fun PeopleScreen(
                     ListRow(
                         "Clear photos without someone",
                         Modifier.bleed().padding(top = Space.xs).animateItem(),
-                        subtitle = "Choose who matters, see the rest",
+                        subtitle = "Finds photos that do not show chosen people",
                         leading = { RowIcon(Icons.Outlined.PersonOff) },
                         onClick = openWithout,
                     )
@@ -366,7 +366,7 @@ fun PeopleScreen(
             onDismissRequest = { noStrangers = false },
             confirmButton = { TextButton(onClick = { noStrangers = false }) { Text("OK") } },
             title = { Text("No stranger photos") },
-            text = { Text("Mark people as strangers first (Select multiple, or a person's More menu). Photos with only strangers in them then show up here.") },
+            text = { Text("Mark people as strangers first. Photos that show only strangers are then listed here.") },
         )
 }
 
@@ -404,7 +404,7 @@ private fun ArtSection(cards: List<PersonCard>, open: (PersonCard) -> Unit, mark
     Column(modifier.bleed()) {
         SectionHeader("Statues or art?", count = cards.size, top = Space.l)
         Text(
-            "These look like statues or paintings.",
+            "These may be statues or paintings.",
             style = Selects.type.bodyMedium,
             color = scheme.onSurfaceVariant,
             maxLines = 1,
@@ -525,7 +525,7 @@ fun PersonScreen(
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Just a stranger") },
+                                        text = { Text("Stranger") },
                                         onClick = {
                                             menu = false
                                             mark(app.selects.mobile.faces.Person.STRANGER)
@@ -544,9 +544,9 @@ fun PersonScreen(
                     if (card.person.kind != null || card.person.hidden)
                         Text(
                             when (card.person.kind) {
-                                app.selects.mobile.faces.Person.ART -> "Statue or art: left out of picks and stories."
-                                app.selects.mobile.faces.Person.STRANGER -> "Marked as a stranger: not in People."
-                                else -> "Hidden from People."
+                                app.selects.mobile.faces.Person.ART -> "Statue or art. Not used in picks or stories."
+                                app.selects.mobile.faces.Person.STRANGER -> "Stranger. Not listed in People."
+                                else -> "Hidden. Not listed in People."
                             },
                             style = Selects.type.bodyMedium,
                             color = scheme.onSurfaceVariant,
@@ -574,7 +574,7 @@ fun PersonScreen(
                         ListRow(
                             "Flipbook",
                             Modifier.bleed(),
-                            subtitle = if (isMe) "Your face stays still, the years fly by" else "Their face stays still, the years fly by",
+                            subtitle = if (isMe) "A video of your face over time" else "A video of their face over time",
                             leading = { RowIcon(Icons.Outlined.PlayCircle) },
                             onClick = openFlipbook,
                         )

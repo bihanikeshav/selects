@@ -114,7 +114,7 @@ object Updates {
                     checking = false,
                     release = if (result.isSuccess) newer else it.release,
                     upToDate = result.isSuccess && newer == null,
-                    error = if (result.isFailure && !quiet) "Couldn't check. Are you online?" else null,
+                    error = if (result.isFailure && !quiet) "Could not check. Connect to the internet." else null,
                 )
             }
         }
@@ -142,7 +142,7 @@ object Updates {
                 mutable.update { it.copy(progress = null, installing = true) }
                 commit(app, apk)
             } catch (e: Exception) {
-                val text = if (e is IOException && e.message?.startsWith("The download") == true) e.message else "The download stopped. It continues where it left off."
+                val text = if (e is IOException && e.message?.startsWith("The download") == true) e.message else "The download stopped. Try again to continue."
                 mutable.update { it.copy(progress = null, installing = false, error = text) }
             } finally {
                 lock.unlock()
@@ -254,7 +254,7 @@ class UpdateReceiver : BroadcastReceiver() {
                     PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.finished(null)
                     PackageInstaller.STATUS_FAILURE_STORAGE -> Updates.finished("Not enough free space to update.")
                     PackageInstaller.STATUS_FAILURE_CONFLICT,
-                    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> Updates.finished("This update doesn't fit the app on this phone.")
+                    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> Updates.finished("This update does not match the installed app.")
                     else -> Updates.finished("Android could not install the update.")
                 }
         }

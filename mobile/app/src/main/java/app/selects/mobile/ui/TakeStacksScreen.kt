@@ -67,9 +67,9 @@ internal object StacksView {
 
 private fun stacksIntro(kind: String) =
     when {
-        StoryBudget.isStory(kind) -> "Repeats of %s's Best. The Best ones stay.".format(StoryBudget.title(kind))
-        kind == Cleanup.RESAVED -> "The same photo saved again. The first one stays."
-        else -> "Each stack is one moment. Its best take stays."
+        StoryBudget.isStory(kind) -> "Similar to photos in %s's Best. The photos in Best stay.".format(StoryBudget.title(kind))
+        kind == Cleanup.RESAVED -> "The same photo saved again. The first stays."
+        else -> "Each burst is one moment. The best photo stays."
     }
 
 private val CaptionTime = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault())
@@ -117,7 +117,7 @@ fun TakeStacksScreen(
     fun reasons(s: TakeStack, best: Photo): List<String> =
         buildList {
             if (best.id in s.locked && StoryBudget.isStory(kind)) add("In Best")
-            addAll(Cleanup.keeperReasons(best, s.takes.filter { it.id != best.id }, signals).filter { it != "Best balance of the set" || isEmpty() })
+            addAll(Cleanup.keeperReasons(best, s.takes.filter { it.id != best.id }, signals).filter { it != "Best overall" || isEmpty() })
         }.take(3)
     fun keepWhole(s: TakeStack) {
         s.takes.forEach { protect?.invoke(it, true) }
@@ -196,7 +196,7 @@ fun TakeStacksScreen(
                             CountingActionBar(
                                 bytes = going.sumOf { it.bytes },
                                 title = { shown -> "%,d takes · %s".format(going.size, formatBytes(shown)) },
-                                detail = if (going.size > TRASH_BATCH) "First %,d now. Best ones stay".format(TRASH_BATCH) else "The best of each stack stays",
+                                detail = if (going.size > TRASH_BATCH) "First %,d now".format(TRASH_BATCH) else "The best of each stays",
                                 button = "Keep best of all",
                             ) { confirm = going.take(TRASH_BATCH) }
                         }
@@ -204,7 +204,7 @@ fun TakeStacksScreen(
             ) {
                 intro(stacksIntro(kind))
                 if (stacks.isEmpty()) {
-                    item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "No more takes to look at here.") }
+                    item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing left to review.") }
                     return@PushedPage
                 }
                 orderChips(page)
@@ -224,8 +224,8 @@ fun TakeStacksScreen(
                 if (takes.isNotEmpty())
                     item(key = "smaller") {
                         ListRow(
-                            "Keep them all, smaller",
-                            subtitle = "Shrink the other takes instead",
+                            "Keep all, make smaller",
+                            subtitle = "Shrinks all but the best",
                             leading = { RowIcon(Icons.Outlined.Compress) },
                             value = "~" + formatBytes(PhotoShrink.saving(takes)),
                             onClick = { smaller = stacks },
@@ -269,8 +269,8 @@ fun TakeStacksScreen(
         val takes = shrinkable(some)
         GlassSheet(onDismiss = { smaller = null }, title = "Shrink %,d photo%s?".format(takes.size, if (takes.size == 1) "" else "s")) {
             SheetText(
-                "Every take stays, at the same resolution, in about half the space: %s less. The best of each stack is left alone. ".format(formatBytes(PhotoShrink.saving(takes))) +
-                    "The extra brightness of HDR and the clips of motion photos are not copied.\n\nYou compare them before any original goes."
+                "All photos stay, at the same resolution. The best of each burst is not changed. Saves about %s.\n\n".format(formatBytes(PhotoShrink.saving(takes))) +
+                    "HDR brightness and motion photo clips are not copied. The originals stay until you clear them."
             )
             SheetButtons("Cancel", { smaller = null }, "Shrink") {
                 shrink?.invoke(takes)

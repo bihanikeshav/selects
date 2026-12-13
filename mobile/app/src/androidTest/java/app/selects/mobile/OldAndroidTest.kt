@@ -114,6 +114,10 @@ class OldAndroidTest {
         // One made before, which still says it is new.
         if (Build.VERSION.SDK_INT < 30) return
         val name = MediaAccess.selected(context, first).name
+        resolver.query(first, null, null, null, null)!!.use { c ->
+            c.moveToFirst()
+            for (name in listOf("owner_package_name", "datetaken", "date_added", "date_modified", "relative_path", "volume_name")) android.util.Log.i("SelectsDates", "$name = ${c.getColumnIndex(name).takeIf { it >= 0 }?.let(c::getString)}")
+        }
         val late = GalleryDates.late(context).first { it.uri.toUri().lastPathSegment == first.lastPathSegment }
         assertTrue(GalleryDates.fix(context, late))
         assertEquals(GalleryDates.Dates(late.taken, late.taken), GalleryDates.of(context, first))

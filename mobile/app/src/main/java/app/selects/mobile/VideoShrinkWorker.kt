@@ -48,7 +48,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         val cuts = inputData.getString(CUT)?.let { Replacements.decodeCut(it) }
         val to = ShrinkTo(inputData.getInt(SHORT, 720), inputData.getInt(BITRATE, ShrinkTo.P720.bitrate), inputData.getBoolean(FPS30, false))
         if (ids.isEmpty()) return Result.success()
-        val title = if (cuts != null) "Keeping the good part" else "Shrinking videos"
+        val title = if (cuts != null) "Cutting video" else "Shrinking videos"
         var foreground = tryForeground(Work.progress(applicationContext, title, 0, ids.size, Work.VIDEO_NOTIFICATION))
         val log = withContext(Dispatchers.IO) {
             // Half-made copies of a job that was cut short.

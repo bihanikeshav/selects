@@ -99,8 +99,8 @@ fun WithoutScreen(
             else {
                 {
                     SummaryActionBar(
-                        if (going.isEmpty()) "Nothing ticked yet" else "%,d going · %s".format(going.size, formatBytes(going.sumOf { it.bytes })),
-                        if (going.isEmpty()) "Tick what can go" else TRASH_LINE,
+                        if (going.isEmpty()) "Nothing ticked" else "%,d going · %s".format(going.size, formatBytes(going.sumOf { it.bytes })),
+                        if (going.isEmpty()) "Tick photos to clear" else TRASH_LINE,
                         "Clear",
                         enabled = going.isNotEmpty(),
                     ) {
@@ -109,7 +109,7 @@ fun WithoutScreen(
                 }
             },
     ) {
-        intro("Choose who matters. You see photos they are not in.")
+        intro("Choose people. Photos without them are listed.")
         item(key = "people") {
             LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 items(people, key = { it.person.id }) { card ->
@@ -142,7 +142,7 @@ fun WithoutScreen(
         }
         val both = found
         if (chosen.isEmpty()) {
-            item(key = "nobody") { EmptyState(Icons.Outlined.Group, "Nobody chosen yet", "Tap the faces of people whose photos should stay.") }
+            item(key = "nobody") { EmptyState(Icons.Outlined.Group, "Nobody chosen", "Tap the people whose photos you want to keep.") }
             return@PushedPage
         }
         if (both == null) return@PushedPage
@@ -156,8 +156,8 @@ fun WithoutScreen(
         }
         item(key = "why") {
             Text(
-                if (tab == 0) "Only faces are checked: someone seen from behind or far away can be missed."
-                else "Someone here could not be recognised, so look closely.",
+                if (tab == 0) "Check before clearing. People far away or facing away can be missed."
+                else "These show a face that was not recognised.",
                 style = Selects.type.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.s),
@@ -165,10 +165,10 @@ fun WithoutScreen(
         }
         if (tab == 1 && both.second.isNotEmpty())
             item(key = "who") {
-                ListRow("Name the unknown faces", Modifier.padding(top = Space.xs), subtitle = "The more you name, the fewer are here", leading = { RowIcon(Icons.Outlined.Face) }, onClick = openWho)
+                ListRow("Name the unknown faces", Modifier.padding(top = Space.xs), subtitle = "Makes this list shorter", leading = { RowIcon(Icons.Outlined.Face) }, onClick = openWho)
             }
         if (shown.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "Nothing here", if (tab == 0) "Every photo with faces has one of them, or is under Not sure." else "Every face in the other photos was recognised.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "Nothing here", if (tab == 0) "No photos to list. Check Not sure." else "All faces were recognised.") }
             return@PushedPage
         }
         val all = shown.all { it.id in ticked }
@@ -197,7 +197,7 @@ fun WithoutScreen(
     if (confirm)
         GlassSheet(onDismiss = { confirm = false }, title = "Clear %,d photo%s?".format(going.size, if (going.size == 1) "" else "s")) {
             val doubtful = found?.second.orEmpty().count { it.id in ticked }
-            SheetText((if (doubtful > 0) "%,d of them may have someone you chose. ".format(doubtful) else "") + "Restore within 30 days.")
+            SheetText((if (doubtful > 0) "%,d may show someone you chose. ".format(doubtful) else "") + "Restore within 30 days.")
             SheetButtons("Cancel", { confirm = false }, "Clear") {
                 confirm = false
                 trash(going)

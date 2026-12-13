@@ -65,7 +65,7 @@ object GalleryDates {
                     if (isLate(taken, c.getLong(2), c.getString(3).orEmpty())) out += Late(Uri.withAppendedPath(collection, c.getLong(0).toString()).toString(), taken)
                 }
             }
-        }
+        }.onFailure { Log.w(TAG, "Copies not listed", it) }
         return out
     }
 

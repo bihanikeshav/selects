@@ -27,7 +27,7 @@ private fun Saved.Kind.title() =
     when (this) {
         Saved.Kind.CLEARED -> "Photos cleared"
         Saved.Kind.VIDEO -> "Videos made smaller"
-        Saved.Kind.CUT -> "Videos cut to the good part"
+        Saved.Kind.CUT -> "Videos cut"
         Saved.Kind.PHOTO -> "Photos made smaller"
         Saved.Kind.RAW -> "RAW files saved as JPEG"
     }
@@ -49,14 +49,14 @@ fun TotalsScreen(state: UiState, contentPadding: PaddingValues, back: () -> Unit
             Column(Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.m)) {
                 Text(formatBytes(totals.bytes), style = Selects.type.numericDisplay, color = scheme.onSurface, maxLines = 1)
                 Text(
-                    "freed so far, from %,d photos and videos".format(totals.items),
+                    "freed. %,d photos and videos.".format(totals.items),
                     style = Selects.type.bodyMedium,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = Space.xxs),
                 )
                 if (waiting > 0)
                     Text(
-                        "%s is still in the trash, and is free once that empties.".format(formatBytes(waiting)),
+                        "%s is in the trash and still uses space.".format(formatBytes(waiting)),
                         style = Selects.type.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = Space.xxs),
@@ -66,9 +66,9 @@ fun TotalsScreen(state: UiState, contentPadding: PaddingValues, back: () -> Unit
         item(key = "space-head") { SectionHeader("Space freed") }
         total("This month", null, formatBytes(totals.thisMonth))
         Saved.Kind.entries.forEach { kind -> totals.parts[kind]?.let { total(kind.title(), "%,d so far".format(it.items), formatBytes(it.bytes)) } }
-        if (totals.earlier.items > 0) total("Before this list began", "%,d photos and videos".format(totals.earlier.items), formatBytes(totals.earlier.bytes))
+        if (totals.earlier.items > 0) total("Earlier", "%,d photos and videos".format(totals.earlier.items), formatBytes(totals.earlier.bytes))
         item(key = "library-head") { SectionHeader("Your library") }
-        total("Photos looked through", null, "%,d".format(state.trackedCount))
+        total("Photos reviewed", null, "%,d".format(state.trackedCount))
         total("Trips", "%,d day%s away".format(days, if (days == 1) "" else "s"), "%,d".format(trips.size))
         if (state.people.isNotEmpty()) total("People", null, "%,d".format(state.people.size))
         if (totals.googleKept + totals.googleRemoved > 0)

@@ -556,7 +556,7 @@ object Culling {
         val dark = clipped > strictness.clippedLimit
         // Nearly all black or white and no detail: a pocket, lens cap or floor.
         if (clipped >= 0.9 && (detail ?: 0.0) < strictness.blurDetail * 3)
-            return Failure(FailureKind.POCKET, true, "Looks like a pocket shot", null)
+            return Failure(FailureKind.POCKET, true, "Taken by accident", null)
         val blurry =
             when {
                 quality != null -> quality < strictness.blurQuality
@@ -573,9 +573,9 @@ object Culling {
             return Failure(
                 FailureKind.BLUR,
                 severe,
-                if (severe) "Very blurry" else if (faces) "Faces are soft" else "Blurry",
-                if (faces) "Faces are soft, but nothing else from this moment"
-                else "Soft, but nothing else from this moment",
+                if (severe) "Very blurry" else if (faces) "Faces are blurred" else "Blurry",
+                if (faces) "Faces are blurred. Only photo of this moment."
+                else "Blurred. Only photo of this moment.",
             )
         }
         if (dark)
@@ -583,7 +583,7 @@ object Culling {
                 FailureKind.EXPOSURE,
                 false,
                 "Mostly too dark or too bright",
-                "Too dark or bright, but nothing else from this moment",
+                "Too dark or bright. Only photo of this moment.",
             )
         return null
     }
@@ -636,8 +636,8 @@ object Culling {
                     f.kind == FailureKind.GRAPHIC || f.kind == FailureKind.POCKET -> Verdict(p, Pile.REJECTED, f.reason)
                     f.severe && !promising -> Verdict(p, Pile.REJECTED, f.reason)
                     f.kind == FailureKind.BLUR ->
-                        Verdict(p, Pile.REVIEW, if (f.reason == "Faces are soft") "Faces are soft, your call" else "Soft. Could be motion blur, your call")
-                    else -> Verdict(p, Pile.REVIEW, "Very dark or bright, your call")
+                        Verdict(p, Pile.REVIEW, if (f.reason == "Faces are blurred") "Faces are blurred" else "Blurred. May be motion blur.")
+                    else -> Verdict(p, Pile.REVIEW, "Very dark or bright")
                 }
             if (!f.severe && f.lone != null && !hasUsableNeighbour(i)) lone += p
         }
@@ -697,7 +697,7 @@ object Culling {
             if (p.id !in failures && p.id !in kept) {
                 val reason =
                     when {
-                        (aesthetic[p.id] ?: 0.0) >= 0.85 && technical(p, signals[p.id]) < 0.4 -> "Could be great, could be nothing"
+                        (aesthetic[p.id] ?: 0.0) >= 0.85 && technical(p, signals[p.id]) < 0.4 -> "Hard to judge"
                         borderline > 0 && g(p) >= cutoff - strictness.margin * 2 -> {
                             borderline--
                             "Nearly one of the best"
@@ -730,20 +730,20 @@ object Culling {
             Selection.MissKind.TECHNICAL ->
                 when (failures[p.id]?.kind) {
                     FailureKind.EXPOSURE -> if (s?.has("night") == true || (p.clipped ?: 0.0) >= 0.75) "Low light" else "Too dark or too bright"
-                    else -> if ((s?.faces ?: 0) > 0 || Roles.hasFaces(s)) "Faces are a little soft" else "Soft focus"
+                    else -> if ((s?.faces ?: 0) > 0 || Roles.hasFaces(s)) "Faces are slightly blurred" else "Soft focus"
                 }
             Selection.MissKind.FLOOR ->
                 when (m.cellKind) {
-                    "detail" -> "Close-ups need to stand out to make Best"
-                    "food" -> "Food shots need to stand out to make Best"
-                    else -> "Not as strong as this trip's best"
+                    "detail" -> "Few close-ups are added to Best"
+                    "food" -> "Few food photos are added to Best"
+                    else -> "Scored lower than the photos in Best"
                 }
             Selection.MissKind.MOMENT_CAP -> "Already ${m.count} picks from this moment"
             Selection.MissKind.CELL_CAP -> "Already ${m.count} ${kindNoun(m.cellKind)} from this spot"
             Selection.MissKind.PLACE_CAP -> "Already ${m.count} picks from this place"
             Selection.MissKind.SECONDS -> "Taken seconds from pick #${number[m.rival] ?: "?"}"
             Selection.MissKind.STOP_CAP -> "Already ${m.count} picks from this stop"
-            Selection.MissKind.BUDGET -> "Just missed the cut"
+            Selection.MissKind.BUDGET -> "Just below the limit for Best"
         }
     }
 

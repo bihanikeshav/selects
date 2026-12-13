@@ -183,8 +183,8 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
                     val decision = decisionOf(photo)
                     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TabBarMargin), horizontalAlignment = Alignment.CenterHorizontally) {
                         when (decision) {
-                            "reject" -> Badge("Rejected: waits in Clean up, not deleted", Modifier.padding(bottom = Space.xs), BadgeTone.Going)
-                            "keep" -> Badge("Kept: never suggested in Clean up", Modifier.padding(bottom = Space.xs), BadgeTone.Keep)
+                            "reject" -> Badge("Rejected. Listed in Clean up.", Modifier.padding(bottom = Space.xs), BadgeTone.Going)
+                            "keep" -> Badge("Kept. Clean up will not suggest it.", Modifier.padding(bottom = Space.xs), BadgeTone.Keep)
                         }
                         GlassActionBar(
                             top =

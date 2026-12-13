@@ -100,7 +100,7 @@ class ScreenshotTest {
             photos.mapIndexed { i, p ->
                 when (i % 5) {
                     0, 3 -> Verdict(p, Pile.BEST, "One of the best of this trip")
-                    1 -> Verdict(p, Pile.REVIEW, listOf("Soft. Could be motion blur, your call", "Nearly one of the best", "Could be great, could be nothing")[i % 3])
+                    1 -> Verdict(p, Pile.REVIEW, listOf("Blurred. May be motion blur.", "Nearly one of the best", "Hard to judge")[i % 3])
                     4 -> Verdict(p, Pile.REJECTED, "Very blurry")
                     else -> Verdict(p, Pile.KEPT, "Kept")
                 }
@@ -254,8 +254,8 @@ class ScreenshotTest {
                 when {
                     i % 3 == 0 && b < 5 -> Verdict(p, Pile.BEST, "One of the best of this trip", role = roles[b], highlight = highlights[b], yours = b == 2).also { b++ }
                     i % 3 == 1 && c < 4 -> Verdict(p, Pile.KEPT, "Kept", role = PhotoRole.SCENE, missed = misses[c], closeCall = true).also { c++ }
-                    i % 3 == 2 && i > 9 -> Verdict(p, Pile.REVIEW, "Nearly one of the best", missed = "Just missed the cut")
-                    else -> Verdict(p, Pile.KEPT, "Kept", missed = "Just missed the cut")
+                    i % 3 == 2 && i > 9 -> Verdict(p, Pile.REVIEW, "Nearly one of the best", missed = "Just below the limit for Best")
+                    else -> Verdict(p, Pile.KEPT, "Kept", missed = "Just below the limit for Best")
                 }
             }
         val zone = ZoneId.systemDefault()

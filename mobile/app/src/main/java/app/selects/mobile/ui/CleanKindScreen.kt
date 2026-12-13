@@ -192,10 +192,10 @@ fun CleanKindScreen(
                     // The size counts down as the cleared photos leave.
                     CountingActionBar(
                         bytes = bytes,
-                        title = { shown -> if (chosen.isEmpty() && shown == 0L) "Nothing ticked yet" else "%,d going · %s".format(chosen.size, formatBytes(shown)) },
+                        title = { shown -> if (chosen.isEmpty() && shown == 0L) "Nothing ticked" else "%,d going · %s".format(chosen.size, formatBytes(shown)) },
                         detail =
                             when {
-                                chosen.isEmpty() -> "Tick what can go"
+                                chosen.isEmpty() -> "Tick photos to clear"
                                 chosen.size > TRASH_BATCH -> "First %,d now · restore within 30 days".format(TRASH_BATCH)
                                 else -> TRASH_LINE
                             },
@@ -218,13 +218,13 @@ fun CleanKindScreen(
                 // One fixed 48dp line in both states, so the grid below never moves.
                 Row(Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.xs).height(Space.xxl), verticalAlignment = Alignment.CenterVertically) {
                     if (picking) {
-                        Text("Tap one to keep it, and ones like it", style = Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text("Choose a photo to keep. Similar photos are kept too.", style = Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         SelectsButton("Cancel", { picking = false }, kind = ButtonKind.Tertiary, size = ButtonSize.S, flush = Flush.End)
                     } else SelectsButton("Keep photos like this", { picking = true }, kind = ButtonKind.Tertiary, size = ButtonSize.S, flush = Flush.Start)
                 }
             }
         if (goable.isEmpty() && pile.photos.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing of this kind is left to look at.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing left to review.") }
             return@PushedPage
         }
         item(key = "head") {
@@ -300,13 +300,13 @@ private fun LikeThisSheet(example: Photo, matches: List<Pair<Photo, Float>>?, lo
     var ticked by remember(matches) { mutableStateOf(shown.filter { it.second >= 0.75f }.map { it.first.id }.toSet()) }
     GlassSheet(onDismiss = dismiss, title = "Keep photos like this") {
         ListRow(
-            "This one, and ones like it",
+            "This photo and similar ones",
             subtitle =
                 when {
-                    looking -> "Looking for photos like it…"
-                    matches == null -> "Not read yet. Only this one is kept."
-                    shown.isEmpty() -> "Nothing else here looks like it."
-                    else -> "New ones like these stay out too."
+                    looking -> "Finding similar photos"
+                    matches == null -> "Not analysed yet. Only this photo is kept."
+                    shown.isEmpty() -> "No similar photos here."
+                    else -> "Similar new photos are also kept."
                 },
             leading = { RowThumb(example) },
         )
@@ -409,7 +409,7 @@ fun RegretCheck(
         )
         if (total > batch.size)
             Text(
-                "First %,d of %,d now. The rest stay ticked.".format(batch.size, total),
+                "Moves %,d of %,d now. The others stay ticked.".format(batch.size, total),
                 style = Selects.type.numeric(Selects.type.bodyMedium),
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -417,7 +417,7 @@ fun RegretCheck(
             )
         if (picks.isNotEmpty())
             Text(
-                "Check these first. Tap one to keep it.",
+                "Check these photos. Tap one to keep it.",
                 style = Selects.type.labelLarge,
                 color = scheme.onSurface,
                 maxLines = 1,

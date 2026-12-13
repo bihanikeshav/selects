@@ -135,7 +135,7 @@ class CullingTest {
         val pocket = photo(1, start + 14 * HOUR, detail = 0.00001, clipped = 0.95)
         val v = cull(listOf(pocket) + background())
         assertEquals(Pile.REJECTED, v.getValue(1).pile)
-        assertEquals("Looks like a pocket shot", v.getValue(1).reason)
+        assertEquals("Taken by accident", v.getValue(1).reason)
     }
 
     @Test
@@ -143,7 +143,7 @@ class CullingTest {
         val blurry = photo(1, start + 1 * MIN, detail = 0.0001)
         val v = cull(listOf(blurry) + background())
         assertEquals(Pile.REVIEW, v.getValue(1).pile)
-        assertEquals("Soft. Could be motion blur, your call", v.getValue(1).reason)
+        assertEquals("Blurred. May be motion blur.", v.getValue(1).reason)
     }
 
     @Test
@@ -163,9 +163,9 @@ class CullingTest {
         val v = cull(listOf(a, b, dark) + background())
         assertEquals(Pile.REVIEW, v.getValue(1).pile)
         assertEquals(Pile.REVIEW, v.getValue(2).pile)
-        assertEquals("Soft, but nothing else from this moment", v.getValue(2).reason)
+        assertEquals("Blurred. Only photo of this moment.", v.getValue(2).reason)
         assertEquals(Pile.REVIEW, v.getValue(3).pile)
-        assertEquals("Too dark or bright, but nothing else from this moment", v.getValue(3).reason)
+        assertEquals("Too dark or bright. Only photo of this moment.", v.getValue(3).reason)
     }
 
     @Test
@@ -173,7 +173,7 @@ class CullingTest {
         val dark = photo(1, start + 1 * MIN, detail = 0.01, clipped = 0.8)
         val v = cull(listOf(dark) + background())
         assertEquals(Pile.REVIEW, v.getValue(1).pile)
-        assertEquals("Very dark or bright, your call", v.getValue(1).reason)
+        assertEquals("Very dark or bright", v.getValue(1).reason)
     }
 
     @Test
@@ -199,7 +199,7 @@ class CullingTest {
         val photos = listOf(photo(1, start + 1 * MIN, detail = 0.05)) + background()
         val v = cull(photos, mapOf(1L to PhotoSignals(quality = 0.18f, faces = 2)))
         assertEquals(Pile.REVIEW, v.getValue(1).pile)
-        assertEquals("Faces are soft, your call", v.getValue(1).reason)
+        assertEquals("Faces are blurred", v.getValue(1).reason)
         val bad = cull(photos, mapOf(1L to PhotoSignals(quality = 0.05f, faces = 2)))
         assertEquals(Pile.REJECTED, bad.getValue(1).pile)
     }

@@ -104,9 +104,9 @@ fun OnlyThemScreen(
             }
         },
     ) {
-        intro("Just $name in these. Send them, then clear.")
+        intro("Photos that show only $name. Send them, then clear them.")
         if (photos.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.Person, "No photos of just them", "Photos with only $name in them show up here.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.Person, "No photos", "Photos that show only $name are listed here.") }
             return@PushedPage
         }
         item(key = "status") {
@@ -114,7 +114,7 @@ fun OnlyThemScreen(
             Text(
                 when {
                     chosen.isEmpty() -> "Tap photos to choose them, hold to look."
-                    unsent.isEmpty() -> "All %,d sent. Trash them once they have them.".format(chosen.size)
+                    unsent.isEmpty() -> "All %,d sent. Clear them after they arrive.".format(chosen.size)
                     sent.isEmpty() -> "Sends %,d at a time. In WhatsApp, pick HD.".format(SEND_BATCH)
                     else -> "%,d sent, %,d to go.".format(chosen.size - unsent.size, unsent.size)
                 },
@@ -152,7 +152,7 @@ fun OnlyThemScreen(
         val notSent = unsent.size
         GlassSheet(onDismiss = { confirm = false }, title = "Move %,d photo%s to trash?".format(chosen.size, if (chosen.size == 1) "" else "s")) {
             SheetText(
-                (if (notSent > 0) "%,d of them have not been sent from here. ".format(notSent) else "") +
+                (if (notSent > 0) "%,d not sent from here. ".format(notSent) else "") +
                     "%s · restore within 30 days.".format(formatBytes(bytes))
             )
             SheetButtons("Cancel", { confirm = false }, "Move to trash") {

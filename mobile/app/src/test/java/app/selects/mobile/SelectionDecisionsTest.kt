@@ -153,7 +153,7 @@ class SelectionDecisionsTest {
         val photos = listOf(pan) + day(1000, 0, 20)
         val signals = mapOf(1L to PhotoSignals(tags = mapOf("panning" to 0.8f, "city" to 0.6f)))
         assertFalse(trip(photos, signals).byId().getValue(1).reason.startsWith("Soft"))
-        assertEquals("Soft. Could be motion blur, your call", trip(photos, signals, keepMotionBlur = false).byId().getValue(1).reason)
+        assertEquals("Blurred. May be motion blur.", trip(photos, signals, keepMotionBlur = false).byId().getValue(1).reason)
     }
 
     @Test
