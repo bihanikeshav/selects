@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -552,6 +553,35 @@ class ScreenshotTest {
         val cities = journey.group.chapters.mapNotNull { key -> state.albums.firstOrNull { it.key == key } }.map { it to app.selects.mobile.ui.glance(it, state) }
         reprime(cities.mapNotNull { (city, g) -> g.picks.firstOrNull() ?: city.covers.firstOrNull() })
         shot("fold-$percent") { app.selects.mobile.ui.JourneyFold(journey, cities, app.selects.mobile.ui.journeyCovers(cities), open = true, {}, {}, at = percent / 100f) }
+    }
+
+    /** A fold of ten cities, a picture at each tenth of its time. */
+    @Test
+    fun longFold() {
+        val state = journeyState()
+        val journey = state.albums.first { it.group.kind == GroupKind.JOURNEY }
+        val photos = state.albums.flatMap { it.photos }.distinctBy { it.id }
+        val base = state.albums.first { it.group.kind == GroupKind.TRIP }
+        val cities = (0 until 10).map { i -> base.copy(title = "City ${i + 1}", covers = listOf(photos[i * 2 % photos.size])) to app.selects.mobile.ui.glance(base, state.copy(culls = emptyMap())) }
+        reprime(cities.flatMap { it.first.covers })
+        val at = androidx.compose.runtime.mutableFloatStateOf(1f)
+        shot("longfold-0") {
+            androidx.compose.foundation.layout.Column {
+                app.selects.mobile.ui.JourneyFold(journey, cities, listOf(cities[0], cities[6], cities[2]).map { it.first.covers.first() }, open = true, {}, {}, at = at.floatValue)
+                // Stands for the trip below.
+                androidx.compose.material3.Surface(color = androidx.compose.ui.graphics.Color.Gray, modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(500.dp)) {}
+            }
+        }
+        for (k in 1..10) {
+            at.floatValue = app.selects.mobile.ui.FoldMath.folding(k / 10f, 10)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            repeat(5) { compose.mainClock.advanceTimeBy(100) }
+            compose.waitForIdle()
+            val view = compose.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(bitmap))
+            File(out, "longfold-$k.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     @Test fun fold0() = foldFrame(0)

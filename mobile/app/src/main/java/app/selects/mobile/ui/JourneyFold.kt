@@ -24,7 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +36,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +55,7 @@ import app.selects.mobile.ui.design.rememberReducedMotion
 import app.selects.mobile.ui.design.rememberTick
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.launch
@@ -62,9 +68,50 @@ internal object FoldMath {
     const val OPEN_MS = 760
     const val FOLD_MS = 560
 
+    /** Photos of the first rows fly to and from the card. Further down they would have to race. */
+    const val NEAR = 4
+    private const val LEAD = 1.35f
+    /** Share of a long fold in which the page still stands, and share of the rest spent on each ramp. */
+    private const val STAND = 0.1f
+    private const val RAMP = 0.25f
+
+    /** 0 for a journey of up to [NEAR] cities, 1 from twice as many. */
+    private fun long(n: Int) = ((n - NEAR) / NEAR.toFloat()).coerceIn(0f, 1f)
+
+    /** From 0 to 1 at an even speed, with a soft start and end. */
+    private fun even(x: Float): Float {
+        val v = 1 / (1 - RAMP)
+        return when {
+            x < RAMP -> v * x * x / 2 / RAMP
+            x > 1 - RAMP -> 1 - v * (1 - x) * (1 - x) / 2 / RAMP
+            else -> v * (x - RAMP / 2)
+        }
+    }
+
+    /**
+     * The clock of a fold, 1 to 0, when [u] of its time has passed. It runs evenly for a few cities.
+     * A long journey takes no longer, so there the clock is set so that the page moves evenly: it
+     * uses all the time there is and never rushes.
+     */
+    fun folding(u: Float, n: Int): Float {
+        val page =
+            if (u < STAND) 1 - u / STAND * (1 - 1 / LEAD)
+            else {
+                // The clock at which [height] is this far: smooth() turned round.
+                val h = 1 - even((u - STAND) / (1 - STAND))
+                (0.5f - sin(asin((1 - 2 * h).coerceIn(-1f, 1f)) / 3)) / LEAD
+            }
+        return lerp(1 - u, page, long(n)).coerceIn(0f, 1f)
+    }
+
+    /** How many rows below the card photo [row] sets out from: never more than [NEAR] rows from its place. */
+    fun start(row: Int) = (row - NEAR + 1).coerceAtLeast(0)
+
     /** Where photo [i] of [n] is on its own way, 0..1, when the clock says [t]. */
     fun own(t: Float, i: Int, n: Int): Float {
-        val gap = if (n > 1) minOf(0.07f, 0.45f / (n - 1)) else 0f
+        // All set out within this share of the time; later on a long page, which opens under them.
+        val all = lerp(0.3f, 0.45f, ((n - 6) / 6f).coerceIn(0f, 1f))
+        val gap = if (n > 1) minOf(0.07f, all / (n - 1)) else 0f
         return ((t - gap * i) / (1 - gap * (n - 1))).coerceIn(0f, 1f)
     }
 
@@ -92,7 +139,7 @@ internal object FoldMath {
     }
 
     /** The page makes room a little ahead of the photos, so none flies over the next trip. */
-    fun height(folded: Float, opened: Float, t: Float) = lerp(folded, opened, smooth(t * 1.35f))
+    fun height(folded: Float, opened: Float, t: Float) = lerp(folded, opened, smooth(t * LEAD))
 
     /** The places in the card, of [count] photos in a frame [w] by [h] with [gap] between them. */
     fun slots(count: Int, w: Float, h: Float, gap: Float): List<Rect> =
@@ -128,6 +175,9 @@ internal fun JourneyFold(
 ) {
     val clock = remember { Animatable(if (open) 1f else 0f) }
     val give = remember { Animatable(1f) }
+    // How far down the screen goes below the top of this journey, and how much of that a fold is for.
+    val below = remember { floatArrayOf(Float.MAX_VALUE) }
+    var seen by remember { mutableFloatStateOf(Float.MAX_VALUE) }
     val reduced = rememberReducedMotion()
     val tick = rememberTick()
     LaunchedEffect(open) {
@@ -135,10 +185,13 @@ internal fun JourneyFold(
         // Flipped again while the card was still giving: let it come back to its size.
         launch { if (reduced) give.snapTo(1f) else give.animateTo(1f) }
         if (clock.value == end) return@LaunchedEffect
+        // What is under the edge of the screen goes at once: the time is for what can be seen.
+        // Set only while the journey stands still, so turning round halfway never jumps.
+        if (clock.value == 1f) seen = below[0] else if (clock.value == 0f) seen = Float.MAX_VALUE
         if (reduced) clock.snapTo(end)
         else {
             if (open) tick(true)
-            clock.animateTo(end, tween(if (open) FoldMath.OPEN_MS else FoldMath.FOLD_MS, easing = LinearEasing))
+            clock.animateTo(end, if (open) tween(FoldMath.OPEN_MS, easing = LinearEasing) else tween(FoldMath.FOLD_MS, easing = { u -> 1 - FoldMath.folding(u, cities.size) }))
             if (!open) {
                 tick(false)
                 give.animateTo(1f, spring(dampingRatio = 0.32f, stiffness = 420f), initialVelocity = -1.1f)
@@ -151,8 +204,8 @@ internal fun JourneyFold(
     val shown = covers.take(3)
     val fliers =
         remember(cities, shown) {
-            val own = cities.mapIndexed { i, (city, glance) -> (glance.picks.firstOrNull() ?: city.covers.firstOrNull()).let { p -> Flier(p, shown.indexOfFirst { it.id == p?.id }, i) } }
-            // A picture of the card that no row shows stays where it is and fades.
+            val own = cities.mapIndexed { i, (city, glance) -> (glance.picks.firstOrNull() ?: city.covers.firstOrNull()).let { p -> Flier(p, if (i < FoldMath.NEAR) shown.indexOfFirst { it.id == p?.id } else -1, i) } }
+            // A picture of the card that no near row shows stays where it is and fades.
             shown.indices.filter { s -> own.none { it.slot == s } }.map { Flier(shown[it], it, -1) } + own
         }
     // Folded up and still, only what the card shows exists.
@@ -166,7 +219,7 @@ internal fun JourneyFold(
 
     Layout(
         modifier =
-            Modifier.fillMaxWidth().graphicsLayer {
+            Modifier.fillMaxWidth().onGloballyPositioned { below[0] = it.findRootCoordinates().size.height - it.positionInRoot().y }.graphicsLayer {
                 val s = give.value * if (shut) press else 1f
                 scaleX = s
                 scaleY = s
@@ -272,7 +325,7 @@ internal fun JourneyFold(
         val first = slots.firstOrNull() ?: Rect(side, top, side + cardW, top + cardH)
         val places =
             present.map { f ->
-                val from = slots.getOrNull(f.slot) ?: first
+                val from = slots.getOrNull(f.slot) ?: first.translate(0f, FoldMath.start(f.row) * rowH)
                 if (f.row < 0) from
                 else {
                     val x = side + BranchIndent.toPx()
@@ -281,7 +334,7 @@ internal fun JourneyFold(
                 }
             }
         val photos = present.indices.map { i -> all[2 + i].measure(Constraints.fixed(places[i].width.roundToInt().coerceAtLeast(1), places[i].height.roundToInt().coerceAtLeast(1))) }
-        val height = if (rest.isEmpty()) folded else FoldMath.height(folded, opened, t)
+        val height = if (rest.isEmpty()) folded else FoldMath.height(folded, if (t == 1f) opened else opened.coerceAtMost(maxOf(folded, seen)), t)
         layout(w, height.roundToInt()) {
             if (t < 1f) ground.place(side.roundToInt(), top.roundToInt())
             var y = 0
