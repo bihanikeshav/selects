@@ -38,13 +38,14 @@ class FacePipeline(
 
     /**
      * True when [found] in a small preview has faces worth a sharper look: big enough to identify,
-     * but too small in this preview for a clean 112 px identity crop.
+     * but with fewer pixels here than the identity crop. Android's thumbnails differ in size from
+     * phone to phone and photo to photo, so the pixels are counted, not assumed.
      */
     fun needsDetail(bitmap: Bitmap, found: List<Detection>): Boolean {
         val long = max(bitmap.width, bitmap.height)
         if (long >= DETAIL_PREVIEW * 3 / 4) return false
         val unit = 1024f / long
-        return found.any { max(it.width, it.height) * unit in EMBED_PX.toFloat()..DETAIL_BELOW_PX.toFloat() }
+        return found.any { max(it.width, it.height).let { side -> side * unit >= EMBED_PX && side < DETAIL_BELOW_PX } }
     }
 
     /** Identity and eyes for each detected face in [bitmap]. */
@@ -131,7 +132,7 @@ class FacePipeline(
          */
         const val DETAIL_PREVIEW = 2048
 
-        /** Faces up to this size (px in a 1024 preview) are identified from the sharper preview. */
+        /** Faces with fewer pixels than this in the thumbnail are identified from the sharper preview. */
         const val DETAIL_BELOW_PX = 112
 
         /** The attribute model's crop: the detector box, this much larger. */

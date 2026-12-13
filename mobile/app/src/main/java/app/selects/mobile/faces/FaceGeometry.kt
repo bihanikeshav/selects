@@ -27,6 +27,13 @@ class Detection(
     val height: Float
         get() = bottom - top
 
+    /** The same face: more than a third of the two boxes together is in both. */
+    fun overlaps(other: Detection): Boolean {
+        val x = min(right, other.right) - max(left, other.left)
+        val y = min(bottom, other.bottom) - max(top, other.top)
+        return x > 0 && y > 0 && 3 * x * y > width * height + other.width * other.height - x * y
+    }
+
     /**
      * How far the head is turned, from the nose's offset to the eyes' midpoint: about 0 frontal,
      * 1 in profile. Embeddings of turned faces are unreliable.

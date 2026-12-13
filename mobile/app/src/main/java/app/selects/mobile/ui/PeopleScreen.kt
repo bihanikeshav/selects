@@ -115,7 +115,16 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val avatars = LruCache<Long, ImageBitmap>(200)
+private val avatars =
+    object : LruCache<Long, ImageBitmap>(200) {
+        // Without its picture a face has to be cut again.
+        override fun entryRemoved(evicted: Boolean, key: Long, old: ImageBitmap, new: ImageBitmap?) {
+            if (new == null) sharpest.remove(key)
+        }
+    }
+
+/** The size each face was last cut from its photo for, while it is in [avatars]: one that is small there too is not tried again. */
+private val sharpest = LruCache<Long, Int>(2000)
 
 /** Face sizes: one per context, never in between. */
 private object AvatarSize {
@@ -129,28 +138,44 @@ private object AvatarSize {
     val Row = 48.dp
 }
 
-/** A round face crop, cut from the photo's thumbnail with some room around the face. */
+/** Where a face's round picture is cut, in a picture [w] by [h]: the face with some room around it. */
+internal fun faceSquare(face: Face, w: Int, h: Int): android.graphics.Rect {
+    val side = max(face.w * w, face.h * h) * 1.6f
+    val left = ((face.x + face.w / 2) * w - side / 2).roundToInt().coerceIn(0, w - 1)
+    val top = ((face.y + face.h / 2) * h - side / 2).roundToInt().coerceIn(0, h - 1)
+    val s = min(side.roundToInt(), min(w - left, h - top)).coerceAtLeast(1)
+    return android.graphics.Rect(left, top, left + s, top + s)
+}
+
+/**
+ * A round face crop with some room around the face. The photo's thumbnail shows at once; a face too
+ * small in it is then cut from the photo itself, or it would be a blur nobody can name.
+ */
 @Composable
 fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val wanted = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
     var image by remember(face?.id) { mutableStateOf(face?.let { avatars.get(it.id) }) }
-    LaunchedEffect(face?.id) {
-        if (image != null || photo == null || face == null) return@LaunchedEffect
-        val thumb = Images.thumbnail(context, photo, 512) ?: return@LaunchedEffect
-        image =
-            withContext(Dispatchers.Default) {
-                runCatching {
-                        val bitmap = thumb.asAndroidBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
-                        val side = max(face.w * bitmap.width, face.h * bitmap.height) * 1.6f
-                        val cx = (face.x + face.w / 2) * bitmap.width
-                        val cy = (face.y + face.h / 2) * bitmap.height
-                        val left = (cx - side / 2).roundToInt().coerceIn(0, bitmap.width - 1)
-                        val top = (cy - side / 2).roundToInt().coerceIn(0, bitmap.height - 1)
-                        val s = min(side.roundToInt(), min(bitmap.width - left, bitmap.height - top)).coerceAtLeast(1)
-                        Bitmap.createBitmap(bitmap, left, top, s, s).asImageBitmap().also { avatars.put(face.id, it) }
+    LaunchedEffect(face?.id, wanted) {
+        if (photo == null || face == null) return@LaunchedEffect
+        if (image == null)
+            image =
+                Images.thumbnail(context, photo, 512)?.let { thumb ->
+                    withContext(Dispatchers.Default) {
+                        runCatching {
+                                val bitmap = thumb.asAndroidBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+                                val at = faceSquare(face, bitmap.width, bitmap.height)
+                                Bitmap.createBitmap(bitmap, at.left, at.top, at.width(), at.height()).asImageBitmap()
+                            }
+                            .getOrNull()
                     }
-                    .getOrNull()
+                }
+        if ((image?.width ?: 0) < wanted * 3 / 4 && sharpest.get(face.id).let { it == null || it < wanted })
+            Images.part(context, photo, wanted) { w, h -> faceSquare(face, w, h) }?.let { sharp ->
+                sharpest.put(face.id, wanted)
+                if (sharp.width > (image?.width ?: 0)) image = sharp
             }
+        image?.let { avatars.put(face.id, it) }
     }
     Box(modifier.size(size).clip(Corners.Pill).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }

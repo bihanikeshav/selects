@@ -96,6 +96,24 @@ object Images {
         }
     }
 
+    /** A square part of the photo about [size] px wide, from the photo itself. [where] gives the part in a picture that wide and high. */
+    suspend fun part(context: Context, photo: Photo, size: Int, where: (Int, Int) -> android.graphics.Rect): ImageBitmap? =
+        withContext(largeIo) {
+            try {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, photo.uri.toUri())) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val whole = where(info.size.width, info.size.height).width()
+                    val scale = (size.toDouble() / whole).coerceAtMost(1.0)
+                    val w = max(1, (info.size.width * scale).toInt())
+                    val h = max(1, (info.size.height * scale).toInt())
+                    decoder.setTargetSize(w, h)
+                    decoder.crop = where(w, h)
+                }.asImageBitmap()
+            } catch (_: Exception) {
+                null
+            }
+        }
+
     private fun decode(context: Context, photo: Photo, size: Int, hardware: Boolean = false): Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, photo.uri.toUri())) {
             decoder,

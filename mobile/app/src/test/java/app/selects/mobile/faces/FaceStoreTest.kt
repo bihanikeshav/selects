@@ -73,6 +73,92 @@ class FaceStoreTest {
         assertFalse(1L in store.done())
     }
 
+    /** "Fix dates for Instagram" changes only the date of a file; the owner had to name the faces in it again. */
+    @Test
+    fun aChangedFileKeepsWhoIsInIt() {
+        val me = identity()
+        val other = identity()
+        val (face) = store.save(listOf(PhotoFaces(1, 10, listOf(newFace(me, x = .1f), newFace(other, x = .6f))))).getValue(1)
+        val palak = store.placeNew(listOf(face), "Palak")
+        store.setCover(palak, 1)
+        val second = store.faces(listOf(1)).getValue(1).first { it.id != face }.id
+        store.refuse(listOf(second), palak)
+        val again = store.save(listOf(PhotoFaces(1, 20, listOf(newFace(like(other), x = .6f), newFace(like(me), x = .1f))))).getValue(1)
+        val now = store.faces(listOf(1)).getValue(1).associateBy { it.id }
+        assertEquals(palak to true, now.getValue(again[1]).let { it.personId to it.locked })
+        assertNull(now.getValue(again[0]).personId)
+        assertEquals(setOf(again[0] to palak), store.refused())
+        FaceWorker.cluster(store, refine = true)
+        assertEquals(palak, store.face(again[1])!!.personId)
+        assertEquals("the chosen picture too", again[1], store.person(palak)!!.coverFaceId)
+        // The file cannot be read for once: nothing is lost.
+        store.save(listOf(PhotoFaces(1, 30, emptyList(), failed = true)))
+        assertEquals(palak, store.face(again[1])!!.personId)
+        assertEquals(30L, store.done().getValue(1))
+    }
+
+    @Test
+    fun aCopyGetsTheAnswersOfThePhotoItReplaces() {
+        val me = identity()
+        fun copy(e: FloatArray) = FaceClustering.unit(FloatArray(128) { e[it] + 0.02f * random.nextGaussian().toFloat() })
+        val (face) = store.save(listOf(PhotoFaces(1, 10, listOf(newFace(me))))).getValue(1)
+        val palak = store.placeNew(listOf(face), "Palak")
+        store.setCover(palak, 1)
+        store.forget(listOf(1))
+        // Another person does not inherit the name, the copy does.
+        val new = store.save(listOf(PhotoFaces(2, 10, listOf(newFace(identity()))), PhotoFaces(3, 10, listOf(newFace(copy(me))))))
+        assertNull(store.face(new.getValue(2).single())!!.personId)
+        assertEquals(palak, store.face(new.getValue(3).single())!!.personId)
+        FaceWorker.cluster(store, refine = true)
+        assertEquals(new.getValue(3).single(), store.person(palak)!!.coverFaceId)
+    }
+
+    /** The owner is in most photos, so most tiny faces are theirs too: that must not make their clear faces unreadable. */
+    @Test
+    fun whoeverIsInMostPhotosIsStillFound() {
+        val me = identity()
+        val tiny = (1L..40L).map { PhotoFaces(it, 1, listOf(newFace(FaceClustering.unit(FloatArray(128) { i -> me[i] + 0.12f * random.nextGaussian().toFloat() }), px = 25))) }
+        val clear = (41L..60L).map { PhotoFaces(it, 1, listOf(newFace(like(me), px = 90))) }
+        store.save(tiny + clear)
+        FaceWorker.cluster(store, refine = true)
+        assertTrue(store.people().single().faces >= 20)
+    }
+
+    @Test
+    fun answersThatDisagreeAreNotCopied() {
+        val me = identity()
+        val (a) = store.save(listOf(PhotoFaces(1, 10, listOf(newFace(me))))).getValue(1)
+        val palak = store.placeNew(listOf(a), "Palak")
+        val (b) = store.save(listOf(PhotoFaces(2, 10, listOf(newFace(me))))).getValue(2)
+        store.unplace(listOf(b))
+        store.refuse(listOf(b), palak)
+        val (c) = store.save(listOf(PhotoFaces(3, 10, listOf(newFace(me))))).getValue(3)
+        assertNull(store.face(c)!!.personId)
+        assertFalse(store.face(c)!!.locked)
+    }
+
+    @Test
+    fun undoingAJoinGivesBackTheAnswersOfPhotosThatAreGone() {
+        val me = identity()
+        val other = identity()
+        val palak = store.placeNew(store.save(listOf(PhotoFaces(1, 10, listOf(newFace(me))), PhotoFaces(2, 10, listOf(newFace(like(me)))))).values.flatten(), "Palak")
+        val friend = store.placeNew(store.save(listOf(PhotoFaces(3, 10, listOf(newFace(other))), PhotoFaces(4, 10, listOf(newFace(like(other)))))).values.flatten(), "Friend")
+        store.forget(listOf(3))
+        store.unjoin(store.join(listOf(friend), palak))
+        val (again) = store.save(listOf(PhotoFaces(9, 10, listOf(newFace(other))))).getValue(9)
+        assertEquals(friend, store.face(again)!!.personId)
+    }
+
+    @Test
+    fun readingAgainKeepsThePeople() {
+        val me = identity()
+        val ids = library(listOf(me), listOf(me), listOf(me), listOf(me))
+        val person = store.people().single().id
+        store.readAgain(ids.take(1))
+        assertEquals(-1L, store.done().getValue(ids[0]))
+        assertEquals(person, store.faces(ids.take(1)).getValue(ids[0]).single().personId)
+    }
+
     @Test
     fun sunglassesHideTheEyes() {
         store.save(listOf(PhotoFaces(1, 1, listOf(newFace(identity(), closed = 0.9f, sunglasses = 0.95f)))))
@@ -258,8 +344,9 @@ class FaceStoreTest {
     fun aFaceThatMatchedNobodyIsOfferedWithWhoItMayBe() {
         val palak = identity()
         val friend = identity()
-        // Palak from the side: too different to join her without asking.
-        val side = partly(palak, 0.54f)
+        // Palak from the side, and a little like a friend too: too unsure to join her without asking.
+        val away = partly(palak, 0f)
+        val side = FaceClustering.unit(FloatArray(128) { 0.53f * palak[it] + 0.38f * friend[it] + 0.76f * away[it] })
         store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(palak)), newFace(like(friend), x = 0.7f))) } + PhotoFaces(200, 1, listOf(newFace(side))))
         FaceWorker.cluster(store, refine = true)
         val palakId = store.peopleIn(listOf(100L)).getValue(100L).map { it.id }.maxBy { id -> FaceClustering.dot(store.centroids().getValue(id), palak) }
@@ -274,6 +361,17 @@ class FaceStoreTest {
         store.merge(palakId, stray.person.id)
         assertTrue(200L in store.photosOf(palakId))
         assertTrue(store.strays(listOf(200L)).isEmpty())
+    }
+
+    @Test
+    fun aFaceFromTheSideJoinsWhenNobodyElseComesNear() {
+        val palak = identity()
+        val friend = identity()
+        store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(palak)), newFace(like(friend), x = 0.7f))) } + PhotoFaces(200, 1, listOf(newFace(partly(palak, 0.6f)))) + PhotoFaces(201, 1, listOf(newFace(partly(palak, 0.3f)))))
+        FaceWorker.cluster(store, refine = true)
+        val palakId = store.people().maxBy { FaceClustering.dot(store.centroids().getValue(it.id), palak) }.id
+        assertTrue(200L in store.photosOf(palakId))
+        assertFalse(201L in store.photosOf(palakId))
     }
 
     @Test
