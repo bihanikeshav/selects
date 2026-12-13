@@ -247,13 +247,6 @@ fun PeopleScreen(
                             TopBarAction(Icons.Outlined.MoreVert, "More") { menu = true }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Merge people") },
-                                    onClick = {
-                                        menu = false
-                                        openWho()
-                                    },
-                                )
-                                DropdownMenuItem(
                                     text = { Text("Select multiple") },
                                     onClick = {
                                         menu = false

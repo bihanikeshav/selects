@@ -6,6 +6,7 @@ import app.selects.mobile.Heat.Level.HOT
 import app.selects.mobile.Heat.Level.WARM
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,10 +31,12 @@ class HeatTest {
 
     private var slept = emptyList<Long>()
 
-    private fun rest(worked: Long, vararg levels: Heat.Level): Int = runBlocking {
+    private var ended = 0
+
+    private fun rest(worked: Long, vararg levels: Heat.Level, until: Long = Long.MAX_VALUE, stop: () -> Boolean = { Work.paused(context) }): Int = runBlocking {
         val next = ArrayDeque(levels.toList())
         var told = 0
-        Heat.rest(context, worked, level = { next.removeFirst() }, sleep = { slept = slept + it }) { told++ }
+        Heat.rest(context, worked, until, stop, { next.removeFirst() }, { slept = slept + it }) { if (it) told++ else ended++ }
         told
     }
 
@@ -41,6 +44,7 @@ class HeatTest {
     fun workGoesOnOnceThePhoneIsCool() {
         assertEquals("told once", 1, rest(2_000, HOT, HOT, COOL))
         assertEquals(listOf(30_000L, 30_000L), slept)
+        assertEquals("and told when it is over", 1, ended)
     }
 
     @Test
@@ -55,7 +59,18 @@ class HeatTest {
     fun pausingEndsTheWait() {
         context.getSharedPreferences("tasks", 0).edit().putBoolean("paused", true).apply()
         rest(0, HOT, HOT)
-        assertEquals(1, slept.size)
+        assertEquals(0, slept.size)
+        // Shrinking was started by hand: it is not paused with the rest, and still waits.
+        rest(0, HOT, HOT, COOL, stop = { false })
+        assertEquals(2, slept.size)
         Work.clearPause(context)
+    }
+
+    @Test
+    fun theWaitEndsWithTheTimeThereIs() {
+        rest(9_000, HOT, HOT, until = System.currentTimeMillis() - 1)
+        assertEquals(emptyList<Long>(), slept)
+        rest(9_000, WARM, until = System.currentTimeMillis() + 2_000)
+        assertTrue(slept.single() <= 2_000)
     }
 }

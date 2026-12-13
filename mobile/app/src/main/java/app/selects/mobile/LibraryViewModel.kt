@@ -535,7 +535,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         val held = GoogleBatches.hidden(app)
                         val photos = store.photosById(ids).filter { it.uri !in held }
                         val names = store.albumNames()
-                        val saved = TripsCache.read(app, photos)
+                        val saved = TripsCache.read(app, photos, whole = true)
                         val trips = saved?.filter { g -> g.kind == GroupKind.TRIP }
                         val keys = trips?.map { it.key }?.toSet().orEmpty()
                         // A journey shows from the start when all its trips are among the first ones read.
@@ -1460,8 +1460,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             yes = { face, person ->
                 answered(face)
                 answer(people = true) {
-                    Faces.place(app, listOf(face), person)
-                    undoing { Faces.unplace(app, listOf(face)) }
+                    val before = Faces.tell(app, face, person)
+                    undoing { Faces.unjoin(app, before) }
                 }
             },
             no = { face, person ->

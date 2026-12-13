@@ -67,7 +67,7 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                  }.awaitAll() })
                                 done += some.size
                                 if (foreground && (done / 20 != (done - some.size) / 20 || done == todo.size)) setForeground(Work.progress(context, title, done, todo.size, Work.LOOK_NOTIFICATION))
-                                Heat.rest(context, System.currentTimeMillis() - began, deadline) { if (foreground) setForeground(Work.progress(context, Heat.WAITING, done, todo.size, Work.LOOK_NOTIFICATION)) }
+                                Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(context, if (hot) Heat.WAITING else title, done, todo.size, Work.LOOK_NOTIFICATION)) }
                             }
                         }
                     } finally {

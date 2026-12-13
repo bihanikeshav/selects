@@ -222,6 +222,8 @@ object Faces {
     /** Groups every face again, with what the owner said since. */
     fun regroup(context: Context) = FaceStore(context).use { FaceWorker.cluster(it, refine = true) }
 
+    fun tell(context: Context, faceId: Long, personId: Long) = FaceStore(context).use { it.tell(faceId, personId) }
+
     fun join(context: Context, stacks: Collection<Long>, into: Long) = FaceStore(context).use { it.join(stacks, into) }
 
     fun unjoin(context: Context, joined: FaceStore.Joined) = FaceStore(context).use { it.unjoin(joined) }

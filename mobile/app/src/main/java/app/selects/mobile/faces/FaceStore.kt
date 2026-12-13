@@ -605,13 +605,22 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
     }
 
     /** Changes whenever the faces, the people or what the owner said about them change. */
-    fun state(): String =
-        listOf(
-            "SELECT COUNT(*),TOTAL(id),TOTAL(id*1.0*IFNULL(person_id,-1)),TOTAL(locked) FROM faces",
-            "SELECT COUNT(*),TOTAL(face_id*1.0*(person_id+1)),0,0 FROM not_them",
-            "SELECT COUNT(*),TOTAL(a*1.0*b),0,0 FROM not_same",
-            "SELECT COUNT(*),TOTAL(id*1.0*(hidden+1)),TOTAL(id*1.0*LENGTH(IFNULL(kind,''))),TOTAL(id*1.0*((name IS NOT NULL)+2*is_me)) FROM people",
-        ).joinToString("|", "${FaceWorker.CLUSTER_VERSION}:") { sql -> readableDatabase.rawQuery(sql, null).use { c -> c.moveToFirst(); (0 until 4).joinToString(",") { c.getDouble(it).toString() } } }
+    fun state(): String {
+        var sum = FaceWorker.CLUSTER_VERSION.toLong()
+        fun add(sql: String) =
+            readableDatabase.rawQuery(sql, null).use { c ->
+                while (c.moveToNext()) for (i in 0 until c.columnCount) {
+                    val v = when (c.getType(i)) { Cursor.FIELD_TYPE_NULL -> -7L; Cursor.FIELD_TYPE_INTEGER -> c.getLong(i); Cursor.FIELD_TYPE_BLOB -> c.getBlob(i).contentHashCode().toLong(); else -> c.getString(i).hashCode().toLong() }
+                    sum = sum * 1_000_003L + v
+                }
+                sum = sum * 31 + c.count
+            }
+        add("SELECT id,person_id,locked FROM faces ORDER BY id")
+        add("SELECT face_id,person_id FROM not_them ORDER BY face_id,person_id")
+        add("SELECT a,b FROM not_same ORDER BY a,b")
+        add("SELECT id,number,is_me,hidden,kind,name IS NOT NULL,centroid FROM people ORDER BY id")
+        return sum.toString()
+    }
 
     /**
      * Of the faces without a person in [told]: those that are none of [chosen]. A clear face has to
@@ -781,7 +790,16 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
     }
 
     /** What [join] changed, to put it back. */
-    class Joined internal constructor(internal val people: List<ContentValues>, internal val faces: List<Triple<Long, Long, Int>>, internal val said: List<Pair<Long, Long>>)
+    class Joined internal constructor(internal val people: List<ContentValues>, internal val faces: List<Triple<Long, Long?, Int>>, internal val said: List<Pair<Long, Long>>)
+
+    /** The owner says this face is [personId]: [place], to be put back with [unjoin]. */
+    fun tell(faceId: Long, personId: Long): Joined = tx {
+        val face = checkNotNull(face(faceId)) { "No face $faceId" }
+        val rows = ArrayList<ContentValues>()
+        rawQuery("SELECT * FROM people WHERE id IN (${listOfNotNull(personId, face.personId).joinToString(",")})", null).use { c -> while (c.moveToNext()) rows += row(c) }
+        placeIn(this, listOf(faceId), personId)
+        Joined(rows, listOf(Triple(faceId, face.personId, if (face.locked) 1 else 0)), emptyList())
+    }
 
     /** The owner says these [stacks] are all [into], see [merge]. */
     fun join(stacks: Collection<Long>, into: Long): Joined = tx {
@@ -790,7 +808,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         val rows = ArrayList<ContentValues>()
         rawQuery("SELECT * FROM people WHERE id IN ($list)", null).use { c -> while (c.moveToNext()) rows += row(c) }
         check(rows.size == ids.size) { "Some of them are gone" }
-        val before = ArrayList<Triple<Long, Long, Int>>()
+        val before = ArrayList<Triple<Long, Long?, Int>>()
         rawQuery("SELECT id,person_id,locked FROM faces WHERE person_id IN ($list)", null).use { c ->
             while (c.moveToNext()) before += Triple(c.getLong(0), c.getLong(1), c.getInt(2))
         }
@@ -816,7 +834,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
     /** Takes a [join] back: everyone is who they were. */
     fun unjoin(joined: Joined) = tx {
         joined.people.forEach { insertWithOnConflict("people", null, it, SQLiteDatabase.CONFLICT_REPLACE) }
-        joined.faces.forEach { (id, person, locked) -> execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any>(person, locked, id)) }
+        joined.faces.forEach { (id, person, locked) -> execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any?>(person, locked, id)) }
         joined.said.forEach { (id, person) -> execSQL("UPDATE said SET person_id=? WHERE id=?", arrayOf<Any>(person, id)) }
         refreshCountsIn(this)
     }

@@ -869,7 +869,7 @@ fun ProtectedScreen(photos: List<Photo>, contentPadding: PaddingValues, back: ()
             item(key = "empty") { EmptyState(Icons.Outlined.Shield, "No protected photos", "Untick a photo in Clean up to protect it.") }
             return@PushedPage
         }
-        head("%,d photo%s".format(photos.size, s(photos.size)), "Not shown in Clean up.")
+        head("%,d photo%s".format(photos.size, s(photos.size)), "Never suggested for removal.")
         item(key = "gap") { Spacer(Modifier.height(Space.m)) }
         tileRows(photos, { it.id }, captioned = false) { p ->
             val on = p.id in picked

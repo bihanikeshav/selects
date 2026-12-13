@@ -444,6 +444,13 @@ class FaceStoreTest {
         val (friend, face) = someoneLater(0.26f, 60_000)
         assertFalse(200L in store.photosOf(friend))
         assertEquals(listOf(face to friend), store.guesses().map { it.face.id to it.person })
+        // Yes, then Undo: everything is as it was.
+        val before = store.state()
+        val said = store.tell(face, friend)
+        assertTrue(200L in store.photosOf(friend))
+        assertFalse(before == store.state())
+        store.unjoin(said)
+        assertEquals(before, store.state())
         store.refuse(listOf(face), friend)
         assertTrue("no is the end of it", store.guesses().isEmpty())
     }

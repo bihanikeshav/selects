@@ -113,7 +113,7 @@ fun GoogleRow(ui: GoogleUi, open: () -> Unit) {
             when {
                 batch == null -> "Download and sort"
                 ui.arrived + ui.videos == 0 -> "Tap to see what has arrived"
-                else -> photos(ui.arrived + ui.videos)
+                else -> listOfNotNull(photos(ui.arrived).takeIf { ui.arrived > 0 }, videos(ui.videos).takeIf { ui.videos > 0 }).joinToString(" and ")
             },
         leading = { RowIcon(Icons.Outlined.CloudDownload) },
         onClick = open,

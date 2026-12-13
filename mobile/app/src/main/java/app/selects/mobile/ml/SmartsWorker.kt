@@ -147,7 +147,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                             if (foreground) setForeground(Work.progress(context, title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION))
                             lastUpdate = System.currentTimeMillis()
                         }
-                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { if (foreground) setForeground(Work.progress(context, Heat.WAITING, done, maxOf(total, done), Work.SMARTS_NOTIFICATION)) }
+                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(context, if (hot) Heat.WAITING else title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION)) }
                     }
                     stats[4] = System.nanoTime() - started
                     photos.progress(KEY, "Photos read", done, maxOf(total, done), "complete")
@@ -179,7 +179,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                                     )
                                 lastUpdate = System.currentTimeMillis()
                             }
-                            Heat.rest(context, System.currentTimeMillis() - began, deadline) { if (foreground) setForeground(Work.progress(context, Heat.WAITING, receivedDone, maxOf(receivedTotal, receivedDone), Work.SMARTS_NOTIFICATION)) }
+                            Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(context, if (hot) Heat.WAITING else "Checking received images", receivedDone, maxOf(receivedTotal, receivedDone), Work.SMARTS_NOTIFICATION)) }
                         }
                         if (receivedTotal > 0) photos.progress(RECEIVED_KEY, "Received images checked", receivedDone, maxOf(receivedTotal, receivedDone), "complete")
                     }

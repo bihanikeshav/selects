@@ -119,7 +119,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             setForeground(Work.progress(context, title, processed, todo.size, Faces.NOTIFICATION))
                             lastUpdate = System.currentTimeMillis()
                         }
-                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { if (foreground) setForeground(Work.progress(context, Heat.WAITING, processed, todo.size, Faces.NOTIFICATION)) }
+                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(context, if (hot) Heat.WAITING else title, processed, todo.size, Faces.NOTIFICATION)) }
                     }
                     val t = System.nanoTime()
                     cluster(faces, refine = true)

@@ -35,34 +35,33 @@ object SmallCopy {
         return runCatching { decode(context, uri, size) }.getOrNull()?.also { quick.recycle() } ?: quick
     }
 
+    /** What [tiny] found, and the photos it could not look at. */
+    class Tiny(val found: List<Pair<Long, String>>, val failed: List<Pair<Long, String>>)
+
     /**
      * Of [photos] (id, uri), those of which the phone has only the tiny copy from inside the file. A few ms
      * each. Photos that are hardly larger themselves are left out: there is nothing more to see in them.
+     * [next] is asked after every few hundred: false ends it, and then there is no answer.
      */
     @RequiresApi(29)
-    suspend fun tiny(context: Context, photos: List<Pair<Long, String>>, seen: suspend (Int) -> Unit = {}): List<Pair<Long, String>> = coroutineScope {
-        val io = Dispatchers.IO.limitedParallelism(if (Gentle.appVisible(context)) 1 else 4)
-        val out = ArrayList<Pair<Long, String>>()
+    suspend fun tiny(context: Context, photos: List<Pair<Long, String>>, next: suspend (Int) -> Boolean): Tiny? = coroutineScope {
+        val found = ArrayList<Pair<Long, String>>()
+        val failed = ArrayList<Pair<Long, String>>()
         var done = 0
         for (some in photos.chunked(200)) {
-            out +=
-                some.map { p ->
-                    async(io) {
-                        p.takeIf {
-                            runCatching {
-                                val uri = p.second.toUri()
-                                val quick = context.contentResolver.loadThumbnail(uri, Size(512, 512), null)
-                                val small = onlyTiny(quick.width, quick.height)
-                                quick.recycle()
-                                small && largerThan(context, uri, 2 * TINY)
-                            }.getOrDefault(false)
-                        }
-                    }
-                }.awaitAll().filterNotNull()
+            val io = Dispatchers.IO.limitedParallelism(if (Gentle.appVisible(context)) 1 else 4)
+            val seen = some.map { p -> async(io) { p to runCatching { hasOnlyTiny(context, p.second.toUri()) }.getOrNull() } }.awaitAll()
+            seen.forEach { (p, tiny) -> if (tiny == null) failed += p else if (tiny) found += p }
             done += some.size
-            seen(done)
+            if (!next(done)) return@coroutineScope null
         }
-        out
+        Tiny(found, failed)
+    }
+
+    @RequiresApi(29)
+    private fun hasOnlyTiny(context: Context, uri: Uri): Boolean {
+        val quick = context.contentResolver.loadThumbnail(uri, Size(512, 512), null)
+        return onlyTiny(quick.width, quick.height).also { quick.recycle() } && largerThan(context, uri, 2 * TINY)
     }
 
     internal fun onlyTiny(width: Int, height: Int) = max(width, height) < TINY

@@ -46,23 +46,28 @@ object Heat {
     }
 
     /**
-     * Between two pieces of work, the last of which took [workedMs]. Ends early when the work was paused
-     * or [until] has come. [waiting] is told once, when the wait for cooling begins.
+     * Between two pieces of work, the last of which took [workedMs]. Ends early when [stop] says so or
+     * [until] has come. [waiting] is told when the wait for cooling begins (true) and ends (false).
      */
     suspend fun rest(
         context: Context,
         workedMs: Long,
         until: Long = Long.MAX_VALUE,
+        /** Analysis stops when it is paused. What the owner started by hand is not paused with it. */
+        stop: () -> Boolean = { Work.paused(context) },
         level: (Boolean) -> Level = { now(context, it) },
         sleep: suspend (Long) -> Unit = { delay(it) },
-        waiting: suspend () -> Unit = {},
+        waiting: suspend (Boolean) -> Unit = {},
     ) {
+        fun left() = until - System.currentTimeMillis()
         when (level(false)) {
             Level.COOL -> {}
-            Level.WARM -> sleep(workedMs.coerceIn(0, MOST_REST_MS))
+            Level.WARM -> sleep(minOf(workedMs, MOST_REST_MS, left()).coerceAtLeast(0))
             Level.HOT -> {
-                waiting()
-                do sleep(CHECK_MS) while (!Work.paused(context) && System.currentTimeMillis() <= until && level(true) == Level.HOT)
+                if (stop() || left() <= 0) return
+                waiting(true)
+                do sleep(minOf(CHECK_MS, left())) while (!stop() && left() > 0 && level(true) == Level.HOT)
+                waiting(false)
             }
         }
     }
