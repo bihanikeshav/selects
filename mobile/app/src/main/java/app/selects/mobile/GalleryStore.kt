@@ -417,6 +417,12 @@ class PhotoStore(context: Context) : Store(context, "selects.db", 7) {
             list
         }
 
+    /** Every photo that has been read: id, uri, shape. */
+    fun readPhotos(): List<Triple<Long, String, Double>> =
+        readableDatabase.rawQuery("SELECT id,uri,aspect FROM photos WHERE present=1 AND source='gallery' AND status='ready'", null).use { c ->
+            ArrayList<Triple<Long, String, Double>>(c.count).also { while (c.moveToNext()) it += Triple(c.getLong(0), c.getString(1), c.getDouble(2)) }
+        }
+
     /** Gives [photos] the right shape. What was judged by the other one is read again. */
     fun rightShapes(photos: List<Triple<Long, String, Double>>) = transaction {
         photos.forEach { (id, _, aspect) ->

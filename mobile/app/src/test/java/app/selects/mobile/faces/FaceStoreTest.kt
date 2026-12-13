@@ -417,17 +417,62 @@ class FaceStoreTest {
         assertEquals(setOf(200L, 201L, 202L), left().flatMap { n -> n.faces.map { it.photoId } }.toSet())
     }
 
-    @Test
-    fun aPersonIsShownByClearPhotosFromDifferentTimes() {
-        val me = identity()
-        val turned = (0L until 20).map { PhotoFaces(100 + it, 1, listOf(newFace(like(me)).copy(yaw = 0.8f, px = 300))) }
-        val clear = (0L until 12).map { PhotoFaces(200 + it, 1, listOf(newFace(like(me)).copy(yaw = 0.1f, px = 70 + (it % 2).toInt() * 30))) }
-        store.save(turned + clear)
+    /** A library of one friend, and a face [alike] to them a minute or a month after their last photo. */
+    private fun someoneLater(alike: Float, after: Long): Pair<Long, Long> {
+        val friend = identity()
+        store.save((0L until 8).map { PhotoFaces(100 + it, 1, listOf(newFace(friend))) } + PhotoFaces(200, 1, listOf(newFace(partly(friend, alike), yaw = 0.7f))))
+        store.taken = { (100L..107L).associateWith { 1_000_000_000L + it } + (200L to 1_000_000_000L + after) }
         FaceWorker.cluster(store, refine = true)
-        val id = store.people().first().id
-        val shown = store.clearest(id).map { it.photoId }
-        assertEquals("the larger of every two, none turned away", setOf(201L, 203L, 205L, 207L, 209L, 211L), shown.toSet())
-        assertEquals(2, store.clearest(id, 2).size)
+        return store.people().single().id to store.faces(listOf(200)).getValue(200).single().id
+    }
+
+    @Test
+    fun aLooseLikenessIsEnoughWithinTheHour() {
+        val (friend, _) = someoneLater(0.5f, 60_000)
+        assertTrue(200L in store.photosOf(friend))
+    }
+
+    @Test
+    fun aLooseLikenessIsNotEnoughAMonthLater() {
+        val (friend, _) = someoneLater(0.30f, 30L * 24 * 3_600_000)
+        assertFalse(200L in store.photosOf(friend))
+        assertTrue(store.guesses().isEmpty())
+    }
+
+    @Test
+    fun theOwnerIsAskedOnceWhenItMayBeSomebody() {
+        val (friend, face) = someoneLater(0.26f, 60_000)
+        assertFalse(200L in store.photosOf(friend))
+        assertEquals(listOf(face to friend), store.guesses().map { it.face.id to it.person })
+        store.refuse(listOf(face), friend)
+        assertTrue("no is the end of it", store.guesses().isEmpty())
+    }
+
+    @Test
+    fun photosWithoutSomeoneAreRememberedUntilSomethingChanges() {
+        val me = identity()
+        val friend = identity()
+        library(listOf(me), listOf(me), listOf(me), listOf(friend), listOf(friend), listOf(friend))
+        val id = store.faces(listOf(100)).getValue(100).single().personId!!
+        assertNull(Faces.savedWithout(context, setOf(id)))
+        val first = Faces.without(context, setOf(id))
+        assertEquals(first.sure, Faces.savedWithout(context, setOf(id))!!.sure)
+        val before = store.state()
+        assertEquals(before, store.state())
+        // The friend was the owner after all.
+        val wrong = store.faces(listOf(103)).getValue(103).single()
+        store.place(listOf(wrong.id), id)
+        assertFalse(before == store.state())
+        val now = Faces.without(context, setOf(id))
+        assertFalse(103L in now.sure + now.unsure)
+        assertEquals(now.sure, Faces.savedWithout(context, setOf(id))!!.sure)
+    }
+
+    @Test
+    fun photosWithAnUnsureFaceAreReadAgain() {
+        val me = identity()
+        library(listOf(me), listOf(me), listOf(me), listOf(me), listOf(identity()))
+        assertEquals(listOf(104L), store.unsurePhotos())
     }
 
     @Test

@@ -11,6 +11,7 @@ import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import app.selects.mobile.Folders
+import app.selects.mobile.Heat
 import app.selects.mobile.MediaAccess
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.SmallCopy
@@ -71,11 +72,11 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 val present = PhotoStore(context).use { store -> library(store, waiting = true) }.mapTo(HashSet()) { it.id }
                 val stale = faces.done().keys.filter { it !in present }
                 if (stale.isNotEmpty()) faces.forget(stale)
-                // Earlier versions read large faces from thumbnails smaller than they assumed.
+                // Earlier versions read many faces from pictures too small for them: once more, sharper.
                 if (faces.meta(CLOSER_KEY) == null) {
-                    // Grouped first: many of them find their person without being read again.
+                    // Grouped first: most of them find their person without being read again.
                     if (outdated(faces)) cluster(faces, refine = true)
-                    faces.readAgain(faces.unplaced().map { it.photoId }.distinct())
+                    faces.readAgain(faces.unsurePhotos())
                     faces.setMeta(CLOSER_KEY, "1")
                 }
                 val done = faces.done()
@@ -104,6 +105,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             cluster(faces, refine = false)
                             return@withContext Result.retry()
                         }
+                        val began = System.currentTimeMillis()
                         val (rows, ns) = runBatch(batch, pipeline, inferThread)
                         decodeNs += ns
                         faces.save(rows)
@@ -117,6 +119,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             setForeground(Work.progress(context, title, processed, todo.size, Faces.NOTIFICATION))
                             lastUpdate = System.currentTimeMillis()
                         }
+                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { if (foreground) setForeground(Work.progress(context, Heat.WAITING, processed, todo.size, Faces.NOTIFICATION)) }
                     }
                     val t = System.nanoTime()
                     cluster(faces, refine = true)
@@ -272,9 +275,9 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val WEAK_SCORE = 0.6f
 
         /** Bump when the grouping changes: existing faces are then regrouped once. */
-        const val CLUSTER_VERSION = 6
+        const val CLUSTER_VERSION = 7
         private const val CLUSTER_KEY = "cluster_version"
-        private const val CLOSER_KEY = "read_closer"
+        private const val CLOSER_KEY = "read_closer_2"
 
         fun good(f: Face) = f.px >= GOOD_PX && f.score >= GOOD_SCORE && f.yaw < GOOD_YAW
 

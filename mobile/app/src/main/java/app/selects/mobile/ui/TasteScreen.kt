@@ -400,7 +400,7 @@ fun LikedScreen(
             item(key = "empty") { EmptyState(Icons.Outlined.ThumbUp, "No photos yet", "Photos you like or add to Best are listed here.") }
             return@PushedPage
         }
-        head("%,d photo%s".format(list.size, if (list.size == 1) "" else "s"), "teach Best what you like. Tap any to take it out.")
+        head("%,d photo%s".format(list.size, if (list.size == 1) "" else "s"), "Used to choose Best. Tap a photo to remove it.")
         item(key = "tools") { ToolRow("Clear all", { confirm = true }) }
         tileRows(list, { it.id }, captioned = false, columns = 3) { photo ->
             val on = photo.id in chosen

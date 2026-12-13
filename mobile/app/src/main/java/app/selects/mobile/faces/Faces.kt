@@ -144,11 +144,8 @@ object Faces {
 
     fun setMe(context: Context, personId: Long?) = FaceStore(context).use { it.setMe(personId) }
 
-    /** See [FaceStore.clearest], with who they may be, most alike first. */
-    fun toName(context: Context, personId: Long): Pair<List<Face>, List<Long>> = FaceStore(context).use { s -> s.clearest(personId).let { it to if (it.size < CLEAR_ENOUGH) emptyList() else s.similarTo(personId).map { p -> p.first } } }
-
-    /** Seen clearly in fewer photos than this, nobody is asked who it is. */
-    const val CLEAR_ENOUGH = 3
+    /** See [FaceStore.guesses]. */
+    fun guesses(context: Context): List<FaceStore.Guess> = FaceStore(context).use { it.guesses() }
 
     fun rename(context: Context, personId: Long, name: String?) = FaceStore(context).use { it.rename(personId, name) }
 
@@ -170,7 +167,15 @@ object Faces {
 
     fun setCover(context: Context, personId: Long, photoId: Long) = FaceStore(context).use { it.setCover(personId, photoId) }
 
-    fun without(context: Context, chosen: Set<Long>): Without = FaceStore(context).use { it.without(chosen) }
+    /** See [FaceStore.without]. Worked out once, and again only when faces or people have changed. */
+    fun without(context: Context, chosen: Set<Long>): Without =
+        FaceStore(context).use { s ->
+            val state = s.state()
+            WithoutCache.read(context, chosen)?.takeIf { it.first == state }?.second ?: s.without(chosen).also { WithoutCache.write(context, chosen, state, it) }
+        }
+
+    /** What [without] said last time, whatever has changed since. */
+    fun savedWithout(context: Context, chosen: Set<Long>): Without? = WithoutCache.read(context, chosen)?.second
 
     /** Faces in [photoIds] too rare for People, with who they may be. */
     fun strays(context: Context, photoIds: Collection<Long>): List<Stray> = FaceStore(context).use { it.strays(photoIds) }

@@ -70,6 +70,8 @@ fun WithoutScreen(
     trash: (List<Photo>) -> Unit,
     /** Changes when photos went, so they are looked for again. */
     version: Any? = null,
+    /** What [find] said last time, at once; null when it was never asked. */
+    saved: suspend (Set<Long>) -> Pair<List<Photo>, List<Photo>>? = { null },
 ) {
     var chosen by rememberSaveable { mutableStateOf(listOfNotNull(meId)) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -79,6 +81,7 @@ fun WithoutScreen(
     var columns by remember { mutableIntStateOf(3) }
     val pinch = rememberPinchFeedback()
     LaunchedEffect(chosen, version) {
+        if (chosen.isNotEmpty()) saved(chosen.toSet())?.let { found = it }
         val next = if (chosen.isEmpty()) null else find(chosen.toSet())
         found = next
         // Someone added may be in what was ticked: those are no longer offered.
@@ -109,7 +112,7 @@ fun WithoutScreen(
                 }
             },
     ) {
-        intro("Choose people. Photos without them are listed.")
+        intro("Select people. Photos without them are listed.")
         item(key = "people") {
             LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 items(people, key = { it.person.id }) { card ->

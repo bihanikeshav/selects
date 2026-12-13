@@ -124,6 +124,8 @@ fun TripScreen(
     openBurst: (Int) -> Unit = {},
     /** Photos that repeat one of the trip's best (same people, same half hour), and how to open them. */
     extras: List<Photo> = emptyList(),
+    /** The picture chosen last time, until the trip is sorted. */
+    savedCover: Photo? = null,
     openExtras: () -> Unit = {},
     /** Puts a close call (or any candidate) in Best; takes a pick out, so the next one moves up. */
     addToBest: (Photo) -> Unit = {},
@@ -166,7 +168,7 @@ fun TripScreen(
             else -> place = null
         }
     }
-    val cover = cull?.covers?.firstOrNull() ?: album.covers.firstOrNull()
+    val cover = cull?.covers?.firstOrNull() ?: savedCover ?: album.covers.firstOrNull()
     var columns by rememberSaveable { mutableIntStateOf(4) }
     val pinch = rememberPinchFeedback()
     val weakIds = remember(cull) { rejected.map { it.photo.id }.toHashSet() }

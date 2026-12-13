@@ -872,7 +872,7 @@ fun StoriesTab(state: app.selects.mobile.UiState, contentPadding: PaddingValues,
                     EmptyState(Icons.Outlined.Slideshow, "No trips yet", "Trips are made from photos with a location.", Modifier.bleed())
                 }
             itemsIndexed(trips, key = { _, a -> a.key }) { _, album ->
-                val cover = state.culls[album.key]?.covers?.firstOrNull() ?: album.covers.firstOrNull()
+                val cover = coverOf(album, state)
                 Column(Modifier.clip(Corners.Card).clickable { open(album) }) {
                     if (cover != null) PhotoTile(cover, Modifier.fillMaxWidth(), aspect = 4f / 5f, shape = Corners.Card, size = 512)
                     else SkeletonBlock(Modifier.fillMaxWidth().aspectRatio(4f / 5f))

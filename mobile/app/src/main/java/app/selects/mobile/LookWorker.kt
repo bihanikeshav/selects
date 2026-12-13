@@ -55,6 +55,7 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                 if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
                                 // One at a time while the app is on the screen.
                                 val some = todo.subList(done, minOf(todo.size, done + if (Gentle.appVisible(context)) 1 else THREADS * 4))
+                                val began = System.currentTimeMillis()
                                 val known = faces.readVersions(some.map { it.id })
                                 val boxes = faces.faces(some.map { it.id })
                                 looks.save(coroutineScope { some.map { t -> 
@@ -66,6 +67,7 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                  }.awaitAll() })
                                 done += some.size
                                 if (foreground && (done / 20 != (done - some.size) / 20 || done == todo.size)) setForeground(Work.progress(context, title, done, todo.size, Work.LOOK_NOTIFICATION))
+                                Heat.rest(context, System.currentTimeMillis() - began, deadline) { if (foreground) setForeground(Work.progress(context, Heat.WAITING, done, todo.size, Work.LOOK_NOTIFICATION)) }
                             }
                         }
                     } finally {

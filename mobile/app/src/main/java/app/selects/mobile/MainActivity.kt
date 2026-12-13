@@ -418,6 +418,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 album,
                                 state.culls[album.key],
                                 insets,
+                                savedCover = app.selects.mobile.ui.coverOf(album, state),
                                 placeOf = model::placeOf,
                                 back = ::pop,
                                 open = { photos, index -> openPhotos(photos, index) },
@@ -608,7 +609,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openPhotos = { list, index -> openPhotos(list, index) },
                         )
                     Route.People -> {
-                        LaunchedEffect(state.people, state.galleryCount) { model.findNameless() }
+                        LaunchedEffect(state.people, state.galleryCount) { model.findGuesses() }
                         PeopleScreen(
                             state,
                             insets,
@@ -668,13 +669,14 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             insets,
                             ::pop,
                             find = model::withoutPeople,
+                            saved = model::savedWithout,
                             open = { list, index -> openPhotos(list, index) },
                             trash = { list -> scope.launch { model.trashPhotosRequest(list, suggested = true)?.let { trash.launch(it) } } },
                             version = state.galleryCount to state.people,
                         )
                     Route.Who -> {
-                        LaunchedEffect(state.people, state.galleryCount) { if (state.nameless == null) model.findNameless() }
-                        app.selects.mobile.ui.NamePeopleScreen(state.nameless, state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, model.namingAnswers, model::doneNaming)
+                        LaunchedEffect(state.people, state.galleryCount) { if (state.guesses == null) model.findGuesses() }
+                        app.selects.mobile.ui.IsThisScreen(state.guesses, state.meId.takeIf { state.meConfirmed }, insets, ::pop, model.isThisAnswers, model::doneNaming)
                     }
                     is Route.Flipbook -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
@@ -767,7 +769,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                         FoldersScreen(state.folders, insets, ::pop) { folder, on -> model.setTracked(folder.id, on) }
                     null ->
                         if (target == "tab1") {
-                            LaunchedEffect(state.people, state.galleryCount) { model.findNameless() }
+                            LaunchedEffect(state.people, state.galleryCount) { model.findGuesses() }
                             PeopleScreen(
                                 state,
                                 insets,

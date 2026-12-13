@@ -42,6 +42,16 @@ class TripsCacheTest {
     }
 
     @Test
+    fun theFirstScreenHasThePhotosFromTheWay() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val p = (1L..4L).map(::photo)
+        val trip = SmartGroup("trip:a", GroupKind.TRIP, p.subList(0, 3), "2-3 Jul", "2-3 Jul", "Delhi", onTheWay = listOf(p[3]))
+        TripsCache.write(context, listOf(trip))
+        val first = TripsCache.firstIds(context)!!
+        assertEquals("the clouds from the plane are the trip's picture", setOf(1L, 2L, 3L, 4L), first)
+    }
+
+    @Test
     fun progressShowsOnlyForRealWork() {
         assertEquals(false, UiState(scanning = true, analyzing = true, queued = 2).showProgress)
         assertEquals(true, UiState(analyzing = true, queued = 300).showProgress)

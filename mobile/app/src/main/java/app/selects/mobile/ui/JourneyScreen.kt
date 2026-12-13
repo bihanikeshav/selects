@@ -63,7 +63,7 @@ fun JourneyScreen(
     val best = cull?.best.orEmpty()
     var peeked by remember { mutableStateOf<Long?>(null) }
     BackHandler(peeked != null) { peeked = null }
-    val cover = cull?.covers?.firstOrNull() ?: album.covers.firstOrNull()
+    val cover = coverOf(album, state)
     val topInset = contentPadding.calculateTopPadding()
     val pull = remember { Animatable(0f) }
     val reduced = rememberReducedMotion()

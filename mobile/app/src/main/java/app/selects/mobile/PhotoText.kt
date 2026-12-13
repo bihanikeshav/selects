@@ -91,6 +91,7 @@ class TextWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 TextStore(applicationContext).use { texts ->
                     todo.forEachIndexed { i, p ->
                         if (isStopped) return@withContext Result.success()
+                        val began = System.currentTimeMillis()
                         val text =
                             runCatching {
                                     val bitmap =
@@ -106,6 +107,7 @@ class TextWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                 .getOrDefault("")
                         texts.save(p.id, text)
                         if (foreground && i % 20 == 0) setForeground(Work.progress(applicationContext, title, i, todo.size, Work.TEXT_NOTIFICATION))
+                        Heat.rest(applicationContext, System.currentTimeMillis() - began) { if (foreground) setForeground(Work.progress(applicationContext, Heat.WAITING, i, todo.size, Work.TEXT_NOTIFICATION)) }
                     }
                 }
             } finally {

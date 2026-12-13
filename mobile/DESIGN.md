@@ -346,7 +346,7 @@ no hyphens), so no word is ever left alone on the last line.
 - **Top of a screen:** one pattern. The large title sits in the 56dp top-bar row, beside Back on a
   pushed page (`GlassScaffold(largeTitle = true)`), and shrinks in place on scroll (see Motion). A
   title too long for the row is set smaller, never cut. Under it comes what the page holds
-  (`PageHead`): the figure at display size and one sentence that goes on from it. Then one line of
+  (`PageHead`): the figure at display size and one short, plain statement (what is counted, what is kept). Rows in Clean up show how many, never sizes. Then one line of
   controls (`ToolRow`: order on the left, the action for everything on the right), then the content.
   No section header repeats the page's title or its count.
 - **The media exception:** full-screen media screens (Viewer, Taste, Review, Burst) start

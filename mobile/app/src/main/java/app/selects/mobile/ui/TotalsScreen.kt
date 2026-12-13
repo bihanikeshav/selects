@@ -41,7 +41,7 @@ fun TotalsScreen(state: UiState, contentPadding: PaddingValues, back: () -> Unit
     PushedPage("Your totals", contentPadding, back) {
         head(
             formatBytes(totals.bytes),
-            "freed from %,d photos and videos.".format(totals.items) + if (waiting > 0) " %s is in the trash and still uses space.".format(formatBytes(waiting)) else "",
+            "Freed from %,d photos and videos.".format(totals.items) + if (waiting > 0) " In the trash: %s.".format(formatBytes(waiting)) else "",
         )
         item(key = "space-head") { SectionHeader("Space freed") }
         total("This month", null, formatBytes(totals.thisMonth))

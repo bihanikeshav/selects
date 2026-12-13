@@ -91,6 +91,8 @@ object TripsCache {
                     val list = o.getJSONArray("ids")
                     if (ids.isNotEmpty() && ids.size + list.length() > limit) break
                     for (j in 0 until list.length()) ids += list.getLong(j)
+                    // The trip's picture may be one from the way there.
+                    o.optJSONArray("way")?.let { way -> for (j in 0 until way.length()) ids += way.getLong(j) }
                 }
                 ids
             }

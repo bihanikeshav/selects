@@ -79,6 +79,8 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                 }
                 // Started again in the background, Android may refuse this at first; without it the time is short.
                 if (!foreground) foreground = tryForeground(Work.progress(applicationContext, title, done, ids.size, Work.VIDEO_NOTIFICATION))
+                // The owner waits for this: it stops only when the phone is hot.
+                Heat.rest(applicationContext, 0) { if (foreground) setForeground(Work.progress(applicationContext, Heat.WAITING, done, ids.size, Work.VIDEO_NOTIFICATION)) }
                 progress()
                 val out = File(applicationContext.cacheDir, "video-$id.mp4")
                 out.delete()

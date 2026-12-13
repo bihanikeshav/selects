@@ -103,20 +103,15 @@ data class TripCull(
 data class PersonCard(val person: app.selects.mobile.faces.Person, val cover: Photo?, val face: app.selects.mobile.faces.Face?)
 
 
-/** Someone in many photos who has no name yet: the [shots] that show best who it is, and who it may be. */
-data class NamelessPerson(val card: PersonCard, val shots: List<Pair<app.selects.mobile.faces.Face, Photo>>, val photos: Int, val likely: List<Long>)
+/** A face that is probably [card]: the owner says whether it is. */
+data class IsThisPerson(val face: app.selects.mobile.faces.Face, val photo: Photo, val card: PersonCard)
 
-/** In fewer photos than this, a name changes little: nobody is asked about. */
-private const val WORTH_NAMING = 5
-
-/** What the owner can say about a person without a name. */
-class NamingAnswers(
-    val name: (Long, String) -> Unit,
-    /** The first is the second. */
-    val same: (Long, Long) -> Unit,
-    val stranger: (Long) -> Unit,
-    /** Left without a name, and not asked about again. */
-    val leave: (Long) -> Unit,
+/** What the owner can say about it: by face, and person. */
+class IsThisAnswers(
+    val yes: (Long, Long) -> Unit,
+    val no: (Long, Long) -> Unit,
+    /** Not asked about again. */
+    val skip: (Long) -> Unit,
     /** Takes the last answer back. */
     val undo: () -> Unit,
 )
@@ -217,7 +212,7 @@ data class UiState(
     val peopleLoaded: Boolean = false,
     val hiddenPeople: List<PersonCard> = emptyList(),
     /** Well seen people without a name, in the most photos first. */
-    val nameless: List<NamelessPerson>? = null,
+    val guesses: List<IsThisPerson>? = null,
     /** People who look like statues, idols or paintings, suggested for moving out of People. */
     val artHints: List<PersonCard> = emptyList(),
     /** Saved card details per trip, shown until this session's sort is ready. */
@@ -1322,6 +1317,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val byId = known.associateBy { it.id }
             val strangers = withContext(Dispatchers.IO) { runCatching { unprotected(Faces.strangerPhotos(app).mapNotNull(byId::get)) }.getOrDefault(emptyList()) }
             mutable.update { it.copy(strangerPhotos = strangers.sortedByDescending { p -> p.taken }) }
+            // Ready before the page is opened.
+            if (result.confirmed && result.me != null) withContext(Dispatchers.IO) { runCatching { Faces.without(app, setOf(result.me)) } }
         }
         if (art && known.isNotEmpty()) {
             val hints = withContext(Dispatchers.IO) { runCatching { artPeople(result.people, result.me) }.getOrDefault(emptyList()) }
@@ -1367,11 +1364,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     /** Photos of people without any of [chosen], newest first: (surely, perhaps). Photos the owner kept, starred or protected never appear. */
     suspend fun withoutPeople(chosen: Set<Long>): Pair<List<Photo>, List<Photo>> =
-        withContext(Dispatchers.IO) {
-            val byId = unprotected(catalog).associateBy { it.id }
-            fun photos(ids: List<Long>) = ids.mapNotNull(byId::get).sortedByDescending { it.taken }
-            runCatching { Faces.without(app, chosen).let { photos(it.sure) to photos(it.unsure) } }.getOrDefault(emptyList<Photo>() to emptyList())
-        }
+        withContext(Dispatchers.IO) { runCatching { shown(Faces.without(app, chosen)) }.getOrDefault(emptyList<Photo>() to emptyList()) }
+
+    /** [withoutPeople] as it was last time. */
+    suspend fun savedWithout(chosen: Set<Long>): Pair<List<Photo>, List<Photo>>? =
+        withContext(Dispatchers.IO) { runCatching { Faces.savedWithout(app, chosen)?.let(::shown) }.getOrNull() }
+
+    private fun shown(found: app.selects.mobile.faces.Without): Pair<List<Photo>, List<Photo>> {
+        val byId = unprotected(catalog).associateBy { it.id }
+        fun photos(ids: List<Long>) = ids.mapNotNull(byId::get).sortedByDescending { it.taken }
+        return photos(found.sure) to photos(found.unsure)
+    }
 
     /** [photos] without the ones the owner kept, starred or protected. */
     private fun unprotected(photos: List<Photo>): List<Photo> {
@@ -1448,40 +1451,31 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private fun undoing(back: () -> Unit) = back
 
-    private val left by lazy { app.getSharedPreferences("unnamed", android.content.Context.MODE_PRIVATE) }
+    private val skipped by lazy { app.getSharedPreferences("skipped_faces", android.content.Context.MODE_PRIVATE) }
 
-    val namingAnswers =
-        NamingAnswers(
-            name = { id, name ->
+    private fun answered(face: Long) = mutable.update { s -> s.copy(guesses = s.guesses?.filterNot { it.face.id == face }) }
+
+    val isThisAnswers =
+        IsThisAnswers(
+            yes = { face, person ->
+                answered(face)
                 answer(people = true) {
-                    // A name in use is that person, unless both are in one photo.
-                    val them = state.value.people.firstOrNull { it.person.named && it.person.id != id && it.person.name.equals(name, ignoreCase = true) }?.person?.id
-                    if (them != null && Faces.photosOf(app, them).none(Faces.photosOf(app, id).toHashSet()::contains)) {
-                        val joined = Faces.join(app, listOf(id), them)
-                        undoing { Faces.unjoin(app, joined) }
-                    } else {
-                        Faces.rename(app, id, name)
-                        undoing { Faces.rename(app, id, null) }
-                    }
+                    Faces.place(app, listOf(face), person)
+                    undoing { Faces.unplace(app, listOf(face)) }
                 }
             },
-            same = { id, them ->
-                answer(people = true) {
-                    val joined = Faces.join(app, listOf(id), them)
-                    undoing { Faces.unjoin(app, joined) }
-                }
-            },
-            stranger = { id ->
-                answer(people = true) {
-                    Faces.setKind(app, id, FacePerson.STRANGER)
-                    undoing { Faces.setKind(app, id, null) }
-                }
-            },
-            leave = { id ->
-                mutable.update { s -> s.copy(nameless = s.nameless?.filterNot { it.card.person.id == id }) }
+            no = { face, person ->
+                answered(face)
                 answer {
-                    left.edit().putBoolean(id.toString(), true).apply()
-                    undoing { left.edit().remove(id.toString()).apply() }
+                    Faces.refuse(app, listOf(face), person)
+                    undoing { Faces.refuse(app, listOf(face), person, not = false) }
+                }
+            },
+            skip = { face ->
+                answered(face)
+                answer {
+                    skipped.edit().putBoolean(face.toString(), true).apply()
+                    undoing { skipped.edit().remove(face.toString()).apply() }
                 }
             },
             undo = {
@@ -1492,7 +1486,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         withContext(Dispatchers.IO) { runCatching { back?.invoke() } }.onFailure { message("Not undone. Try again.") }
                         loadPeople(art = false)
                     }
-                    findNameless()
+                    findGuesses()
                 }
             },
         )
@@ -1523,23 +1517,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    /** Who has no name and is seen well enough for the owner to tell who it is. */
-    suspend fun findNameless() {
+    /** Faces that are probably somebody, to ask about. */
+    suspend fun findGuesses() {
         if (!state.value.peopleLoaded || catalog.isEmpty()) return
-        val open = state.value.people.filter { c -> !c.person.named && !c.person.isMe && c.person.id != state.value.meId && c.person.photos >= WORTH_NAMING && !left.contains(c.person.id.toString()) }
         val byId = catalog.associateBy { it.id }
+        val cards = state.value.people.associateBy { it.person.id }
         val found =
             withContext(Dispatchers.IO) {
-                open.sortedByDescending { it.person.photos }.mapNotNull { c ->
-                    runCatching {
-                            val (faces, likely) = Faces.toName(app, c.person.id)
-                            val shots = faces.mapNotNull { f -> byId[f.photoId]?.let { f to it } }
-                            if (shots.size < Faces.CLEAR_ENOUGH) null else NamelessPerson(c, shots, c.person.photos, likely)
-                        }
-                        .getOrNull()
+                runCatching { naming.withLock { Faces.guesses(app) } }.getOrDefault(emptyList()).mapNotNull { g ->
+                    if (skipped.contains(g.face.id.toString())) null else cards[g.person]?.let { card -> byId[g.face.photoId]?.let { IsThisPerson(g.face, it, card) } }
                 }
             }
-        mutable.update { it.copy(nameless = found) }
+        mutable.update { it.copy(guesses = found) }
     }
 
     private var regrouped = false

@@ -1092,52 +1092,45 @@ class ScreenshotTest {
         org.junit.Assert.assertEquals(listOf("reject", "keep", "unreviewed"), asked)
     }
 
-    private fun waiting(cards: List<PersonCard>, n: Int = 3) =
-        cards.take(n).mapIndexed { i, c ->
-            NamelessPerson(c, (0 until 6).map { k -> cards[(i + k) % cards.size].let { it.face!!.copy(id = 5000L + i * 10 + k) to it.cover!! } }, 407 - i * 100, listOf(cards.last().person.id))
-        }
+    private fun asked(cards: List<PersonCard>, n: Int = 3) =
+        cards.take(n).mapIndexed { i, c -> cards[(i + 1) % cards.size].let { IsThisPerson(it.face!!.copy(id = 5000L + i), it.cover!!, c) } }
 
-    private fun nameShot(name: String, n: Int = 3) {
-        val state = fixture()
-        val cards = state.people.filter { it.face != null && it.cover != null }
+    private fun askShot(name: String, n: Int = 3) {
+        val cards = fixture().people.filter { it.face != null && it.cover != null }
         reprime(cards.mapNotNull { it.cover })
-        pushedShot(name) { pad -> app.selects.mobile.ui.NamePeopleScreen(waiting(cards, n), state.people, cards.last().person.id, pad, {}, NamingAnswers({ _, _ -> }, { _, _ -> }, {}, {}, {})) }
+        pushedShot(name) { pad -> app.selects.mobile.ui.IsThisScreen(asked(cards, n), null, pad, {}, IsThisAnswers({ _, _ -> }, { _, _ -> }, {}, {})) }
     }
 
-    @Test fun namePeopleLight() = nameShot("name-people")
+    @Test fun isThisLight() = askShot("is-this")
 
-    @Test @Config(qualifiers = "+night") fun namePeopleDark() = nameShot("name-people-dark")
+    @Test @Config(qualifiers = "+night") fun isThisDark() = askShot("is-this-dark")
 
-    @Test fun namePeopleDone() = nameShot("name-people-done", 0)
+    @Test fun isThisDone() = askShot("is-this-done", 0)
 
     @Test
-    fun peopleAreNamedOneAfterTheOther() {
-        val state = fixture()
-        val cards = state.people.filter { it.face != null && it.cover != null }
-        val queue = androidx.compose.runtime.mutableStateOf(waiting(cards))
+    fun facesAreCheckedOneAfterTheOther() {
+        val cards = fixture().people.filter { it.face != null && it.cover != null }
+        val queue = androidx.compose.runtime.mutableStateOf(asked(cards))
         val told = mutableListOf<String>()
-        val me = cards.last().person.id
         compose.setContent {
             SelectsTheme {
-                app.selects.mobile.ui.NamePeopleScreen(queue.value, state.people, me, PaddingValues(), {}, NamingAnswers({ id, n -> told += "$id $n" }, { a, b -> told += "$a is $b" }, { told += "$it stranger" }, { told += "$it left" }, { told += "undo" }), { told += "finished" })
+                app.selects.mobile.ui.IsThisScreen(queue.value, cards[0].person.id, PaddingValues(), {}, IsThisAnswers({ f, p -> told += "$f is $p" }, { f, p -> told += "$f is not $p" }, { told += "$it skipped" }, { told += "undo" }), { told += "finished" })
             }
         }
         val ids = cards.map { it.person.id }
-        compose.onNodeWithText("1 of 3").assertExists()
-        compose.onNodeWithText("Their name").performTextInput("Asha")
-        compose.onNodeWithText("Save").performClick()
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Is this you?"))[0].assertExists()
+        compose.onNodeWithText("Yes").performClick()
         // The list behind gets shorter: the next one is still the next one.
         queue.value = queue.value.drop(1)
         compose.waitForIdle()
         compose.onNodeWithText("2 of 3").assertExists()
-        compose.onNodeWithText("Stranger").performClick()
-        compose.onNodeWithText("3 of 3").assertExists()
+        compose.onNodeWithText("No").performClick()
         compose.onNodeWithText("Undo").performClick()
         compose.onNodeWithText("2 of 3").assertExists()
         compose.onNodeWithText("Skip").performClick()
-        compose.onAllNodes(androidx.compose.ui.test.hasText("You"))[0].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNodeWithText("Yes").performClick()
         compose.onNodeWithText("All done").assertExists()
-        org.junit.Assert.assertEquals(listOf("${ids[0]} Asha", "${ids[1]} stranger", "undo", "${ids[1]} left", "${ids[2]} is $me"), told)
+        org.junit.Assert.assertEquals(listOf("5000 is ${ids[0]}", "5001 is not ${ids[1]}", "undo", "5001 skipped", "5002 is ${ids[2]}"), told)
     }
 
     @Test fun emptyProtected() = pushedShot("empty-protected") { pad -> ProtectedScreen(emptyList(), pad, {}, { _, _ -> }) {} }

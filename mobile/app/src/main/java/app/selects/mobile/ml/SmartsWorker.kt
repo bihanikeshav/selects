@@ -7,6 +7,7 @@ import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import app.selects.mobile.Folders
+import app.selects.mobile.Heat
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.Work
 import app.selects.mobile.tryForeground
@@ -130,6 +131,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         // While the owner is using the app, read gently: one photo at a time with a
                         // pause, so scrolling and swiping keep every frame.
                         val gentle = appVisible(context)
+                        val began = System.currentTimeMillis()
                         val rows = runBatch(batch, loaded, prompts, key, inferThread, decodeThreads, gentle, stats)
                         smarts.save(rows)
                         // A photo that could not be read is stored as failed and not picked again;
@@ -145,6 +147,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                             if (foreground) setForeground(Work.progress(context, title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION))
                             lastUpdate = System.currentTimeMillis()
                         }
+                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { if (foreground) setForeground(Work.progress(context, Heat.WAITING, done, maxOf(total, done), Work.SMARTS_NOTIFICATION)) }
                     }
                     stats[4] = System.nanoTime() - started
                     photos.progress(KEY, "Photos read", done, maxOf(total, done), "complete")
@@ -163,6 +166,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                             val batch =
                                 smarts.missing(BATCH + receivedSkip.size, emptyList(), received, receivedNeeds).filter { it.id !in receivedSkip }.take(BATCH)
                             if (batch.isEmpty()) break
+                            val began = System.currentTimeMillis()
                             val rows = runBatch(batch, siglip, prompts, key, inferThread, decodeThreads, appVisible(context), stats)
                             smarts.save(rows)
                             rows.filter { !it.failed && it.smart.embedding == null }.forEach { receivedSkip += it.id }
@@ -175,6 +179,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                                     )
                                 lastUpdate = System.currentTimeMillis()
                             }
+                            Heat.rest(context, System.currentTimeMillis() - began, deadline) { if (foreground) setForeground(Work.progress(context, Heat.WAITING, receivedDone, maxOf(receivedTotal, receivedDone), Work.SMARTS_NOTIFICATION)) }
                         }
                         if (receivedTotal > 0) photos.progress(RECEIVED_KEY, "Received images checked", receivedDone, maxOf(receivedTotal, receivedDone), "complete")
                     }

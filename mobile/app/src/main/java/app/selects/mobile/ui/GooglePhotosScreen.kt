@@ -111,9 +111,9 @@ fun GoogleRow(ui: GoogleUi, open: () -> Unit) {
         if (batch == null) "Sort Google Photos" else batch.query?.let { "Google Photos, $it" } ?: "Google Photos batch",
         subtitle =
             when {
-                batch == null -> "Download, sort and keep the best"
+                batch == null -> "Download and sort"
                 ui.arrived + ui.videos == 0 -> "Tap to see what has arrived"
-                else -> photos(ui.arrived) + " · " + formatBytes(ui.bytes + ui.videoBytes)
+                else -> photos(ui.arrived + ui.videos)
             },
         leading = { RowIcon(Icons.Outlined.CloudDownload) },
         onClick = open,
@@ -232,7 +232,7 @@ internal fun GooglePhotosPage(
         },
     ) {
         if (batch == null) {
-            if (ui.free > 0) head(formatBytes(ui.free), "free for photos to download and sort.") else intro("Choose photos to download and sort.")
+            if (ui.free > 0) head(formatBytes(ui.free), "Free on this phone.") else intro("Select photos to download.")
             item(key = "where") {
                 SearchField(
                     place,
@@ -344,7 +344,7 @@ internal fun GooglePhotosPage(
         }
         val nothing = ui.arrived == 0 && ui.videos == 0
         if (nothing) intro(batch.query ?: "Photos already downloaded")
-        else head(formatBytes(ui.bytes + ui.videoBytes), "in " + listOfNotNull(photos(ui.arrived).takeIf { ui.arrived > 0 }, videos(ui.videos).takeIf { ui.videos > 0 }).joinToString(" and ") + (batch.query?.let { " from $it" } ?: " already downloaded") + ".")
+        else head(formatBytes(ui.bytes + ui.videoBytes), listOfNotNull(photos(ui.arrived).takeIf { ui.arrived > 0 }, videos(ui.videos).takeIf { ui.videos > 0 }).joinToString(" and ") + (batch.query?.let { ", $it" } ?: "") + ".")
         item(key = "arrived") {
             InsetGroup(Modifier.padding(top = Space.m)) {
                 ListRow(
@@ -490,11 +490,11 @@ internal fun GoogleListPage(
         }
         head(
             formatBytes(list.sumOf { it.bytes }),
-            "in " + things(list) + ". " +
+            things(list) + ". " +
                 when (kind) {
-                    GOOGLE_KEEP -> "Tap photos to remove from this phone."
-                    GOOGLE_REMOVE -> "Tap photos to keep on this phone."
-                    else -> "The trip may continue in the next batch."
+                    GOOGLE_KEEP -> "Tap a photo to remove it."
+                    GOOGLE_REMOVE -> "Tap a photo to keep it."
+                    else -> "Held for the next batch."
                 },
         )
         item(key = "gap") { Spacer(Modifier.height(Space.m)) }

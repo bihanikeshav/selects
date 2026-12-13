@@ -226,7 +226,7 @@ fun AlbumsScreen(
                 trips = remember(state.albums) { state.albums.filter { it.group.kind == GroupKind.TRIP } },
                 albums = state.albums,
                 journeys = remember(state.albums) { state.albums.filter { it.group.kind == GroupKind.JOURNEY } },
-                coverOf = { album -> glance(album, state).picks.firstOrNull() ?: album.covers.firstOrNull() },
+                coverOf = { album -> coverOf(album, state) },
                 contentPadding = inner,
                 open = openAlbum,
                 head = { head.forEach { it.content() } },
@@ -363,6 +363,9 @@ fun glance(album: Album, state: UiState): Glance {
     val byId = (album.photos + album.group.onTheWay).associateBy { it.id }
     return Glance(true, saved.best, saved.review, saved.picks.mapNotNull(byId::get))
 }
+
+/** The trip's picture: the same one on its card, its page and everywhere else, also before the photos are sorted. */
+fun coverOf(album: Album, state: UiState): Photo? = glance(album, state).picks.firstOrNull() ?: album.covers.firstOrNull()
 
 /** One line on what is left to do in a trip. */
 fun cullLine(cull: TripCull?): String? =

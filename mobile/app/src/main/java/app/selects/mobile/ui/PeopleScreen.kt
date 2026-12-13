@@ -318,12 +318,12 @@ fun PeopleScreen(
                         onClick = openWithout,
                     )
                 }
-            if (!state.nameless.isNullOrEmpty() && !selecting)
+            if (!state.guesses.isNullOrEmpty() && !selecting)
                 item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
                     ListRow(
-                        "Name people",
+                        "Check faces",
                         Modifier.bleed().animateItem(),
-                        subtitle = if (state.nameless.size == 1) "1 person without a name" else "%,d people without a name".format(state.nameless.size),
+                        subtitle = if (state.guesses.size == 1) "1 face to check" else "%,d faces to check".format(state.guesses.size),
                         leading = { RowIcon(Icons.Outlined.Face) },
                         onClick = openWho,
                     )
