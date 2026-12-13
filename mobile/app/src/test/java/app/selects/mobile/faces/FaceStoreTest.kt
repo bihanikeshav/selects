@@ -455,6 +455,18 @@ class FaceStoreTest {
     }
 
     @Test
+    fun oneMatchOfSomebodyElseCastsDoubtEverywhereToo() {
+        val a = identity()
+        val b = identity()
+        fun known(id: Long, who: FloatArray, person: Long) = Face(id, id, .4f, .3f, .1f, .15f, .9f, 80, 0f, null, null, person, who)
+        val face = known(50, FaceClustering.unit(FloatArray(128) { 0.5f * a[it] + 0.8f * b[it] }), 0).copy(personId = null)
+        val likes = Everywhere(listOf(known(1, a, 1), known(2, a, 1), known(3, a, 1), known(4, b, 2))).of(face)
+        assertEquals(2L, likes.first().person)
+        assertFalse("one photo is not enough to name by", likes.first().sure)
+        assertTrue(likes[1].sure)
+    }
+
+    @Test
     fun everyFaceThatLeavesAPhotoUnsureCanBeNamed() {
         val me = identity()
         store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) })
@@ -548,11 +560,14 @@ class FaceStoreTest {
 
     @Test
     fun aSmallCopyThatWasCutIsNoticed() {
-        assertTrue(FaceWorker.sameShape(512, 384, 4032.0 / 3024))
-        assertTrue(FaceWorker.sameShape(255, 191, 4032.0 / 3024))
-        assertFalse("black bars", FaceWorker.sameShape(160, 120, 6000.0 / 4000))
-        assertFalse("cut", FaceWorker.sameShape(376, 504, 2268.0 / 4032))
-        assertTrue("not known", FaceWorker.sameShape(512, 512, 0.0))
+        assertTrue(app.selects.mobile.SmallCopy.sameShape(512, 384, 4032.0 / 3024))
+        assertTrue(app.selects.mobile.SmallCopy.sameShape(255, 191, 4032.0 / 3024))
+        assertFalse("black bars", app.selects.mobile.SmallCopy.sameShape(160, 120, 6000.0 / 4000))
+        assertFalse("cut", app.selects.mobile.SmallCopy.sameShape(376, 504, 2268.0 / 4032))
+        assertTrue("not known", app.selects.mobile.SmallCopy.sameShape(512, 512, 0.0))
+        assertFalse("the one inside a camera's file", app.selects.mobile.SmallCopy.usable(160, 120, 512, 4.0 / 3))
+        assertTrue(app.selects.mobile.SmallCopy.usable(512, 384, 640, 4.0 / 3))
+        assertTrue("a small one was asked for", app.selects.mobile.SmallCopy.usable(160, 120, 120, 4.0 / 3))
     }
 
     @Test

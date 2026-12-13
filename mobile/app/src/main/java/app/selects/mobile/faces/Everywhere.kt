@@ -15,7 +15,8 @@ internal class Everywhere(known: List<Face>) {
     private val faces = known.filter { it.personId != null && it.embedding != null }
     private val count = faces.groupingBy { it.personId!! }.eachCount()
 
-    class Like(val person: Long, val alike: Float)
+    /** [sure]: there are enough photos of them to go by. One with fewer still casts doubt on the others. */
+    class Like(val person: Long, val alike: Float, val sure: Boolean)
 
     /** Everyone [face] can be compared with, most alike first; [not] are out of the question. */
     fun of(face: Face, not: Set<Long> = emptySet()): List<Like> {
@@ -28,7 +29,7 @@ internal class Everywhere(known: List<Face>) {
             val top = best.getOrPut(person) { FloatArray(FACES) { NONE } }
             if (s > top[FACES - 1]) for (k in top.indices) if (s > top[k]) top[k] = s.also { s = top[k] }
         }
-        return best.filterValues { it[FACES - 1] > NONE }.map { (p, top) -> Like(p, top.average().toFloat()) }.sortedByDescending { it.alike }
+        return best.map { (p, top) -> top.filter { it > NONE }.let { Like(p, it.average().toFloat(), it.size == FACES) } }.sortedByDescending { it.alike }
     }
 
     /** [of] for many faces, on all cores: each is compared with thousands. */

@@ -631,8 +631,10 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         }
         val every = Everywhere(faces.filter { it.personId in chosen })
         if (chosen.all(every::wellKnown)) {
-            val open = faces.filter { f -> f.id !in out && f.px < Everywhere.CLOSE_PX && (f.personId == null || f.personId !in told) }
-            every.all(open) { f, like -> f.id.takeIf { like(chosen.filterTo(HashSet()) { (f.id to it) in refused }).all { it.alike < Everywhere.NOT_THEM } } }.forEach { if (it != null) out += it }
+            val open = faces.filter { f -> f.id !in out && (f.personId == null || f.personId !in told) }
+            val unlike = every.all(open) { f, like -> f.px < Everywhere.CLOSE_PX && like(chosen.filterTo(HashSet()) { (f.id to it) in refused }).all { it.alike < Everywhere.NOT_THEM } }
+            // Here too, faces of one unnamed person stand or fall together.
+            open.indices.groupBy { open[it].personId ?: -open[it].id }.values.forEach { same -> if (same.all { unlike[it] }) same.forEach { out += open[it].id } }
         }
         // Too small to have been looked at any closer.
         readableDatabase.rawQuery("SELECT id,photo_id,px FROM faces WHERE embedding IS NULL AND px<$BACKGROUND_PX", null).use { c ->
@@ -677,7 +679,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
             else
                 Everywhere(faces.filter { it.personId in shown }).all(unplaced) { f, like ->
                     val likes = like(beside[f.photoId].orEmpty() + shown.filter { (f.id to it) in refused })
-                    likes.firstOrNull()?.takeIf { it.alike >= least && Everywhere.lead(likes) >= Everywhere.GUESS_LEAD }?.let { f.id to it }
+                    likes.firstOrNull()?.takeIf { it.sure && it.alike >= least && Everywhere.lead(likes) >= Everywhere.GUESS_LEAD }?.let { f.id to it }
                 }.filterNotNull().toMap()
         val usable = faces.indices.filter { readable[it].usable }.mapTo(HashSet()) { faces[it].id }
         val around = SameDay(faces.filter { it.personId in shown }, taken())
@@ -777,7 +779,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
                 every.all(open.filter { it.third == null }.map { it.first }) { f, like ->
                     val likes = like(ruled.getValue(f.id))
                     val lead = Everywhere.lead(likes)
-                    likes.firstOrNull()?.takeIf { it.alike >= Everywhere.SURE && lead >= Everywhere.SURE_LEAD }?.let { f to SameDay.Guess(it.person, it.alike, lead) }
+                    likes.firstOrNull()?.takeIf { it.sure && it.alike >= Everywhere.SURE && lead >= Everywhere.SURE_LEAD }?.let { f to SameDay.Guess(it.person, it.alike, lead) }
                 }.filterNotNull()
         val out = HashMap<Long, Long>()
         // One person is in a photo once: the face most like them.

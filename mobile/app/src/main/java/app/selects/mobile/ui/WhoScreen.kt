@@ -150,7 +150,7 @@ fun WhoScreen(
                             SelectsButton(
                                 if (yes.isEmpty()) "No" else "Yes",
                                 {
-                                    val no = step.faces - yes.toSet()
+                                    val no = step.notThem(ticked)
                                     answer(asking.confirm(step, ticked)) { answers.them(yes, no, step.person) }
                                 },
                                 size = ButtonSize.L,
@@ -158,7 +158,7 @@ fun WhoScreen(
                         } else {
                             ActionSummary("%,d faces".format(step.faces.size), left)
                             SelectsButton("Skip", { asking = asking.skip(step.faces) }, kind = ButtonKind.Secondary, size = ButtonSize.L)
-                            SelectsButton("Strangers", { answer(asking.answer(step.faces)) { answers.strangers(step.faces) } }, size = ButtonSize.L)
+                            SelectsButton("Strangers", { answer(asking.answer(step.faces)) { answers.strangers(step.faces, false) } }, size = ButtonSize.L)
                         }
                     }
                 }
@@ -225,7 +225,7 @@ fun WhoScreen(
             meId,
             n.likely.map { it.first },
             dismiss = { who = null },
-            nobody = { done(asking.answer(listOf(n))) { answers.strangers(listOf(n)) } },
+            nobody = { done(asking.answer(listOf(n))) { answers.strangers(listOf(n), true) } },
             look = {
                 who = null
                 looking = n.photo

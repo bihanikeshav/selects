@@ -91,7 +91,7 @@ fun FlipbookScreen(
     // A photo taken out is not replaced, or the others would change too. A new number is picked from what is left.
     var chosenWithout by remember { mutableStateOf(out) }
     val left = remember(book, chosenWithout) { book?.without(chosenWithout) }
-    val pages = remember(left, asked, gone) { left?.let { b -> b.pages(asked ?: b.usual).filter { it.photo.id !in gone } } }
+    val pages = remember(left, asked, gone) { left?.let { b -> b.pages(asked ?: maxOf(b.usual, minOf(b.most, Flipbook.FEWEST))).filter { it.photo.id !in gone } } }
     var paused by remember { mutableStateOf(false) }
     val drawn = remember { mutableStateMapOf<Long, ImageBitmap>() }
     val given = remember { ready.orEmpty().map { it.asImageBitmap() } }
@@ -225,7 +225,7 @@ fun FlipbookScreen(
                     val count = dragged ?: pages.orEmpty().size
                     Choice("Photos", "%,d of %,d".format(count, most), count.toFloat(), Flipbook.FEWEST.toFloat()..most.toFloat(), 0, percent == null, { dragged = it.roundToInt() }) {
                         dragged?.let {
-                            if (it != pages?.size) saved = null
+                            if (it != pages?.size || chosenWithout != gone) saved = null
                             asked = it
                             chosenWithout = gone
                         }

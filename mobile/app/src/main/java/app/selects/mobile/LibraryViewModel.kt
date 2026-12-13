@@ -1459,10 +1459,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
             },
-            strangers = { some ->
+            strangers = { some, one ->
                 answer(people = some.stacks().isNotEmpty()) {
                     some.stacks().forEach { Faces.setKind(app, it, FacePerson.STRANGER) }
-                    Faces.placeStrangers(app, some.faces(), sure = some.size == 1)
+                    Faces.placeStrangers(app, some.faces(), sure = one)
                     undoing {
                         some.stacks().forEach { Faces.setKind(app, it, null) }
                         Faces.unplace(app, some.faces())

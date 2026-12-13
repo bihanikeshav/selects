@@ -2,22 +2,17 @@ package app.selects.mobile.ml
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
-import android.os.Build
 import android.util.Log
-import android.util.Size
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import app.selects.mobile.Folders
-import app.selects.mobile.MediaAccess
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.Work
 import app.selects.mobile.tryForeground
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
-import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
@@ -271,16 +266,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             null
         }
 
-    private fun thumbnail(uri: String): Bitmap {
-        val parsed = uri.toUri()
-        if (Build.VERSION.SDK_INT >= 29 && MediaAccess.direct(parsed))
-            return applicationContext.contentResolver.loadThumbnail(parsed, Size(THUMBNAIL, THUMBNAIL), null)
-        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(applicationContext.contentResolver, parsed)) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val scale = (THUMBNAIL.toDouble() / max(info.size.width, info.size.height)).coerceAtMost(1.0)
-            decoder.setTargetSize(max(3, (info.size.width * scale).toInt()), max(3, (info.size.height * scale).toInt()))
-        }
-    }
+    private fun thumbnail(uri: String): Bitmap = app.selects.mobile.SmallCopy.load(applicationContext, uri.toUri(), THUMBNAIL)
 
     /** Tags from stored embeddings when the prompts or the text model changed: no photo is read. */
     private suspend fun retag(smarts: SmartsStore, prompts: Map<String, List<FloatArray>>, key: String) {

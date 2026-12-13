@@ -32,7 +32,10 @@ data class Asking(
     val ask: Float = ASK,
 ) {
     /** A page of questions: "is this [person]?", or (null) "do you know anyone here?". */
-    data class Step(val person: Long?, val faces: List<NamelessCard>, val ticked: Set<Long>, val left: Int)
+    data class Step(val person: Long?, val faces: List<NamelessCard>, val ticked: Set<Long>, val left: Int) {
+        /** The ones said not to be them: those the owner unticked, or all when none is ticked. */
+        fun notThem(now: Set<Long>): List<NamelessCard> = if (now.isEmpty()) faces else faces.filter { it.id in ticked && it.id !in now }
+    }
 
     /** [first] is asked about before anyone else (the owner); with [only], nobody else is, and faces more like somebody else are left out. */
     fun next(all: List<NamelessCard>, people: Set<Long>, first: Long? = null, only: Long? = null): Step? {
@@ -47,17 +50,19 @@ data class Asking(
         val left = by.values.sumOf { it.size } + rest.size
         val (person, some) =
             by.entries.firstOrNull { it.key == first } ?: by.entries.maxByOrNull { it.value.size }
-                ?: return if (rest.isEmpty()) null else Step(null, rest.sortedWith(CLEAREST).take(PAGE), emptySet(), left)
+                ?: return if (rest.isEmpty()) null else Step(null, rest.sortedWith(CLEAREST), emptySet(), left)
         // One person is in a photo once: of two faces in it, only the likelier is asked about.
         val seen = HashSet<Long>()
-        val page = some.sortedByDescending { it.second }.filter { (n, _) -> n.photoIds.none { it in seen }.also { if (it) seen += n.photoIds } }.take(MATCHES)
+        val page = some.sortedByDescending { it.second }.filter { (n, _) -> n.photoIds.none { it in seen }.also { if (it) seen += n.photoIds } }
         return Step(person, page.map { it.first }, page.filter { it.second >= TICK }.mapTo(HashSet()) { it.first.id }, left)
     }
 
     fun confirm(step: Step, ticked: Set<Long>): Asking {
         val person = step.person ?: return this
-        val (yes, no) = step.faces.partition { it.id in ticked }
-        return answer(yes, named = true, person = person).let { it.copy(declined = it.declined + no.flatMap { n -> n.ids.map { id -> id to person } }) }
+        val yes = step.faces.filter { it.id in ticked }
+        val no = step.notThem(ticked)
+        // The rest were only looked at, or not even that: nothing is known about them.
+        return answer(yes, named = true, person = person).let { it.copy(declined = it.declined + no.flatMap { n -> n.ids.map { id -> id to person } }) }.skip(step.faces - yes.toSet() - no.toSet())
     }
 
     fun answer(faces: List<NamelessCard>, named: Boolean = false, person: Long? = null) =
@@ -70,16 +75,11 @@ data class Asking(
     fun skip(faces: List<NamelessCard>) = copy(skipped = skipped + faces.flatMap { it.ids })
 
     companion object {
-        const val PAGE = 24
-
-        /** How many that look like one person are shown at once. */
-        const val MATCHES = 24
-
         /** This alike, a name is offered as a guess. */
         const val ASK = 0.35f
 
         /** This alike, the guess starts ticked. */
-        const val TICK = 0.45f
+        const val TICK = 0.40f
 
         /** In the most photos first, then the biggest. */
         private val CLEAREST = compareByDescending<NamelessCard> { it.photos }.thenByDescending { it.face.px }.thenBy { it.id }
@@ -91,7 +91,8 @@ class WhoAnswers(
     /** These are them, and those (asked about at the same time) are not. */
     val them: (yes: List<NamelessCard>, no: List<NamelessCard>, person: Long) -> Unit,
     val someoneNew: (List<NamelessCard>, String) -> Unit,
-    val strangers: (List<NamelessCard>) -> Unit,
+    /** [one]: said about one of them, not about a whole page. */
+    val strangers: (List<NamelessCard>, one: Boolean) -> Unit,
     /** Takes the last answer back. */
     val undo: () -> Unit,
 )

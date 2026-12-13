@@ -68,8 +68,8 @@ object Images {
             try {
                 val uri = photo.uri.toUri()
                 val bitmap =
-                    if (Build.VERSION.SDK_INT >= 29 && (MediaAccess.direct(uri) || MediaAccess.video(uri)))
-                        context.contentResolver.loadThumbnail(uri, Size(size, size), null)
+                    if (Build.VERSION.SDK_INT >= 29 && MediaAccess.video(uri)) context.contentResolver.loadThumbnail(uri, Size(size, size), null)
+                    else if (MediaAccess.direct(uri)) app.selects.mobile.SmallCopy.load(context, uri, size, photo.aspect)
                     else decode(context, photo, size)
                 bitmap.asImageBitmap().also { thumbnails.put(key, it) }
             } catch (_: Exception) {

@@ -1072,13 +1072,13 @@ class ScreenshotTest {
         val unknown = (0 until 9).map { i -> cards[(i + 1) % cards.size].let { c -> NamelessCard(listOf(1000L + i), c.face!!.copy(id = 1000L + i, photoId = 1000L + i), c.cover!!, (0L..(if (guess && i < 3) 20L * (3 - i) else 0L)).mapTo(HashSet()) { 1000L + i + it * 1000 }, if (guess) listOf(person.person.id to 0.55f - i * 0.02f) else emptyList(), if (guess && i < 3) 5000L + i else null) } }
         reprime(cards.mapNotNull { it.cover })
         pushedShot(name) { pad ->
-            app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { unknown }, WhoAnswers({ _, _, _ -> }, { _, _ -> }, {}, {}))
+            app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { unknown }, WhoAnswers({ _, _, _ -> }, { _, _ -> }, { _, _ -> }, {}))
         }
     }
 
     private fun emptyWho(name: String, load: suspend (Boolean) -> List<NamelessCard>) {
         val state = fixture()
-        pushedShot(name) { pad -> app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, load, WhoAnswers({ _, _, _ -> }, { _, _ -> }, {}, {})) }
+        pushedShot(name) { pad -> app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, load, WhoAnswers({ _, _, _ -> }, { _, _ -> }, { _, _ -> }, {})) }
     }
 
     @Test fun emptyWhoLight() = emptyWho("empty-who") { emptyList() }
@@ -1152,6 +1152,10 @@ class ScreenshotTest {
         org.junit.Assert.assertNull(at[3])
         org.junit.Assert.assertNull("no room for one without a name", at[4])
         placed.forEachIndexed { i, a -> org.junit.Assert.assertTrue(a.left >= 0 && a.bottom <= 1000 && placed.drop(i + 1).none { it.overlaps(a) }) }
+        // Three names for the same two lines: the third finds another.
+        val near = listOf(rect(0f, 100f, 40f), rect(50f, 100f, 40f), rect(100f, 100f, 40f))
+        val three = app.selects.mobile.ui.placeNames(near, near.map { name }, listOf(true, true, true), androidx.compose.ui.geometry.Size(200f, 300f), 4f).map { androidx.compose.ui.geometry.Rect(it!!, name) }
+        org.junit.Assert.assertTrue(three.indices.none { i -> three.drop(i + 1).any { it.overlaps(three[i]) } })
         // A wide photo in a tall window, zoomed twice about its middle.
         val f = app.selects.mobile.faces.Face(1, 1, 0.5f, 0.5f, 0.1f, 0.2f, 1f, 90, 0f, 0f, null, 1)
         val r = app.selects.mobile.ui.faceOnScreen(f, 2f, androidx.compose.ui.geometry.Size(1000f, 2000f), 2f, androidx.compose.ui.geometry.Offset(10f, 0f))

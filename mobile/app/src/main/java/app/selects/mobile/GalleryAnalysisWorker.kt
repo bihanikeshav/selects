@@ -2,16 +2,13 @@ package app.selects.mobile
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.os.Build
 import android.provider.MediaStore
-import android.util.Size
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
-import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -37,6 +34,8 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
             val tracked = Folders.tracked(applicationContext).orEmpty()
             val decode = Dispatchers.IO.limitedParallelism(4)
             PhotoStore(applicationContext).use { store ->
+                val shapes = if (Build.VERSION.SDK_INT >= 29) runCatching { SmallCopy.shapes(applicationContext) }.getOrDefault(emptyMap()) else emptyMap()
+                rightShapes(store, shapes)
                 val previous = store.jobs().firstOrNull { it.key == "analysis" }
                 val base =
                     if (previous != null && previous.status == "running" && previous.stage == title)
@@ -52,7 +51,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
                     val batch = store.nextQueuedBatch(48, tracked)
                     if (batch.isEmpty()) break
                     val results = coroutineScope {
-                        batch.map { photo -> async(decode) { photo to analyze(photo) } }.awaitAll()
+                        batch.map { photo -> async(decode) { photo to analyze(photo, shapes[photo.uri] ?: 0.0) } }.awaitAll()
                     }
                     store.completeBatch(
                         results.mapNotNull { (photo, result) ->
@@ -91,9 +90,19 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
             }
         }
 
-    private fun analyze(photo: Photo): Pair<Quality, VisualSignature>? =
+    /** Once: photos judged by a small copy of another shape are read again, with the faces in them. */
+    private fun rightShapes(store: PhotoStore, shapes: Map<String, Double>) {
+        val prefs = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
+        if (shapes.isEmpty() || prefs.getBoolean("right_shapes", false)) return
+        val wrong = store.rightShapes(shapes)
+        if (wrong.isNotEmpty()) app.selects.mobile.faces.FaceStore(applicationContext).use { it.readAgain(wrong) }
+        prefs.edit().putBoolean("right_shapes", true).apply()
+    }
+
+    private fun analyze(photo: Photo, aspect: Double): Pair<Quality, VisualSignature>? =
         try {
-            val bitmap = thumbnail(photo)
+            // Android's thumbnail cache is far faster than decoding a 50 to 200 megapixel original.
+            val bitmap = SmallCopy.load(applicationContext, photo.uri.toUri(), PREVIEW, aspect)
             try {
                 PhotoAnalysis.analyze(bitmap)
             } finally {
@@ -104,24 +113,6 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         } catch (_: Exception) {
             null
         }
-
-    /** Android's thumbnail cache is far faster than decoding a 50 to 200 megapixel original. */
-    private fun thumbnail(photo: Photo): Bitmap {
-        val uri = photo.uri.toUri()
-        if (Build.VERSION.SDK_INT >= 29 && MediaAccess.direct(uri))
-            return applicationContext.contentResolver.loadThumbnail(uri, Size(PREVIEW, PREVIEW), null)
-        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(applicationContext.contentResolver, uri)) {
-            decoder,
-            info,
-            _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val scale = (PREVIEW.toDouble() / max(info.size.width, info.size.height)).coerceAtMost(1.0)
-            decoder.setTargetSize(
-                max(3, (info.size.width * scale).toInt()),
-                max(3, (info.size.height * scale).toInt()),
-            )
-        }
-    }
 
     /**
      * Exact duplicates need byte-identical originals. Only photos sharing a file size are

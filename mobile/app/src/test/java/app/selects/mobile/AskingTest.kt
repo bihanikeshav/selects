@@ -13,7 +13,7 @@ class AskingTest {
 
     @Test
     fun facesLikeOnePersonAreAskedAboutTogether() {
-        val all = listOf(card(10, 1L to 0.5f, 2L to 0.4f), card(11, 1L to 0.4f), card(12, 2L to 0.6f), card(13, 1L to 0.2f))
+        val all = listOf(card(10, 1L to 0.5f, 2L to 0.4f), card(11, 1L to 0.38f), card(12, 2L to 0.6f), card(13, 1L to 0.2f))
         val step = Asking().next(all, people)!!
         assertEquals(1L, step.person)
         assertEquals(listOf(10L, 11L), step.faces.map { it.id })
@@ -25,6 +25,19 @@ class AskingTest {
         assertEquals(2, third.named)
         assertEquals(null to listOf(11L, 13L), third.next(all, people)!!.let { it.person to it.faces.map { f -> f.id } })
         assertNull(third.skip(listOf(all[1])).answer(listOf(all[3])).next(all, people))
+    }
+
+    @Test
+    fun allOfOnePersonAreOnOnePageAndTheUntouchedAreNotRefused() {
+        val all = (0L until 80).map { card(100 + it, 1L to if (it < 60) 0.5f else 0.36f) }
+        val step = Asking().next(all, people)!!
+        assertEquals(80, step.faces.size)
+        assertEquals(60, step.ticked.size)
+        // Two wrong ones unticked, one of the less likely ticked.
+        val next = Asking().confirm(step, step.ticked - 100L - 101L + 170L)
+        assertEquals(setOf(100L to 1L, 101L to 1L), next.declined)
+        assertEquals(59, next.named)
+        assertEquals("the others are left for another time", setOf(100L, 101L), next.next(all, people)!!.faces.map { it.id }.toSet())
     }
 
     @Test

@@ -130,7 +130,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
     LaunchedEffect(naming, photo.id) { if (naming && canName(photo)) whoNow?.let { people[photo.id] = it.load(photo) } }
     fun say(p: Photo, what: suspend () -> Unit) {
         asking = null
-        scope.launch {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             // Saved even when the page is left at once.
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { what() }
             whoNow?.let { people[p.id] = it.load(p) }

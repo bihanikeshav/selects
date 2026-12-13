@@ -111,12 +111,19 @@ internal fun placeNames(faces: List<Rect>, names: List<Size>, sure: List<Boolean
         if (f.right < 0 || f.left > area.width || f.bottom < 0 || f.top > area.height) continue
         val x = (f.center.x - n.width / 2).coerceIn(0f, (area.width - n.width).coerceAtLeast(0f))
         val spots = listOf(f.bottom + gap, f.top - gap - n.height).map { Rect(Offset(x, it), n) }.filter { it.top >= 0 && it.bottom <= area.height }
-        val free = spots.filter { s -> taken.none { it.overlaps(s) } }
-        val spot = free.firstOrNull { s -> faces.indices.none { it != i && faces[it].overlaps(s) } } ?: free.firstOrNull() ?: (if (sure[i]) spots.firstOrNull() ?: Rect(Offset(x, (f.bottom - n.height).coerceIn(0f, (area.height - n.height).coerceAtLeast(0f))), n) else null) ?: continue
+        val free = (spots + if (sure[i]) beside(f, n, area, gap) else emptyList()).filter { s -> taken.none { it.overlaps(s) } }
+        val spot = free.firstOrNull { s -> faces.indices.none { it != i && faces[it].overlaps(s) } } ?: free.firstOrNull() ?: continue
         taken += spot
         out[i] = spot.topLeft
     }
     return out.toList()
+}
+
+/** Further places for a name that has to be shown: on the face, then lower and higher, a line at a time. */
+private fun beside(face: Rect, name: Size, area: Size, gap: Float): List<Rect> {
+    val x = (face.center.x - name.width / 2).coerceIn(0f, (area.width - name.width).coerceAtLeast(0f))
+    val line = name.height + gap
+    return (listOf(face.bottom - name.height) + (1..4).flatMap { listOf(face.bottom + gap + it * line, face.top - line - it * line) }).map { Rect(Offset(x, it), name) }.filter { it.top >= 0 && it.bottom <= area.height }
 }
 
 /** A ring around each face with the name by it, over the photo. Names keep their size when the photo is zoomed. */
