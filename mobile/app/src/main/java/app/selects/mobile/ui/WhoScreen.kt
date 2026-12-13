@@ -80,9 +80,11 @@ fun WhoScreen(
     finished: () -> Unit = {},
     /** Only finds more of this person. */
     only: Long? = null,
+    /** The owner chose to go through all unknown faces: weaker guesses are asked about too. */
+    unknown: Boolean = false,
 ) {
     var faces by remember { mutableStateOf<List<NamelessCard>?>(null) }
-    var asking by remember { mutableStateOf(Asking()) }
+    var asking by remember { mutableStateOf(if (unknown) Asking(ask = app.selects.mobile.faces.Everywhere.GUESS) else Asking()) }
     var round by remember { mutableStateOf(0) }
     var who by remember { mutableStateOf<NamelessCard?>(null) }
     var looking by remember { mutableStateOf<Photo?>(null) }
@@ -116,6 +118,7 @@ fun WhoScreen(
             step != null -> "Who is this?"
             // Nothing is asked while the page loads or once it is done.
             only != null -> "Find more of ${nameOf(only)}"
+            unknown -> "Unknown faces"
             else -> "Match faces"
         },
         contentPadding,

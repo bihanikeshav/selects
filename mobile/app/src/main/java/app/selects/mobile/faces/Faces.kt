@@ -157,6 +157,9 @@ object Faces {
 
     fun nameless(context: Context): List<Nameless> = FaceStore(context).use { it.nameless() }
 
+    /** The faces that leave it open whether [chosen] are in a photo. */
+    fun unknown(context: Context, chosen: Set<Long>): List<Nameless> = FaceStore(context).use { it.nameless(these = it.without(chosen).doubts.toSet()) }
+
     /** Says who [faceIds] are: someone known. */
     fun place(context: Context, faceIds: Collection<Long>, personId: Long) = FaceStore(context).use { it.place(faceIds, personId) }
 

@@ -1517,7 +1517,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /** Clear faces without a name. [again]: after answers, which first sort the rest anew. */
-    suspend fun nameless(again: Boolean): List<NamelessCard> =
+    suspend fun nameless(again: Boolean): List<NamelessCard> = cards(again) { Faces.nameless(app) }
+
+    /** The faces that leave photos under "Not sure" when [chosen] are to be kept. */
+    suspend fun unknown(chosen: Set<Long>, again: Boolean): List<NamelessCard> = cards(again) { Faces.unknown(app, chosen) }
+
+    private suspend fun cards(again: Boolean, read: () -> List<app.selects.mobile.faces.Nameless>): List<NamelessCard> =
         naming.withLock {
             if (again) {
                 withContext(Dispatchers.IO) { runCatching { Faces.regroup(app) } }
@@ -1527,7 +1532,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             withContext(Dispatchers.IO) {
                 runCatching {
                         val byId = catalog.filter { it.source == "gallery" }.associateBy { it.id }
-                        Faces.nameless(app).mapNotNull { n ->
+                        read().mapNotNull { n ->
                             val here = n.faces.filter { it.photoId in byId }
                             val face = here.firstOrNull() ?: return@mapNotNull null
                             NamelessCard(n.faces.map { it.id }, face, byId.getValue(face.photoId), n.faces.mapTo(HashSet()) { it.photoId }, n.likely, n.stack)

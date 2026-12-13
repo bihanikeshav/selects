@@ -269,7 +269,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val WEAK_SCORE = 0.6f
 
         /** Bump when the grouping changes: existing faces are then regrouped once. */
-        const val CLUSTER_VERSION = 4
+        const val CLUSTER_VERSION = 5
         private const val CLUSTER_KEY = "cluster_version"
         private const val CLOSER_KEY = "read_closer"
 

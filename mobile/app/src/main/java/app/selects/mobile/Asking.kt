@@ -28,6 +28,8 @@ data class Asking(
     val placed: Set<Pair<Long, Long>> = emptySet(),
     /** How many faces got a name since the faces were last looked at. */
     val named: Int = 0,
+    /** How alike a face has to be to ask "is this them?". */
+    val ask: Float = ASK,
 ) {
     /** A page of questions: "is this [person]?", or (null) "do you know anyone here?". */
     data class Step(val person: Long?, val faces: List<NamelessCard>, val ticked: Set<Long>, val left: Int)
@@ -38,7 +40,7 @@ data class Asking(
         val gone = all.filter { n -> n.stack != null && n.ids.any { it in answered } }.mapTo(HashSet()) { it.stack!! }
         val open = all.filter { n -> n.ids.none { it in answered || it in skipped } }
         if (open.isEmpty()) return null
-        fun guess(n: NamelessCard) = n.likely.firstOrNull { (p, s) -> s >= ASK && p in people && p !in gone && n.ids.none { (it to p) in declined } && n.photoIds.none { (it to p) in placed } }?.takeIf { only == null || it.first == only }
+        fun guess(n: NamelessCard) = n.likely.firstOrNull { (p, s) -> s >= ask && p in people && p !in gone && n.ids.none { (it to p) in declined } && n.photoIds.none { (it to p) in placed } }?.takeIf { only == null || it.first == only }
         val by = open.mapNotNull { n -> guess(n)?.let { n to it } }.groupBy({ it.second.first }, { it.first to it.second.second })
         // A stack that resembles nobody is a person of their own: only single faces are asked about without a guess.
         val rest = if (only != null) emptyList() else open.filter { it.stack == null && guess(it) == null }
@@ -68,7 +70,7 @@ data class Asking(
     fun skip(faces: List<NamelessCard>) = copy(skipped = skipped + faces.flatMap { it.ids })
 
     companion object {
-        const val PAGE = 12
+        const val PAGE = 24
 
         /** How many that look like one person are shown at once. */
         const val MATCHES = 24

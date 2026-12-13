@@ -136,7 +136,8 @@ private sealed interface Route {
     data object Without : Route
 
     /** Putting names to faces; with [only], finding more of one person. */
-    data class Who(val only: Long? = null) : Route
+    /** [without]: goes through the faces that leave photos without these people unsure. */
+    data class Who(val only: Long? = null, val without: Set<Long> = emptySet()) : Route
 
     data class Flipbook(val id: Long) : Route
 
@@ -180,7 +181,7 @@ private fun encode(route: Route) =
         Route.People -> "people"
         is Route.Person -> "person|${route.id}"
         Route.Without -> "without"
-        is Route.Who -> "who|${route.only ?: ""}"
+        is Route.Who -> "who|${route.only ?: ""}|${route.without.joinToString(",")}"
         is Route.Flipbook -> "flipbook|${route.id}"
         is Route.OnlyThem -> "only|${route.id}"
         is Route.CleanKind -> "clean|${if (route.deep) 1 else 0}|${route.kind}"
@@ -210,7 +211,7 @@ private fun decode(value: String): Route? {
         "people" -> Route.People
         "person" -> parts[1].toLongOrNull()?.let { Route.Person(it) }
         "without" -> Route.Without
-        "who" -> Route.Who(parts.getOrNull(1)?.toLongOrNull())
+        "who" -> Route.Who(parts.getOrNull(1)?.toLongOrNull(), parts.getOrNull(2).orEmpty().split(",").mapNotNullTo(HashSet()) { it.toLongOrNull() })
         "flipbook" -> parts[1].toLongOrNull()?.let { Route.Flipbook(it) }
         "only" -> parts[1].toLongOrNull()?.let { Route.OnlyThem(it) }
         "clean" -> Route.CleanKind(parts[2], parts[1] == "1")
@@ -670,9 +671,9 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             open = { list, index -> openPhotos(list, index) },
                             trash = { list -> scope.launch { model.trashPhotosRequest(list, suggested = true)?.let { trash.launch(it) } } },
                             version = state.galleryCount to state.people,
-                            openWho = { push(Route.Who()) },
+                            openWho = { push(Route.Who(without = it)) },
                         )
-                    is Route.Who -> app.selects.mobile.ui.WhoScreen(state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, load = model::nameless, answers = model.whoAnswers, finished = model::doneNaming, only = current.only)
+                    is Route.Who -> app.selects.mobile.ui.WhoScreen(state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, load = { again -> if (current.without.isEmpty()) model.nameless(again) else model.unknown(current.without, again) }, answers = model.whoAnswers, finished = model::doneNaming, only = current.only, unknown = current.without.isNotEmpty())
                     is Route.Flipbook -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
                         if (card == null) LaunchedEffect(Unit) { pop() }
