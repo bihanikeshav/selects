@@ -851,6 +851,19 @@ class ScreenshotTest {
         cleanShot(name, state.space.replaced.map { Photo(it.original, it.originalUri, "", "ready", null, null, null, "unreviewed", null) }) { pad -> ReplacedScreen(state.space.replaced, pad, {}) {} }
     }
 
+    @Test
+    fun keepOriginalsAsksFirst() {
+        val state = glassCleanState()
+        var kept: Set<String>? = null
+        compose.setContent { SelectsTheme { ReplacedScreen(state.space.replaced, PaddingValues(), {}, keep = { kept = it }) { error("nothing is cleared") } } }
+        compose.onNodeWithText("Tick all").performClick()
+        compose.onNodeWithText("Keep").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertNull("asked first", kept)
+        compose.onNode(androidx.compose.ui.test.hasText("Delete cop", substring = true) and androidx.compose.ui.test.hasClickAction()).performClick()
+        org.junit.Assert.assertEquals(state.space.replaced.filter { !it.isCut }.map { it.key }.toSet(), kept)
+    }
+
     @Test fun cleanReplacedLight() = replaced("clean-replaced-light")
 
     @Test @Config(qualifiers = "+night") fun cleanReplacedDark() = replaced("clean-replaced-dark")
@@ -1258,6 +1271,27 @@ class ScreenshotTest {
     @Test fun glassRejectedLight() = glassRejected("rejected-light")
 
     @Test @Config(qualifiers = "+night") fun glassRejectedDark() = glassRejected("rejected-dark")
+
+    @Test
+    fun keepingAWholeBurstCanMakeItSmaller() {
+        val (album, cull) = selectionTrip()
+        val stack = cull.stacks.first().let { s -> s.photos.map { it.copy(name = "IMG_${it.id}.jpg", bytes = 4_000_000, source = "gallery") }.let { p -> s.copy(photos = p, pick = p.first { it.id == s.pick.id }) } }
+        var kept = emptyList<Photo>()
+        var smaller = emptyList<Photo>()
+        compose.setContent { SelectsTheme { BurstScreen(album, listOf(stack, stack), 0, PaddingValues(), {}, { _, _ -> }, { kept = it }, shrink = { smaller = it }) } }
+        compose.onNodeWithText("Keep all").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertTrue("asked first", kept.isEmpty() && smaller.isEmpty())
+        compose.onNodeWithText("Make smaller").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(stack.photos.map { it.id }, kept.map { it.id })
+        org.junit.Assert.assertEquals("the one on screen stays as it is", stack.photos.map { it.id } - stack.pick.id, smaller.map { it.id })
+        smaller = emptyList()
+        compose.onNodeWithText("Keep all").performClick()
+        compose.onNodeWithText("Full size").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertTrue(smaller.isEmpty())
+    }
 
     private fun glassBurst(name: String) {
         val (album, cull) = selectionTrip()

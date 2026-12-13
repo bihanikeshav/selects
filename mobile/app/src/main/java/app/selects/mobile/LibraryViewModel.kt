@@ -131,6 +131,8 @@ data class Space(
     val rawCopies: List<Photo> = emptyList(),
     val oldRaws: List<Photo> = emptyList(),
     val replaced: List<Replacements.Done> = emptyList(),
+    /** Videos the owner kept as they are over a smaller copy: not suggested for shrinking again. */
+    val keptOriginals: Set<Long> = emptySet(),
     /** What Selects moved to the phone's trash, restorable for up to 30 days. */
     val cleared: List<ClearedItem> = emptyList(),
     /** Photos the owner told Clean up never to suggest. */
@@ -691,17 +693,19 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         }
                     val doneVideos = waiting.filter { it.isVideo }.mapTo(HashSet()) { it.original }
                     val donePhotos = Replacements.photoRowIds(waiting).toHashSet()
+                    val keptOriginals = Replacements.keptOriginals(app)
                     val spared = CleanupSpared.read(app)
                     val raws = Raws.split(gallery.filter { it.id !in donePhotos }, Raws.favourites(app), protected = CleanupSpared.protectedIn(spared, gallery).mapTo(HashSet()) { it.id })
                     Space(
                         loaded = true,
                         videoAccess = access,
-                        bigVideos = Videos.shrinkable(videos).filter { it.id !in doneVideos },
+                        bigVideos = Videos.shrinkable(videos).filter { it.id !in doneVideos && it.id !in keptOriginals },
                         videos = videos.filter { it.shortSide > 480 && it.id !in doneVideos },
                         longVideos = videos.filter { it.durationMs >= VideoMoments.MIN_LENGTH_MS && it.id !in doneVideos && !it.name.contains(" cut.") }.sortedByDescending { it.bytes },
                         rawCopies = (saved?.rawCopies ?: raws.withCopy).filter { it.id !in donePhotos },
                         oldRaws = (saved?.oldRaws ?: raws.alone).filter { it.id !in donePhotos },
                         replaced = waiting,
+                        keptOriginals = keptOriginals,
                         cleared = Cleared.list(app),
                         protectedPhotos = CleanupSpared.protectedIn(spared, saved?.protectedPhotos ?: gallery),
                     )
@@ -884,6 +888,51 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             null
         }
     }
+
+    private var dropping: List<Replacements.Done> = emptyList()
+
+    /**
+     * The owner prefers these originals: their smaller copies go. A copy is only deleted while its
+     * original is there and can be read. Selects made the copies, so Android lets it delete them;
+     * ones from before the app was installed again need its question, which is returned.
+     */
+    suspend fun keepOriginals(chosen: Set<String>): IntentSenderRequest? {
+        val all = state.value.space.replaced
+        val batch = withContext(Dispatchers.IO) { Replacements.confirmed(all, chosen) { Replacements.copyInfo(app, it.originalUri) != null } }
+        val left =
+            withContext(Dispatchers.IO) {
+                batch.filter { r ->
+                    runCatching { app.contentResolver.delete(Uri.parse(r.copy), null, null) }
+                    Replacements.copyInfo(app, r.copy) != null
+                }
+            }
+        dropping = batch
+        val request =
+            if (left.isEmpty() || Build.VERSION.SDK_INT < 30) null
+            else
+                runCatching { IntentSenderRequest.Builder(MediaStore.createDeleteRequest(app.contentResolver, left.take(500).map { Uri.parse(it.copy) }).intentSender).build() }.getOrNull()
+        if (request == null) copiesDropped()
+        if (batch.size < all.count { it.key in chosen }) message("Some originals could not be read, so their copies stay")
+        return request
+    }
+
+    /** Notes which copies are really gone: those originals are settled. */
+    fun copiesDropped() =
+        viewModelScope.launch {
+            val asked = dropping
+            dropping = emptyList()
+            val gone =
+                withContext(Dispatchers.IO) {
+                    val gone = asked.filter { Replacements.copyInfo(app, it.copy) == null }
+                    Replacements.forget(app, gone)
+                    Replacements.keepOriginals(app, gone.filter { it.kind == Replacements.VIDEO }.map { it.original })
+                    store.markUnavailable(gone.mapNotNull { store.find(it.copy)?.id })
+                    gone
+                }
+            if (gone.isNotEmpty()) message("Kept %,d original%s, deleted the smaller cop%s".format(gone.size, if (gone.size == 1) "" else "s", if (gone.size == 1) "y" else "ies"))
+            loadSpace()
+            refresh(force = true)
+        }
 
     /** Unit image embeddings of these photos; photos not read yet are absent. */
     private fun embeddings(ids: Collection<Long>): Map<Long, FloatArray> =

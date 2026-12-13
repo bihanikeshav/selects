@@ -465,7 +465,8 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
     /**
      * Of the faces without a person in [told]: those that are none of [chosen]. A clear face has to
      * be a good look at someone, unlike all of them ([NOT_THEM]). A small one in the background
-     * ([CLEAR_FACE_PX]) only has to bear no likeness, since nobody can tell who it is. Faces of one
+     * ([CLEAR_FACE_PX]) only has to bear no likeness, since nobody can tell who it is; so does a blurred one that
+     * is small beside somebody else in the photo ([BACKGROUND_PX]). Faces of one
      * unnamed person stand or fall together: when one of them resembles someone chosen, all do.
      */
     private fun surelyOthers(chosen: Set<Long>, told: Set<Long>): Set<Long> {
@@ -479,16 +480,21 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
             faces.map { f ->
                 looks.maxOf { (p, look) -> if ((f.id to p) in refused) -1f else if (look.size == f.embedding!!.size) FaceClustering.dot(look, f.embedding) else 1f }
             }
+        val biggest = HashMap<Long, Int>()
+        readableDatabase.rawQuery("SELECT photo_id,MAX(px) FROM faces GROUP BY photo_id", null).use { c -> while (c.moveToNext()) biggest[c.getLong(0)] = c.getInt(1) }
+        fun behind(photo: Long, px: Int) = px < CLEAR_FACE_PX || (px < BACKGROUND_PX && px * 2 <= (biggest[photo] ?: 0))
         val most = HashMap<Long, Float>()
         faces.forEachIndexed { i, f -> f.personId?.let { most[it] = maxOf(most[it] ?: -1f, likeness[i]) } }
         val out = HashSet<Long>()
         faces.forEachIndexed { i, f ->
             if (f.personId != null && f.personId in told) return@forEachIndexed
             val toldNot = looks.keys.all { (f.id to it) in refused }
-            if (toldNot || (maxOf(likeness[i], f.personId?.let(most::get) ?: -1f) < NOT_THEM && (f.px < CLEAR_FACE_PX || readable[i].good))) out += f.id
+            if (toldNot || (maxOf(likeness[i], f.personId?.let(most::get) ?: -1f) < NOT_THEM && (readable[i].good || behind(f.photoId, f.px)))) out += f.id
         }
         // Too small to have been looked at any closer.
-        readableDatabase.rawQuery("SELECT id FROM faces WHERE embedding IS NULL AND px<$CLEAR_FACE_PX", null).use { c -> while (c.moveToNext()) out += c.getLong(0) }
+        readableDatabase.rawQuery("SELECT id,photo_id,px FROM faces WHERE embedding IS NULL AND px<$BACKGROUND_PX", null).use { c ->
+            while (c.moveToNext()) if (behind(c.getLong(1), c.getInt(2))) out += c.getLong(0)
+        }
         return out
     }
 
@@ -890,6 +896,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
 
         /** A face at least this big (px in a 1024 preview) is someone in the photo, not a passer-by. */
         const val CLEAR_FACE_PX = 40
+
+        /** A blurred face up to this big is in the background too, when someone in the photo is at least twice its size. */
+        const val BACKGROUND_PX = 80
 
         /** Bump when detection or the embedding model changes; photos are then read again. */
         const val VERSION = 1

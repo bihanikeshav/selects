@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -85,6 +86,8 @@ fun BurstScreen(
     keepOnly: (keep: Photo, others: List<Photo>) -> Unit,
     keepAll: (List<Photo>) -> Unit,
     signals: Map<Long, app.selects.mobile.PhotoSignals> = emptyMap(),
+    /** Saves these again in less space; null where the phone cannot. */
+    shrink: ((List<Photo>) -> Unit)? = null,
 ) {
     var index by rememberSaveable(album.key) { mutableIntStateOf(start.coerceIn(0, (stacks.size - 1).coerceAtLeast(0))) }
     if (stacks.isEmpty() || index >= stacks.size) {
@@ -95,6 +98,19 @@ fun BurstScreen(
     // The take on screen, per burst; the action bar keeps that one.
     var shown by rememberSaveable(album.key, index) { mutableIntStateOf(stack.photos.indexOf(stack.pick).coerceAtLeast(0)) }
     val current = stack.photos[shown.coerceIn(0, stack.photos.lastIndex)]
+    var keeping by remember(index) { mutableStateOf(false) }
+    // The one on screen stays as it is. Keeping them all overrules an earlier reject.
+    val smaller = if (shrink == null) emptyList() else app.selects.mobile.PhotoShrink.worthwhile(stack.photos.filter { it.id != current.id }.map { it.copy(decision = "keep") })
+    fun keepThemAll() {
+        keeping = false
+        keepAll(stack.photos)
+        index++
+    }
+    if (keeping)
+        KeepAllSheet(stack.photos.size, smaller, "The one on screen stays", { keeping = false }, ::keepThemAll) {
+            shrink?.invoke(smaller)
+            keepThemAll()
+        }
     GlassScaffold(
         contentPadding,
         topBar = {
@@ -110,10 +126,7 @@ fun BurstScreen(
             GlassActionBar {
                 SelectsButton(
                     "Keep all",
-                    {
-                        keepAll(stack.photos)
-                        index++
-                    },
+                    { if (smaller.isEmpty()) keepThemAll() else keeping = true },
                     Modifier.weight(1f),
                     kind = ButtonKind.Secondary,
                     size = ButtonSize.L,
@@ -218,6 +231,18 @@ private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.Phot
 
 // ---- Stacks of takes (Clean up's bursts and a trip's extra takes) -------------------------------
 
+/** "Keep all": as they are, or ([takes]) in less space. Only asked when there is space to win. */
+@Composable
+internal fun KeepAllSheet(count: Int, takes: List<Photo>, stays: String, dismiss: () -> Unit, full: () -> Unit, smaller: () -> Unit) {
+    app.selects.mobile.ui.design.GlassSheet(onDismiss = dismiss, title = "Keep all %,d?".format(count)) {
+        app.selects.mobile.ui.design.SheetText(
+            "%s at full quality. The other%s can be saved at the same resolution in about half the space: ~%s less. ".format(stays, if (count == 2) "" else "s", formatBytes(app.selects.mobile.PhotoShrink.saving(takes))) +
+                "The extra brightness of HDR and the clips of motion photos are not copied.\n\nYou compare them before any original goes."
+        )
+        app.selects.mobile.ui.design.SheetButtons("Full size", full, "Make smaller", onConfirm = smaller)
+    }
+}
+
 /** A take in the strip under the large photo: a fixed square, tap to make it the best. */
 private val StripTake = 72.dp
 
@@ -282,8 +307,6 @@ internal fun StackScreen(
     open: (Int) -> Unit,
     keepAll: () -> Unit,
     keepBest: () -> Unit,
-    /** Keeps every take, the others in less space; null when there is nothing to gain. */
-    shrink: (() -> Unit)? = null,
 ) {
     val going = stack.clears(best)
     GlassScaffold(
@@ -294,9 +317,8 @@ internal fun StackScreen(
         actionBar = {
             GlassActionBar {
                 SelectsButton("Keep all", keepAll, kind = ButtonKind.Secondary, size = ButtonSize.L)
-                if (shrink != null) SelectsButton("Shrink", shrink, kind = ButtonKind.Secondary, size = ButtonSize.L)
                 SelectsButton(
-                    if (going.isEmpty() || shrink != null) "Keep best" else "Keep best, clear %,d".format(going.size),
+                    if (going.isEmpty()) "Keep best" else "Keep best, clear %,d".format(going.size),
                     keepBest,
                     Modifier.weight(1f),
                     size = ButtonSize.L,
@@ -322,6 +344,8 @@ internal fun StackWalkScreen(
     update: (StackWalk) -> Unit,
     open: (TakeStack, Int) -> Unit,
     confirm: (List<Photo>) -> Unit,
+    /** Answers "Keep all" for this stack. */
+    keepAll: (TakeStack) -> Unit = { update(walk.keepAll()) },
 ) {
     val stack = walk.current
     val topInset = contentPadding.calculateTopPadding()
@@ -360,7 +384,7 @@ internal fun StackWalkScreen(
         },
         actionBar = {
             GlassActionBar {
-                SelectsButton("Keep all", { update(walk.keepAll()) }, Modifier.weight(1f), kind = ButtonKind.Secondary, size = ButtonSize.L)
+                SelectsButton("Keep all", { keepAll(stack) }, Modifier.weight(1f), kind = ButtonKind.Secondary, size = ButtonSize.L)
                 SelectsButton("Keep best", { update(walk.keepBest()) }, Modifier.weight(1f), size = ButtonSize.L)
             }
         },

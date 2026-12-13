@@ -284,6 +284,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
         rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.deletedForGood(it.resultCode == Activity.RESULT_OK) }
     val restore =
         rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.restored(it.resultCode == Activity.RESULT_OK) }
+    val dropCopies =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.copiesDropped() }
     val videoAccess =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { model.loadSpace() }
     val trash =
@@ -464,7 +466,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                         // The list is fixed while choosing, so decisions do not reshuffle it.
                         val stacks = remember(current.key) { state.culls[current.key]?.stacks.orEmpty() }
                         if (album == null) LaunchedEffect(Unit) { pop() }
-                        else BurstScreen(album, stacks, current.index, insets, ::pop, model::keepOnly, model::keepAll, state.culls[current.key]?.signals.orEmpty())
+                        else BurstScreen(album, stacks, current.index, insets, ::pop, model::keepOnly, model::keepAll, state.culls[current.key]?.signals.orEmpty(), if (app.selects.mobile.PhotoShrink.possible) ({ photos -> model.shrinkPhotos(photos) }) else null)
                     }
                     is Route.Rejected -> {
                         val album = state.albums.firstOrNull { it.key == current.key }
@@ -721,7 +723,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                     is Route.Space -> {
                         val trips = remember(state.albums) { app.selects.mobile.ByTrip.spans(state.albums) }
                         when (current.kind) {
-                            SPACE_VIDEOS -> BigVideosScreen(state.space.videos, insets, ::pop, trips, model::shrinkVideos)
+                            SPACE_VIDEOS -> BigVideosScreen(state.space.videos, insets, ::pop, trips, state.space.keptOriginals, model::shrinkVideos)
                             SPACE_CLEARED -> ClearedScreen(
                                     state.space.cleared,
                                     insets,
@@ -736,7 +738,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             }
                             SPACE_LONG -> LongVideosScreen(state.space.longVideos, insets, ::pop, model::findMoment, trips, model::keepPart)
                             SPACE_REPLACED ->
-                                ReplacedScreen(state.space.replaced, insets, ::pop, trips) { chosen ->
+                                ReplacedScreen(state.space.replaced, insets, ::pop, trips, keep = { chosen -> scope.launch { model.keepOriginals(chosen)?.let { dropCopies.launch(it) } } }) { chosen ->
                                     scope.launch { model.trashReplacedRequest(chosen)?.let { trash.launch(it) } }
                                 }
                             SPACE_PROTECTED ->

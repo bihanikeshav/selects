@@ -106,6 +106,8 @@ fun TakeStacksScreen(
     var walk by remember(kind) { mutableStateOf(if (start == StacksView.WALK) (0 until walkFrom).fold(StackWalk(all)) { w, i -> if (i % 4 == 3) w.keepAll() else w.keepBest() } else null) }
     var confirm by remember(kind) { mutableStateOf<List<Photo>?>(null) }
     var smaller by remember(kind) { mutableStateOf<List<TakeStack>?>(null) }
+    // "Keep all" of one stack, with space to win: as they are, or smaller?
+    var keeping by remember(kind) { mutableStateOf<TakeStack?>(null) }
     val left = remember(all, hidden) { all.filter { it.key !in hidden } }
     // One trip's extra takes are all from that trip already.
     val orders = if (StoryBudget.isStory(kind)) listOf(Order.OLDEST) else listOf(Order.OLDEST, Order.TRIP, Order.NEWEST)
@@ -135,22 +137,37 @@ fun TakeStacksScreen(
 
     val opened = view.removePrefix("open:").takeIf { view.startsWith("open:") }?.let { key -> stacks.firstOrNull { it.key == key } }
     val walking = walk
+    fun walkTo(from: StackWalk, next: StackWalk) {
+        (next.keptAll - from.keptAll.toSet()).forEach(::keepWhole)
+        chosen = chosen + next.chosen
+        if (next.exited) {
+            walk = null
+            view = StacksView.GRID
+        } else walk = next
+    }
+    fun keepAllOf(s: TakeStack) {
+        keeping = null
+        val now = walk
+        if (view == StacksView.WALK && now != null) walkTo(now, now.keepAll())
+        else {
+            keepWhole(s)
+            view = StacksView.GRID
+        }
+    }
     when {
         view == StacksView.WALK && walking != null ->
             StackWalkScreen(
                 walking,
                 ::reasons,
                 contentPadding,
-                update = { next ->
-                    (next.keptAll - walking.keptAll.toSet()).forEach(::keepWhole)
-                    chosen = chosen + next.chosen
-                    if (next.exited) {
-                        walk = null
-                        view = StacksView.GRID
-                    } else walk = next
-                },
+                update = { next -> walkTo(walking, next) },
                 open = { s, i -> open(s.takes, i) },
                 confirm = { confirm = it },
+                keepAll = { s ->
+                    // The best picked on this screen is the one that stays as it is.
+                    chosen = chosen + walking.chosen
+                    if (shrinkable(listOf(s)).isEmpty()) keepAllOf(s) else keeping = s
+                },
             )
         opened != null -> {
             val best = opened.bestOf(chosen[opened.key])
@@ -162,12 +179,8 @@ fun TakeStacksScreen(
                 back = { view = StacksView.GRID },
                 choose = { chosen = chosen + (opened.key to it.id) },
                 open = { i -> open(opened.takes, i) },
-                keepAll = {
-                    keepWhole(opened)
-                    view = StacksView.GRID
-                },
+                keepAll = { if (shrinkable(listOf(opened)).isEmpty()) keepAllOf(opened) else keeping = opened },
                 keepBest = { confirm = opened.clears(best) },
-                shrink = if (shrinkable(listOf(opened)).isEmpty()) null else ({ smaller = listOf(opened) }),
             )
         }
         else ->
@@ -242,6 +255,14 @@ fun TakeStacksScreen(
                     )
                 else rows(stacks)
             }
+    }
+
+    keeping?.let { s ->
+        val takes = shrinkable(listOf(s))
+        KeepAllSheet(s.takes.size, takes, "The best stays", { keeping = null }, { keepAllOf(s) }) {
+            shrink?.invoke(takes)
+            keepAllOf(s)
+        }
     }
 
     smaller?.let { some ->

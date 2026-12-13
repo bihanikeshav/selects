@@ -365,6 +365,15 @@ object Replacements {
         JobLog.writeWhole(File(context.filesDir, FILE), json.toString())
     }
 
+    private fun choices(context: Context) = context.getSharedPreferences("replacements", Context.MODE_PRIVATE)
+
+    /** Videos (MediaStore ids) the owner wanted as they are after seeing a smaller copy. */
+    fun keptOriginals(context: Context): Set<Long> = choices(context).getStringSet("kept", emptySet()).orEmpty().mapNotNullTo(HashSet()) { it.toLongOrNull() }
+
+    fun keepOriginals(context: Context, ids: Collection<Long>) {
+        if (ids.isNotEmpty()) choices(context).edit().putStringSet("kept", (keptOriginals(context) + ids).mapTo(HashSet()) { it.toString() }).apply()
+    }
+
     private fun read(context: Context): JSONObject =
         runCatching { JSONObject(File(context.filesDir, FILE).readText()) }.getOrDefault(JSONObject())
 

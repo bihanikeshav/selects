@@ -471,4 +471,24 @@ class FaceStoreTest {
         library(listOf(identity()))
         store.place(store.nameless().flatMap { n -> n.faces.map { it.id } }, 999)
     }
+
+    @Test
+    fun aBlurredFaceBehindSomeoneIsInTheBackground() {
+        val me = identity()
+        val friend = identity()
+        val ids = library(listOf(me), listOf(me), listOf(me), listOf(friend), listOf(friend), listOf(friend))
+        val meId = store.peopleIn(ids).getValue(ids[0]).single().id
+        store.save(
+            listOf(
+                PhotoFaces(300, 1, listOf(newFace(like(friend), px = 200), newFace(null, px = 60, x = 0.8f))), // Far behind the friend.
+                PhotoFaces(301, 1, listOf(newFace(like(friend), px = 90), newFace(null, px = 60, x = 0.8f))), // Beside the friend.
+                PhotoFaces(302, 1, listOf(newFace(like(friend), px = 400), newFace(null, px = 150, x = 0.8f))), // Too big to overlook.
+                PhotoFaces(303, 1, listOf(newFace(like(friend), px = 200), newFace(partly(me, 0.4f), px = 60, x = 0.8f))), // Behind, but it may be the owner.
+            )
+        )
+        FaceWorker.cluster(store, refine = true)
+        val mine = store.without(setOf(meId))
+        assertTrue(300L in mine.sure)
+        assertEquals(listOf(301L, 302L, 303L), mine.unsure.sorted())
+    }
 }

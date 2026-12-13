@@ -207,12 +207,14 @@ fun BigVideosScreen(
     contentPadding: PaddingValues,
     back: () -> Unit,
     trips: List<TripSpan> = emptyList(),
+    /** Videos whose original the owner chose over a smaller copy: they start unticked. */
+    leave: Set<Long> = emptySet(),
     shrink: (List<Long>, app.selects.mobile.ShrinkTo) -> Unit,
 ) {
     var age by rememberSaveable { mutableIntStateOf(0) }
     var size by rememberSaveable { mutableIntStateOf(1) }
     var fps30 by rememberSaveable { mutableStateOf(false) }
-    var kept by rememberSaveable { mutableStateOf(emptySet<Long>()) }
+    var kept by rememberSaveable { mutableStateOf(leave) }
     val to = app.selects.mobile.ShrinkTo.ALL[size].copy(fps30 = fps30)
     val now = remember { System.currentTimeMillis() }
     val fitting =
@@ -725,7 +727,7 @@ internal fun replacedKind(r: Replacements.Done): String =
  * cut kept only part of its video, so its original holds the rest.
  */
 @Composable
-fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues, back: () -> Unit, trips: List<TripSpan> = emptyList(), trash: (Set<String>) -> Unit) {
+fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues, back: () -> Unit, trips: List<TripSpan> = emptyList(), keep: (Set<String>) -> Unit = {}, trash: (Set<String>) -> Unit) {
     val page = rememberTripPage("replaced", items, trips, listOf(Order.SUGGESTED, Order.TRIP, Order.NEWEST, Order.LARGEST), { it.taken }, { it.saved })
     val whole = page.items.filter { !it.isCut }
     val cuts = page.items.filter { it.isCut }
@@ -737,6 +739,7 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
         picked = if (picked.containsAll(keys)) picked - keys else picked + keys
     }
     var confirmCuts by remember { mutableStateOf(false) }
+    var confirmKeep by remember { mutableStateOf(false) }
     var comparing by remember { mutableStateOf<String?>(null) }
     val flip = { r: Replacements.Done -> picked = if (r.key in picked) picked - r.key else picked + r.key }
     PushedPage(
@@ -747,18 +750,23 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
             if (items.isEmpty()) null
             else {
                 {
-                    SummaryActionBar(
-                        title = if (chosen.isEmpty()) "Nothing ticked yet" else "%,d original%s · %s".format(chosen.size, s(chosen.size), formatBytes(chosen.sumOf { it.originalBytes })),
-                        detail = if (chosen.isEmpty()) "Tick the originals that can go" else TRASH_LINE,
-                        button = "Clear",
-                        enabled = chosen.isNotEmpty(),
-                    ) {
-                        if (chosen.any { it.isCut }) confirmCuts = true else trash(chosen.map { it.key }.toSet())
+                    GlassActionBar {
+                        ActionSummary(
+                            if (chosen.isEmpty()) "Nothing ticked" else "%,d original%s".format(chosen.size, s(chosen.size)),
+                            if (chosen.isEmpty()) "Keep or clear originals" else formatBytes(chosen.sumOf { it.originalBytes }),
+                        )
+                        SelectsButton("Keep", { confirmKeep = true }, kind = ButtonKind.Secondary, size = ButtonSize.L, enabled = chosen.isNotEmpty())
+                        SelectsButton(
+                            "Clear",
+                            { if (chosen.any { it.isCut }) confirmCuts = true else trash(chosen.map { it.key }.toSet()) },
+                            size = ButtonSize.L,
+                            enabled = chosen.isNotEmpty(),
+                        )
                     }
                 }
             },
     ) {
-        intro("Tap one to compare it with its original.")
+        intro("Tap one to compare. Clear the original to save space, or keep it and delete the copy.")
         if (items.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.Compress, "Nothing waiting", "Smaller copies show up here once they are made.") }
             return@PushedPage
@@ -791,6 +799,20 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
     }
     items.firstOrNull { it.key == comparing }?.let { r ->
         CompareScreen(r, r.asPhoto(), r.key in picked, { comparing = null }, { flip(r) })
+    }
+    if (confirmKeep) {
+        val n = chosen.size
+        val cut = chosen.any { it.isCut }
+        GlassSheet(onDismiss = { confirmKeep = false }, title = "Keep %,d original%s?".format(n, s(n))) {
+            SheetText(
+                (if (n == 1) "Its smaller copy is deleted for good. The original stays as it is." else "Their smaller copies are deleted for good. The originals stay as they are.") +
+                    if (cut) " That includes the parts you cut out." else ""
+            )
+            SheetButtons("Cancel", { confirmKeep = false }, if (n == 1) "Delete copy" else "Delete copies") {
+                confirmKeep = false
+                keep(chosen.map { it.key }.toSet())
+            }
+        }
     }
     if (confirmCuts) {
         val n = chosen.count { it.isCut }
