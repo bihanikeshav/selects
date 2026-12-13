@@ -138,6 +138,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
             db.execSQL("CREATE TABLE IF NOT EXISTS not_same (a INTEGER NOT NULL,b INTEGER NOT NULL,PRIMARY KEY(a,b))")
             // Faces the owner said are not someone.
             db.execSQL("CREATE TABLE IF NOT EXISTS not_them (face_id INTEGER NOT NULL,person_id INTEGER NOT NULL,PRIMARY KEY(face_id,person_id))")
+            // What the owner said about faces of photos that are gone: a copy of the photo gets it back.
+            // [no]: the face is not that person. Without a person, it belongs to nobody.
+            db.execSQL("CREATE TABLE IF NOT EXISTS said (id INTEGER PRIMARY KEY AUTOINCREMENT,photo_id INTEGER NOT NULL,embedding BLOB NOT NULL,person_id INTEGER,no INTEGER NOT NULL DEFAULT 0)")
             // What a person is, when the owner says (statue, stranger); added after the first release.
             val hasKind = db.rawQuery("PRAGMA table_info(people)", null).use { c -> generateSequence { if (c.moveToNext()) c.getString(1) else null }.any { it == "kind" } }
             if (!hasKind) db.execSQL("ALTER TABLE people ADD COLUMN kind TEXT")
@@ -214,11 +217,21 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
 
     /**
      * Saves a batch of photos, replacing any faces they had (a photo is only read again when its
-     * file changed or the pipeline version moved on). Returns the new face ids per photo.
+     * file changed or the pipeline version moved on). Who the faces are stays: a changed date or a
+     * smaller copy must never make the owner answer again. Returns the new face ids per photo.
      */
     fun save(batch: List<PhotoFaces>, version: Int = VERSION): Map<Long, List<Long>> = tx {
         val ids = HashMap<Long, List<Long>>()
+        val before = faces(batch.map { it.photoId }, withEmbedding = true)
+        var told: List<Said>? = null
         for (photo in batch) {
+            val old = before[photo.photoId].orEmpty()
+            if (photo.failed && old.isNotEmpty()) {
+                // It could be read once: what is known stays, and it is not tried at every start.
+                execSQL("UPDATE done SET modified=?,version=?,failed=1 WHERE photo_id=?", arrayOf<Any>(photo.modified, version, photo.photoId))
+                ids[photo.photoId] = old.map { it.id }
+                continue
+            }
             delete("faces", "photo_id=?", arrayOf(photo.photoId.toString()))
             ids[photo.photoId] =
                 photo.faces.map { f ->
@@ -244,6 +257,28 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
                         },
                     )
                 }
+            val fresh = ids.getValue(photo.photoId)
+            val kept = same(old, photo.faces)
+            for ((was, now) in kept) {
+                execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any?>(old[was].personId, if (old[was].locked) 1 else 0, fresh[now]))
+                execSQL("UPDATE OR REPLACE not_them SET face_id=? WHERE face_id=?", arrayOf<Any>(fresh[now], old[was].id))
+            }
+            val unknown = photo.faces.indices.filter { i -> kept.none { it.second == i } && photo.faces[i].embedding != null }
+            if (unknown.isNotEmpty()) {
+                val all = told ?: said().also { told = it }
+                // One person is in a photo once.
+                val here = kept.mapNotNullTo(HashSet()) { old[it.first].personId }
+                for (i in unknown) {
+                    val e = photo.faces[i].embedding!!
+                    val match = all.filter { it.embedding.size == e.size && it.photoId != photo.photoId }.map { it to FaceClustering.dot(it.embedding, e) }.filter { it.second >= SAME_PICTURE }.sortedByDescending { it.second }
+                    val who = match.firstOrNull { !it.first.no }?.first
+                    if (who != null && (who.personId == null || here.add(who.personId))) {
+                        execSQL("UPDATE faces SET person_id=?,locked=1 WHERE id=?", arrayOf<Any?>(who.personId, fresh[i]))
+                        execSQL("UPDATE people SET cover_photo=? WHERE id=? AND cover_photo=? AND cover_photo NOT IN (SELECT photo_id FROM faces)", arrayOf<Any?>(photo.photoId, who.personId, who.photoId))
+                    }
+                    match.filter { it.first.no }.forEach { (s, _) -> execSQL("INSERT OR IGNORE INTO not_them(face_id,person_id) VALUES(?,?)", arrayOf<Any?>(fresh[i], s.personId)) }
+                }
+            }
             insertWithOnConflict(
                 "done",
                 null,
@@ -260,14 +295,57 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         ids
     }
 
-    /** Forgets photos that left the library (or whose file changed and must be read again). */
+    /** One answer of the owner: this face is [personId], or ([no]) is not. */
+    private class Said(val photoId: Long, val embedding: FloatArray, val personId: Long?, val no: Boolean)
+
+    /** Every answer about a face: of the photos here, and of those that are gone. */
+    private fun said(): List<Said> {
+        val out = ArrayList<Said>()
+        fun read(sql: String) = readableDatabase.rawQuery(sql, null).use { c ->
+            while (c.moveToNext()) out += Said(c.getLong(0), Float16.unpack(c.getBlob(1)), if (c.isNull(2)) null else c.getLong(2), c.getInt(3) != 0)
+        }
+        read("SELECT photo_id,embedding,person_id,0 FROM faces WHERE locked=1 AND embedding IS NOT NULL")
+        read("SELECT f.photo_id,f.embedding,n.person_id,1 FROM not_them n JOIN faces f ON f.id=n.face_id WHERE f.embedding IS NOT NULL")
+        read("SELECT photo_id,embedding,person_id,no FROM said WHERE person_id IS NULL OR person_id IN (SELECT id FROM people) ORDER BY id DESC")
+        return out
+    }
+
+    /** Which old face is which new one in the same photo, by looks or by place: (old, new) positions. */
+    private fun same(old: List<Face>, now: List<NewFace>): List<Pair<Int, Int>> {
+        val pairs = ArrayList<Triple<Int, Int, Float>>()
+        for (i in old.indices) for (j in now.indices) {
+            val a = old[i]
+            val b = now[j]
+            val x = minOf(a.x + a.w, b.x + b.w) - maxOf(a.x, b.x)
+            val y = minOf(a.y + a.h, b.y + b.h) - maxOf(a.y, b.y)
+            val shared = if (x <= 0 || y <= 0) 0f else x * y / (a.w * a.h + b.w * b.h - x * y)
+            val ea = a.embedding
+            val eb = b.embedding
+            val alike = if (ea != null && eb != null && ea.size == eb.size) FaceClustering.dot(ea, eb) else null
+            // Straightened or cropped, a face is elsewhere but looks the same.
+            if (shared >= 0.5f && (alike == null || alike >= 0.2f) || alike != null && alike >= FaceClustering.TIGHT) pairs += Triple(i, j, shared + (alike ?: 0f))
+        }
+        val usedOld = HashSet<Int>()
+        val usedNew = HashSet<Int>()
+        return pairs.sortedByDescending { it.third }.filter { (i, j, _) -> i !in usedOld && j !in usedNew && usedOld.add(i) && usedNew.add(j) }.map { it.first to it.second }
+    }
+
+    /** These photos hold a face worth a closer look: they are read again, and keep who is in them. */
+    fun readAgain(photoIds: Collection<Long>) = tx {
+        photoIds.chunked(900).forEach { execSQL("UPDATE done SET modified=-1 WHERE photo_id IN (${it.joinToString(",")})") }
+    }
+
+    /** Forgets photos that left the library. What the owner said about their faces is kept for a copy. */
     fun forget(photoIds: Collection<Long>) = tx {
         photoIds.chunked(900).forEach { chunk ->
             val list = chunk.joinToString(",")
+            execSQL("INSERT INTO said(photo_id,embedding,person_id,no) SELECT photo_id,embedding,person_id,0 FROM faces WHERE locked=1 AND embedding IS NOT NULL AND photo_id IN ($list)")
+            execSQL("INSERT INTO said(photo_id,embedding,person_id,no) SELECT f.photo_id,f.embedding,n.person_id,1 FROM not_them n JOIN faces f ON f.id=n.face_id WHERE f.embedding IS NOT NULL AND f.photo_id IN ($list)")
             execSQL("DELETE FROM faces WHERE photo_id IN ($list)")
             execSQL("DELETE FROM done WHERE photo_id IN ($list)")
         }
         execSQL("DELETE FROM not_them WHERE face_id NOT IN (SELECT id FROM faces)")
+        execSQL("DELETE FROM said WHERE id NOT IN (SELECT id FROM said ORDER BY id DESC LIMIT 5000)")
     }
 
     // ---- Faces ----------------------------------------------------------------------------
@@ -729,6 +807,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         if (byOwner) db.execSQL("UPDATE faces SET locked=1 WHERE person_id=?", arrayOf(keep))
         db.execSQL("UPDATE OR REPLACE not_them SET person_id=? WHERE person_id=?", arrayOf<Any>(keep, drop))
         db.execSQL("DELETE FROM not_them WHERE person_id=? AND face_id IN (SELECT id FROM faces WHERE person_id=?)", arrayOf<Any>(keep, keep))
+        db.execSQL("UPDATE said SET person_id=? WHERE person_id=?", arrayOf<Any>(keep, drop))
         val values = ContentValues()
         if (!a.named && b.named) values.put("name", b.name)
         if (b.isMe) values.put("is_me", 1)
@@ -965,6 +1044,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         const val NOT_THEM = 0.15f
 
         private const val STRANGERS = "strangers"
+
+        /** Two faces this alike are the same picture of one person: a copy, or the next frame. */
+        const val SAME_PICTURE = 0.90f
 
         /** A face at least this big (px in a 1024 preview) is someone in the photo, not a passer-by. */
         const val CLEAR_FACE_PX = 40

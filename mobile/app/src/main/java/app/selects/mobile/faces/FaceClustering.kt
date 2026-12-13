@@ -50,8 +50,8 @@ data class ClusterResult(
  *    nearly as alike to each other as each is to itself, above a floor of [FRAGMENT_FLOOR].
  * 4. Groups whose faces hardly resemble each other (mean cosine below [COHESION]) are dissolved.
  * 5. Other usable faces (not good, or good but left alone or in a pair) join a person with
- *    [MIN_FACES]+ faces only at [WEAK] and a clear [MARGIN] over the next best person. They never
- *    change who a person looks like.
+ *    [MIN_FACES]+ faces only at [WEAK] and a clear [MARGIN] over the next best person, or at
+ *    [SIDE] when nobody else comes near ([SIDE_MARGIN]). They never change who a person looks like.
  * 6. The new groups take over the ids of the people they mostly came from, so names, "me", and
  *    P-numbers stay put. Two named people are never put together.
  *
@@ -67,8 +67,20 @@ object FaceClustering {
     const val WEAK = 0.55f
     const val MARGIN = 0.08f
 
+    /**
+     * Seen from the side, somebody looks less like themselves, but still far more like themselves
+     * than like anybody else. On public photos of 150 people this named 0.07% of strangers, against
+     * 0.06% for [WEAK] alone.
+     */
+    const val SIDE = 0.45f
+    const val SIDE_MARGIN = 0.25f
+
     /** A face this close to the "unreadable face" direction cannot be told apart from others. */
     const val UNREADABLE = 0.30f
+
+    /** A tiny face this like a clear one is that person, seen badly. */
+    private const val SOMEBODY = 0.35f
+    private const val SAMPLE = 1500
 
     /** A person needs this many faces to get a number (P1, P2...) and show up in People. */
     const val MIN_FACES = 3
@@ -307,7 +319,8 @@ object FaceClustering {
                     best = g
                 } else if (s > second) second = s
             }
-            if (best != null && bestSim >= WEAK && bestSim - second >= MARGIN && f.photoId !in best.photos) {
+            val sure = bestSim >= WEAK && bestSim - second >= MARGIN || bestSim >= SIDE && bestSim - second >= SIDE_MARGIN
+            if (best != null && sure && f.photoId !in best.photos) {
                 weakOf[f.id] = best
                 best.photos += f.photoId
                 strays[f.id]?.members?.removeAll { it.id == f.id }
@@ -385,8 +398,15 @@ object FaceClustering {
      * The direction unreadable faces share: the mean of the faces the detector was least sure of
      * or that were tiny. Faces close to it carry no identity (blur, back of a head, a shoe).
      * Null when there are too few such faces to tell.
+     *
+     * Whoever is in most photos is also most of the tiny faces. Their average looked like that
+     * person, and their clear faces were taken for unreadable ones. So a tiny face that resembles
+     * one of the [clear] faces is somebody, and is left out.
      */
-    fun unreadableDirection(embeddings: List<FloatArray>): FloatArray? {
+    fun unreadableDirection(tiny: List<FloatArray>, clear: List<FloatArray> = emptyList()): FloatArray? {
+        fun some(list: List<FloatArray>) = if (list.size <= SAMPLE) list else List(SAMPLE) { list[(it.toLong() * list.size / SAMPLE).toInt()] }
+        val known = some(clear)
+        val embeddings = some(tiny).filter { e -> known.none { it.size == e.size && dot(it, e) >= SOMEBODY } }
         if (embeddings.size < 20) return null
         val sum = FloatArray(embeddings.first().size)
         for (e in embeddings) for (i in sum.indices) sum[i] += e[i]

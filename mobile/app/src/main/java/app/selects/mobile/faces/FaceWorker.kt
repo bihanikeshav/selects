@@ -66,11 +66,19 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             app.selects.mobile.ml.ChipFiles.fetch(context)
             val photos = PhotoStore(context).use { store -> library(store) }
             FaceStore(context).use { faces ->
-                val done = faces.done()
-                val present = photos.associate { it.id to it.modified }
-                // Photos that left the library are forgotten; changed files are read again.
-                val stale = done.filter { (id, modified) -> present[id] != modified }.keys
+                // Photos that left the library are forgotten. Changed files are read again below, and
+                // keep who is in them: the date alone may have changed.
+                val present = PhotoStore(context).use { store -> library(store, waiting = true) }.mapTo(HashSet()) { it.id }
+                val stale = faces.done().keys.filter { it !in present }
                 if (stale.isNotEmpty()) faces.forget(stale)
+                // Earlier versions read large faces from thumbnails smaller than they assumed.
+                if (faces.meta(CLOSER_KEY) == null) {
+                    // Grouped first: many of them find their person without being read again.
+                    if (outdated(faces)) cluster(faces, refine = true)
+                    faces.readAgain(faces.nameless().filter { it.stack == null }.flatMap { n -> n.faces.map { it.photoId } }.distinct())
+                    faces.setMeta(CLOSER_KEY, "1")
+                }
+                val done = faces.done()
                 val todo = photos.filter { done[it.id] != it.modified }
                 if (todo.isEmpty()) {
                     if (stale.isNotEmpty() || outdated(faces)) cluster(faces, refine = true)
@@ -125,14 +133,14 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             }
         }
 
-    /** Tracked gallery photos whose regular analysis finished, newest first. */
-    private fun library(store: PhotoStore): List<Pending> {
+    /** Tracked gallery photos whose regular analysis finished, newest first; [waiting]: also those still to be analysed. */
+    private fun library(store: PhotoStore, waiting: Boolean = false): List<Pending> {
         val folders = Folders.tracked(applicationContext) ?: Folders.defaults(store.catalog())
         if (folders.isEmpty()) return emptyList()
         val inFolders = "AND album_id IN (" + folders.joinToString(",") { DatabaseUtils.sqlEscapeString(it) } + ")"
         return store.readableDatabase
             .rawQuery(
-                "SELECT id,uri,modified FROM photos WHERE present=1 AND source='gallery' AND status='ready' $inFolders ORDER BY taken DESC,id DESC",
+                "SELECT id,uri,modified FROM photos WHERE present=1 AND source='gallery' ${if (waiting) "" else "AND status='ready'"} $inFolders ORDER BY taken DESC,id DESC",
                 null,
             )
             .use { c ->
@@ -188,10 +196,9 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     }
                     var thumbFaces: List<Detection>? = null
                     val result = runCatching {
-                        // The sharper pass reuses the thumbnail's detections: same faces, sharper crops.
+                        // Found again in the sharper picture: eyes and mouth are placed better, and the crop with them.
                         val found =
-                            item.found?.let { prior -> prior.map { it.scaled(max(bitmap.width, bitmap.height).toFloat() / item.foundLong) } }
-                                ?: pipeline.detect(bitmap)
+                            pipeline.detect(bitmap).ifEmpty { item.found.orEmpty().map { it.scaled(max(bitmap.width, bitmap.height).toFloat() / item.foundLong) } }
                         if (!item.detail && pipeline.needsDetail(bitmap, found)) {
                             thumbFaces = found
                             null
@@ -247,13 +254,17 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val GOOD_SCORE = 0.7f
         const val GOOD_YAW = 0.6f
 
+        /** Faces this big, and good, show for certain what somebody looks like. */
+        const val CLEAR_PX = 60
+
         /** Smaller or less certain faces are not grouped at all. */
         const val WEAK_PX = 24
         const val WEAK_SCORE = 0.6f
 
         /** Bump when the grouping changes: existing faces are then regrouped once. */
-        const val CLUSTER_VERSION = 2
+        const val CLUSTER_VERSION = 3
         private const val CLUSTER_KEY = "cluster_version"
+        private const val CLOSER_KEY = "read_closer"
 
         fun good(f: Face) = f.px >= GOOD_PX && f.score >= GOOD_SCORE && f.yaw < GOOD_YAW
 
@@ -317,7 +328,8 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
          * blur, backs of heads, shoes and animals that the old grouping turned into "people".
          */
         internal fun clusterInput(all: List<Face>): List<ClusterFace> {
-            val unreadable = FaceClustering.unreadableDirection(all.filter { it.px < 30 || it.score < WEAK_SCORE }.map { it.embedding!! })
+            val clear = all.filter { it.px >= CLEAR_PX && good(it) }.map { it.embedding!! }
+            val unreadable = FaceClustering.unreadableDirection(all.filter { it.px < 30 || it.score < WEAK_SCORE }.map { it.embedding!! }, clear)
             return all.map { f ->
                 val e = f.embedding!!
                 val readable = unreadable == null || FaceClustering.dot(e, unreadable) < FaceClustering.UNREADABLE
