@@ -1,5 +1,7 @@
 package app.selects.mobile.ui
 
+import app.selects.mobile.ui.design.ToolRow
+import app.selects.mobile.ui.design.head
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -393,13 +395,13 @@ fun LikedScreen(
             }
         },
     ) {
-        intro(if (photos != null && list.isEmpty()) null else "Best uses these. Tap a photo to remove it.")
         if (photos == null) return@PushedPage
         if (list.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.ThumbUp, "No photos yet", "Photos you like or add to Best are listed here.") }
             return@PushedPage
         }
-        item(key = "head") { SectionHeader("Photos", count = list.size, action = "Clear all", onAction = { confirm = true }, top = Space.l) }
+        head("%,d photo%s".format(list.size, if (list.size == 1) "" else "s"), "teach Best what you like. Tap any to take it out.")
+        item(key = "tools") { ToolRow("Clear all", { confirm = true }) }
         tileRows(list, { it.id }, captioned = false, columns = 3) { photo ->
             val on = photo.id in chosen
             PhotoTile(

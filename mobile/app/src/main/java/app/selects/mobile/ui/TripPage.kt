@@ -1,6 +1,7 @@
 package app.selects.mobile.ui
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.unit.dp
+import app.selects.mobile.ui.design.ToolRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -100,14 +101,18 @@ internal fun <T> rememberTripPage(
 
 private fun TripSection<*>.title(): String = trip?.title ?: "Not on a trip"
 
-/** The chips that choose the order and, by trip, the one trip to look at. */
-internal fun LazyListScope.orderChips(page: TripPage<*>) {
-    if (page.orders.size < 2) return
+/**
+ * One line above the items: the chips that choose the order and [action] for all that is shown (its
+ * words and what it does). By trip, a second line chooses the one trip to look at.
+ */
+internal fun LazyListScope.orderChips(page: TripPage<*>, action: Pair<String, () -> Unit>? = null) {
+    val orders = page.orders.takeIf { it.size > 1 }.orEmpty()
+    if (orders.isEmpty() && action == null) return
     item(key = "order") {
-        Column(Modifier.padding(top = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            ChipRow { page.orders.forEach { o -> Chip(o.label, page.order == o, { page.setOrder(o) }) } }
+        Column(Modifier.padding(top = Space.s, bottom = if (page.byTrip) 0.dp else Space.xs)) {
+            ToolRow(action?.first, { action?.second?.invoke() }) { orders.forEach { o -> Chip(o.label, page.order == o, { page.setOrder(o) }) } }
             if (page.trips.size > 1)
-                ChipRow {
+                ChipRow(Modifier.padding(top = Space.xxs)) {
                     Chip("All trips", page.narrowed == null, { page.narrow(null) })
                     page.trips.forEach { s -> Chip(s.title(), page.narrowed == s.key, { page.narrow(s.key) }) }
                 }

@@ -34,6 +34,7 @@ import app.selects.mobile.OfflinePlaces
 import app.selects.mobile.UiState
 import app.selects.mobile.formatBytes
 import app.selects.mobile.Updates
+import app.selects.mobile.ml.ModelRow
 import app.selects.mobile.ml.ModelStatus
 import app.selects.mobile.ml.ModelsViewModel
 import app.selects.mobile.ui.design.ButtonKind
@@ -58,7 +59,7 @@ import app.selects.mobile.ui.design.SearchField
 
 /**
  * What the owner controls, as grouped inset sections (no dividers: rows are grouped by their
- * panel and spaced by their own height). Power-user detail (models, health) lives under Advanced.
+ * panel and spaced by their own height). Power-user detail (models, health) lives under Diagnostics.
  */
 @Composable
 fun SettingsScreen(
@@ -88,6 +89,7 @@ fun SettingsScreen(
     val picky = listOf("GENTLE" to "Gentle", "BALANCED" to "Balanced", "RUTHLESS" to "Ruthless")
     GlassScaffold(
         contentPadding,
+        largeTitle = true,
         topBar = {
             GlassTopBar(
                 "Settings",
@@ -223,13 +225,16 @@ fun SettingsScreen(
             item(key = "advanced") {
                 InsetGroup(Modifier.padding(top = Space.l)) {
                     ListRow("Your totals", trailing = { RowValue(formatBytes(state.totals.bytes)); RowChevron() }, onClick = openTotals)
-                    ListRow("Advanced and diagnostics", onClick = openAdvanced)
+                    ListRow("Diagnostics", subtitle = "Models, speed and checks", onClick = openAdvanced)
                 }
             }
         }
     }
     if (clearing) ClearTasteSheet({ clearing = false }, clearTaste)
 }
+
+/** What an update downloads: only the models that changed or are missing. */
+internal fun toFetch(rows: List<ModelRow>) = rows.filter { it.status != ModelStatus.READY }
 
 /** All on-device models as one thing: ready, downloading, or one button to get them. */
 @Composable
@@ -244,12 +249,15 @@ private fun PhotoSmarts(model: ModelsViewModel = viewModel()) {
     val (title, detail, action) =
         when {
             rows.isEmpty() && ui.checking -> Triple("Preparing photo picking", "One moment", null)
-            // The technical reason (host, exception) stays in Advanced; here it is plain words.
+            // The technical reason (host, exception) stays in Diagnostics; here it is plain words.
             rows.isEmpty() -> Triple("Couldn't download models", "Check your connection", "Try again")
             downloading.isNotEmpty() -> Triple("Downloading photo picking", "${Formatter.formatShortFileSize(context, done)} of $size", null)
             rows.any { it.status == ModelStatus.FAILED } -> Triple("Download stopped", "Resumes where it stopped", "Try again")
             rows.all { it.status == ModelStatus.READY } -> Triple("Photo picking is on", "Runs on this phone · $size", null)
-            rows.any { it.status == ModelStatus.UPDATE_AVAILABLE } -> Triple("Update ready", "Update · $size", "Update")
+            rows.any { it.status == ModelStatus.UPDATE_AVAILABLE } -> {
+                val old = toFetch(rows)
+                Triple("Update ready", "%,d of %,d models · %s".format(old.size, rows.size, Formatter.formatShortFileSize(context, old.sumOf { it.spec.bytes })), "Update")
+            }
             else -> Triple("Turn on photo picking", "Chooses the best photos · $size", "Download")
         }
     InsetGroup {
@@ -301,6 +309,7 @@ fun HomeTownsScreen(
     val detected = state.detectedHome?.takeIf { d -> state.homeTowns.none { it.name == d } }
     GlassScaffold(
         contentPadding,
+        largeTitle = true,
         topBar = {
             GlassTopBar(
                 "Home towns",

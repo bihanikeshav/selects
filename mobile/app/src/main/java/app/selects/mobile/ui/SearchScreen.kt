@@ -246,7 +246,7 @@ fun SearchScreen(
             else {
                 val note =
                     when (shown.note) {
-                        PhotoNote.NO_MODEL -> "Photo search needs the text model. Download it in Settings, Advanced."
+                        PhotoNote.NO_MODEL -> "Photo search needs the text model. Download it in Settings, Diagnostics."
                         PhotoNote.NOT_READ -> "Photos are still being analysed. Photo search works when that is done."
                         PhotoNote.FAILED -> "Photo search does not work on this phone. You can search people, places and trips."
                         PhotoNote.NONE_FOUND -> "No photos clearly match \"${shown.query}\"."
@@ -341,7 +341,7 @@ private fun LazyGridScope.explore(
     full("hint") {
         Text(
             if (modelInstalled) "Type what is in the photo, for example \"sunset\" or \"dog\". You can add a name or place: \"Asha beach\"."
-            else "Search people, places and trips. To search photos, download the text model in Settings, Advanced.",
+            else "Search people, places and trips. To search photos, download the text model in Settings, Diagnostics.",
             style = Selects.type.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = if (headers.n == 0) Space.xs else Space.l),

@@ -1,5 +1,8 @@
 package app.selects.mobile.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import app.selects.mobile.ui.design.head
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -229,7 +232,7 @@ internal fun GooglePhotosPage(
         },
     ) {
         if (batch == null) {
-            intro("Choose photos to download and sort.")
+            if (ui.free > 0) head(formatBytes(ui.free), "free for photos to download and sort.") else intro("Choose photos to download and sort.")
             item(key = "where") {
                 SearchField(
                     place,
@@ -315,9 +318,8 @@ internal fun GooglePhotosPage(
                     "Return to this page. Photos are sorted as they arrive.",
                 )
             }
-            item(key = "facts") {
+            if (!ui.videosAllowed || ui.arrived > 0 || ui.videos > 0 || ui.saved.waiting.isNotEmpty()) item(key = "facts") {
                 InsetGroup(Modifier.padding(top = Space.l)) {
-                    ListRow("Free space", trailing = { RowValue(formatBytes(ui.free)) })
                     if (!ui.videosAllowed) ListRow("Videos", subtitle = "Not allowed. Not changed.", trailing = { SelectsButton("Allow", askVideos, kind = ButtonKind.Secondary, size = ButtonSize.S) })
                     if (ui.arrived > 0 || ui.videos > 0)
                         ListRow(
@@ -340,13 +342,15 @@ internal fun GooglePhotosPage(
             }
             return@PushedPage
         }
-        intro(batch.query ?: "Photos already downloaded")
+        val nothing = ui.arrived == 0 && ui.videos == 0
+        if (nothing) intro(batch.query ?: "Photos already downloaded")
+        else head(formatBytes(ui.bytes + ui.videoBytes), "in " + listOfNotNull(photos(ui.arrived).takeIf { ui.arrived > 0 }, videos(ui.videos).takeIf { ui.videos > 0 }).joinToString(" and ") + (batch.query?.let { " from $it" } ?: " already downloaded") + ".")
         item(key = "arrived") {
             InsetGroup(Modifier.padding(top = Space.m)) {
                 ListRow(
-                    if (ui.arrived == 0 && ui.videos == 0) "Nothing has arrived yet" else photos(ui.arrived) + " · " + formatBytes(ui.bytes),
-                    subtitle = if (ui.free in 1 until LOW_SPACE) "${formatBytes(ui.free)} free. Finish this batch first." else "${formatBytes(ui.free)} free",
-                    trailing = { SelectsButton(if (ui.arrived == 0 && ui.videos == 0) "Open" else "Add more", openGoogle, kind = ButtonKind.Secondary, size = ButtonSize.S) },
+                    if (nothing) "Nothing has arrived yet" else "${formatBytes(ui.free)} free",
+                    subtitle = if (ui.free in 1 until LOW_SPACE) (if (nothing) "${formatBytes(ui.free)} free. " else "") + "Finish this batch first." else if (nothing) "${formatBytes(ui.free)} free" else "On this phone",
+                    trailing = { SelectsButton(if (nothing) "Open" else "Add more", openGoogle, kind = ButtonKind.Secondary, size = ButtonSize.S) },
                 )
                 if (ui.videos > 0) ListRow(videos(ui.videos), subtitle = formatBytes(ui.videoBytes) + " · removed unless you keep them")
             }
@@ -480,19 +484,20 @@ internal fun GoogleListPage(
             }
         },
     ) {
-        intro(
-            if (list.isEmpty()) null
-            else when (kind) {
-                GOOGLE_KEEP -> "Tap photos to remove from this phone."
-                GOOGLE_REMOVE -> "Tap photos to keep on this phone."
-                else -> "The trip may continue in the next batch."
-            }
-        )
         if (list.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.CloudDownload, "Nothing here", "The list updates as you choose.") }
             return@PushedPage
         }
-        item(key = "head") { SectionHeader(things(list), meta = "%s".format( formatBytes(list.sumOf { it.bytes })), top = Space.l) }
+        head(
+            formatBytes(list.sumOf { it.bytes }),
+            "in " + things(list) + ". " +
+                when (kind) {
+                    GOOGLE_KEEP -> "Tap photos to remove from this phone."
+                    GOOGLE_REMOVE -> "Tap photos to keep on this phone."
+                    else -> "The trip may continue in the next batch."
+                },
+        )
+        item(key = "gap") { Spacer(Modifier.height(Space.m)) }
         tileRows(list, { it.id }, captioned = false, columns = 3) { photo ->
             val on = photo.id in picked
             PhotoTile(

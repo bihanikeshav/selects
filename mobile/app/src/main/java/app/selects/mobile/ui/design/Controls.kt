@@ -1,5 +1,16 @@
 package app.selects.mobile.ui.design
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -102,6 +113,61 @@ fun ChipRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) { content() }
+}
+
+/**
+ * One line of controls above a page's photos: the order on the left, fading out where more chips
+ * wait, and one action for everything shown on the right.
+ */
+@Composable
+fun ToolRow(action: String?, onAction: () -> Unit, modifier: Modifier = Modifier, chips: @Composable () -> Unit = {}) {
+    val scroll = rememberScrollState()
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    if (action != null && scroll.canScrollForward) {
+                        val from = size.width - Space.l.toPx()
+                        drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = from, endX = size.width), topLeft = Offset(from, 0f), blendMode = BlendMode.DstIn)
+                    }
+                }
+                .horizontalScroll(scroll)
+                .padding(start = Space.Gutter, end = if (action == null) Space.Gutter else Space.xs),
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { chips() }
+        if (action != null) SelectsButton(action, onAction, Modifier.padding(end = Space.Gutter), kind = ButtonKind.Tertiary, size = ButtonSize.S, flush = Flush.End)
+    }
+}
+
+/** A chip that holds one choice of a few: it shows the choice, and a tap lists the others. */
+@Composable
+fun MenuChip(what: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier) {
+        Row(
+            Modifier.height(36.dp).clip(Corners.Pill).background(scheme.surfaceContainerHigh).clickable(role = Role.DropdownList, onClickLabel = what) { open = true }.padding(start = Space.m, end = Space.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(options[selected], style = Selects.type.labelLarge, color = scheme.onSurface, maxLines = 1, softWrap = false)
+            Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.padding(start = Space.xxs).size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { i, label ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        open = false
+                        onSelect(i)
+                    },
+                    trailingIcon = if (i == selected) ({ Icon(Icons.Outlined.Check, contentDescription = "Chosen", modifier = Modifier.size(18.dp)) }) else null,
+                )
+            }
+        }
+    }
 }
 
 /**

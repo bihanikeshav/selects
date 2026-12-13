@@ -168,17 +168,6 @@ fun CleanupScreen(
                     else -> Summary(safe.sumOf { it.bytes }, safe.size, look.sumOf { it.bytes }, look.size, state.freedBytes, state.cleanupUpdating)
                 }
             }
-            if (state.totals.items > 0)
-                item(key = "totals") {
-                    ListRow(
-                        "Freed so far",
-                        Modifier.padding(top = Space.xs),
-                        subtitle = "%,d photos and videos".format(state.totals.items),
-                        leading = { RowIcon(Icons.Outlined.BarChart) },
-                        value = formatBytes(state.totals.bytes),
-                        onClick = { openSpace(SPACE_TOTALS) },
-                    )
-                }
             if (running)
                 item(key = "progress") { Box(Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.m)) { ProgressStrip(state, pause, resume) } }
             state.received?.takeIf { it.status == "running" && it.total > it.done && !running }?.let { job ->

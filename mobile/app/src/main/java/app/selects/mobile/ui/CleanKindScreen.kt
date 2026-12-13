@@ -66,7 +66,7 @@ import app.selects.mobile.ui.design.CountingActionBar
 import androidx.activity.compose.BackHandler
 import app.selects.mobile.ui.design.TileCaption
 import app.selects.mobile.ui.design.TileCheck
-import app.selects.mobile.ui.design.intro
+import app.selects.mobile.ui.design.head
 import app.selects.mobile.ui.design.tileRows
 import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassSheet
@@ -210,9 +210,9 @@ fun CleanKindScreen(
                 }
             },
     ) {
-        intro(if (goable.isEmpty() && pile.photos.isEmpty()) null else cleanExplain(kind))
-        if (sets && pile.sets.size > 1) orderChips(setPage)
-        if (!sets && pile.photos.size > 1) orderChips(page)
+        if (goable.isNotEmpty() || pile.photos.isNotEmpty())
+            head(formatBytes(goable.sumOf { it.bytes }), "in %,d %s. %s".format(goable.size, if (sets) (if (goable.size == 1) "copy" else "copies") else if (goable.size == 1) "photo" else "photos", cleanExplain(kind)))
+        orderChips(if (sets) setPage else page, if (goable.isEmpty()) null else (if (allTicked) "Untick all" else "Tick all") to { tickAll(goable) })
         if (canSpare)
             item(key = "spare") {
                 // One fixed 48dp line in both states, so the grid below never moves.
@@ -226,20 +226,6 @@ fun CleanKindScreen(
         if (goable.isEmpty() && pile.photos.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing left to review.") }
             return@PushedPage
-        }
-        item(key = "head") {
-            SectionHeader(
-                if (sets) "Sets" else "Photos",
-                count = if (sets) setPage.items.size else all.size,
-                action =
-                    when {
-                        goable.isEmpty() -> null
-                        allTicked -> "Untick all"
-                        else -> "Tick all"
-                    },
-                onAction = { tickAll(goable) },
-                top = Space.l,
-            )
         }
         if (sets) {
             val rows: Rows<CleanupGroup> = { some ->

@@ -343,10 +343,12 @@ no hyphens), so no word is ever left alone on the last line.
   (`Space.HeaderGap`). The first header under a title or hero may use 24dp or 12dp (`top = ...`).
 - **Groups:** 8dp between related items, 12dp between carousel tiles, 2dp grid gaps (`Space.Grid`).
 - **Rows:** min 56dp single line, 72dp two line; 48dp leading thumb or icon; 48dp touch targets.
-- **Top of a screen:** one pattern. A 56dp top-bar row under the status bar; pushed pages put the
-  large title directly under that row (4dp gap, no dead band); tab roots that own no back button
-  start the large title 16dp under the status bar (`GlassScaffold(largeTitle = true)`). On scroll
-  the large title collapses into the bar's small centred title (see Motion).
+- **Top of a screen:** one pattern. The large title sits in the 56dp top-bar row, beside Back on a
+  pushed page (`GlassScaffold(largeTitle = true)`), and shrinks in place on scroll (see Motion). A
+  title too long for the row is set smaller, never cut. Under it comes what the page holds
+  (`PageHead`): the figure at display size and one sentence that goes on from it. Then one line of
+  controls (`ToolRow`: order on the left, the action for everything on the right), then the content.
+  No section header repeats the page's title or its count.
 - **The media exception:** full-screen media screens (Viewer, Taste, Review, Burst) start
   collapsed: no large title, the small title centred in the bar from the first frame. This is the
   only exception to the large-title pattern.
@@ -407,6 +409,9 @@ All in `ui/design/`. Use these; do not build private copies in a screen.
   over photos).
 - **PushedPage:** a pushed page that is one list: top bar with Back, `LargeTitle`, content, optional
   action bar. Start with this before hand-assembling a scaffold.
+- **PageHead / `head(figure, text)`:** what a page holds, in numericDisplay, with a bodyMedium
+  sentence. A page with nothing to count uses `intro`.
+- **ToolRow / MenuChip:** the line of controls under the head; a MenuChip holds one choice of a few.
 - **LargeTitle / PageIntro / `intro(text)`:** the headlineMedium title and its one or two lines of
   bodyMedium explanation.
 - **GlassTabBar / GlassTabHost:** 64dp floating pill, 4 destinations, 22dp icons, labelMedium

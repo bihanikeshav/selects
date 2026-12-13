@@ -852,6 +852,33 @@ class ScreenshotTest {
         }
     }
 
+    /** The longest title in large type: set smaller beside Back, not cut. */
+    private fun longTitle(name: String, scrollDp: Float = 0f) {
+        val state = glassCleanState()
+        val photos = state.albumCleanup.flatMap { it.candidates }.distinctBy { it.id }
+        cleanShot(name, photos, scrollDp) { pad -> CleanKindScreen(Cleanup.DONE, listOf(CleanupGroup(Cleanup.DONE, null, photos)), pad, {}, { _, _ -> }, {}) }
+    }
+
+    @Test @Config(fontScale = 1.3f) fun longTitleFontScale() = longTitle("long-title-font130")
+
+    @Test @Config(qualifiers = "+ar-ldrtl") fun longTitleRightToLeft() = longTitle("long-title-rtl")
+
+    @Test @Config(qualifiers = "+ar-ldrtl") fun longTitleRightToLeftScrolled() = longTitle("long-title-rtl-scrolled", 300f)
+
+    @Test fun longTitleScrolled() = longTitle("long-title-scrolled", 300f)
+
+    @Test
+    fun anUpdateCountsOnlyWhatChanged() {
+        fun row(id: String, bytes: Long, status: app.selects.mobile.ml.ModelStatus) =
+            app.selects.mobile.ml.ModelRow(
+                app.selects.mobile.ml.ModelSpec(id, id, "", "2", "tflite", id, listOf(app.selects.mobile.ml.ModelFile(id, "", "", bytes)), app.selects.mobile.ml.InputSpec("image")),
+                "1",
+                status,
+            )
+        val rows = listOf(row("a", 300, app.selects.mobile.ml.ModelStatus.READY), row("b", 20, app.selects.mobile.ml.ModelStatus.UPDATE_AVAILABLE), row("c", 5, app.selects.mobile.ml.ModelStatus.NOT_INSTALLED))
+        org.junit.Assert.assertEquals(25L, app.selects.mobile.ui.toFetch(rows).sumOf { it.spec.bytes })
+    }
+
     @Test fun cleanExactLight() = exact("clean-exact-light")
 
     @Test @Config(qualifiers = "+night") fun cleanExactDark() = exact("clean-exact-dark")

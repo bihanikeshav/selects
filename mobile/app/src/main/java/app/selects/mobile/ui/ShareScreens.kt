@@ -154,6 +154,7 @@ fun CarouselScreen(album: Album, cull: TripCull?, contentPadding: PaddingValues,
 
     GlassScaffold(
         contentPadding,
+        largeTitle = true,
         topBar = {
             GlassTopBar(
                 "Instagram carousel",
@@ -365,6 +366,7 @@ fun FriendBundlesScreen(
     val topInset = contentPadding.calculateTopPadding()
     GlassScaffold(
         contentPadding,
+        largeTitle = true,
         topBar = {
             GlassTopBar(
                 "Send to friends",

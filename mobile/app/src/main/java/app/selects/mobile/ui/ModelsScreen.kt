@@ -1,5 +1,6 @@
 package app.selects.mobile.ui
 
+import app.selects.mobile.ui.design.head
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.background
@@ -63,9 +64,10 @@ fun ModelsScreen(contentPadding: PaddingValues, back: () -> Unit, model: ModelsV
     val scheme = MaterialTheme.colorScheme
     GlassScaffold(
         contentPadding,
+        largeTitle = true,
         topBar = {
             GlassTopBar(
-                "Models & health",
+                "Diagnostics",
                 topInset = topInset,
                 scrolledUnder = list.scrolledUnder(),
                 showTitle = list.scrolledPast(0, topInset + TopBarHeight),
@@ -74,8 +76,9 @@ fun ModelsScreen(contentPadding: PaddingValues, back: () -> Unit, model: ModelsV
         },
     ) { inner ->
         LazyColumn(state = list, contentPadding = inner, modifier = Modifier.fillMaxSize()) {
-            item(key = "title") { LargeTitle("Models & health") }
-            intro("Models on this phone and their speed.")
+            item(key = "title") { LargeTitle("Diagnostics") }
+            if (state.rows.isEmpty()) intro("Models on this phone and their speed.")
+            else head("%,d of %,d".format(state.rows.count { it.installed != null }, state.rows.size), "models on this phone" + (state.rows.count { it.status == ModelStatus.UPDATE_AVAILABLE }.takeIf { it > 0 }?.let { ". %,d can be updated.".format(it) } ?: "."))
             item(key = "source-head") { SectionHeader("Model list", top = Space.l) }
             item(key = "source") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter)) {

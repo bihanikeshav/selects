@@ -48,7 +48,7 @@ import app.selects.mobile.ui.design.SectionHeader
 import app.selects.mobile.ui.design.RowIcon
 import app.selects.mobile.ui.design.SheetButtons
 import app.selects.mobile.ui.design.SheetText
-import app.selects.mobile.ui.design.intro
+import app.selects.mobile.ui.design.head
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -69,7 +69,7 @@ private fun stacksIntro(kind: String) =
     when {
         StoryBudget.isStory(kind) -> "Similar to photos in %s's Best. The photos in Best stay.".format(StoryBudget.title(kind))
         kind == Cleanup.RESAVED -> "The same photo saved again. The first stays."
-        else -> "Each burst is one moment. The best photo stays."
+        else -> "The best of each stays."
     }
 
 private val CaptionTime = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault())
@@ -202,24 +202,19 @@ fun TakeStacksScreen(
                         }
                     },
             ) {
-                intro(if (stacks.isEmpty()) null else stacksIntro(kind))
                 if (stacks.isEmpty()) {
                     item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing left to review.") }
                     return@PushedPage
                 }
-                orderChips(page)
-                item(key = "head") {
-                    SectionHeader(
-                        "Stacks",
-                        count = stacks.size,
-                        action = "One by one",
-                        onAction = {
+                head(formatBytes(going.sumOf { it.bytes }), "in %,d extra photo%s of %,d moment%s. %s".format(going.size, if (going.size == 1) "" else "s", stacks.size, if (stacks.size == 1) "" else "s", stacksIntro(kind)))
+                orderChips(
+                    page,
+                    "One by one" to
+                        {
                             walk = StackWalk(stacks, chosen = chosen)
                             view = StacksView.WALK
                         },
-                        top = Space.l,
-                    )
-                }
+                )
                 val takes = shrinkable(stacks)
                 if (takes.isNotEmpty())
                     item(key = "smaller") {
