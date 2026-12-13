@@ -143,32 +143,31 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
                 Icons.Outlined.Compress,
                 "%,d smaller cop%s ready".format(space.replaced.size, if (space.replaced.size == 1) "y is" else "ies are"),
                 if (cuts > 0) "Compare with the originals · %,d cut".format(cuts) else "Compare with the originals",
-                space.replaced.sumOf { it.saved },
             ) { open(SPACE_REPLACED) }
         }
     if (space.late.isNotEmpty())
         item(key = "space-late") {
-            SpaceRow(Icons.Outlined.History, "Fix dates for Instagram", "%,d smaller cop%s in the wrong order".format(space.late.size, if (space.late.size == 1) "y" else "ies"), null) { open(SPACE_DATES) }
+            SpaceRow(Icons.Outlined.History, "Fix dates for Instagram", "%,d smaller cop%s in the wrong order".format(space.late.size, if (space.late.size == 1) "y" else "ies")) { open(SPACE_DATES) }
         }
     if (!space.videoAccess)
         item(key = "space-access") {
-            SpaceRow(Icons.Outlined.VideoLibrary, "Videos", "Allow access to videos", null) { askVideos() }
+            SpaceRow(Icons.Outlined.VideoLibrary, "Videos", "Allow access to videos") { askVideos() }
         }
     if (space.bigVideos.isNotEmpty())
         item(key = "space-videos") {
-            SpaceRow(Icons.Outlined.VideoLibrary, "Big videos", "%,d videos to shrink".format(space.bigVideos.size), space.videoSaving) { open(SPACE_VIDEOS) }
+            SpaceRow(Icons.Outlined.VideoLibrary, "Big videos", "%,d videos".format(space.bigVideos.size)) { open(SPACE_VIDEOS) }
         }
     if (space.longVideos.isNotEmpty())
         item(key = "space-long") {
-            SpaceRow(Icons.Outlined.ContentCut, "Cut long videos", "%,d videos · keep 15-30 s of each".format(space.longVideos.size), null) { open(SPACE_LONG) }
+            SpaceRow(Icons.Outlined.ContentCut, "Cut long videos", "%,d videos".format(space.longVideos.size)) { open(SPACE_LONG) }
         }
     if (space.rawCopies.isNotEmpty())
         item(key = "space-rawcopies") {
-            SpaceRow(Icons.Outlined.FileCopy, "RAW copies", "%,d RAWs with a matching JPEG".format(space.rawCopies.size), space.rawCopies.sumOf { it.bytes }) { open(SPACE_RAW_COPIES) }
+            SpaceRow(Icons.Outlined.FileCopy, "RAW copies", "%,d files with a JPEG".format(space.rawCopies.size)) { open(SPACE_RAW_COPIES) }
         }
     if (space.oldRaws.isNotEmpty())
         item(key = "space-oldraws") {
-            SpaceRow(Icons.Outlined.Camera, "Old RAW files", "%,d never edited · save as JPEG".format(space.oldRaws.size), Raws.saving(space.oldRaws)) { open(SPACE_OLD_RAWS) }
+            SpaceRow(Icons.Outlined.Camera, "Old RAW files", "%,d files".format(space.oldRaws.size)) { open(SPACE_OLD_RAWS) }
         }
 }
 
@@ -183,16 +182,14 @@ const val SPACE_PROTECTED = "space:protected"
 const val SPACE_OLD_RAWS = "space:oldraws"
 
 /**
- * One space saver: its own icon, what it is, and the same trailing shape on every row (the
- * fixed-width size column, empty when there is no estimate, then the chevron). The row is the tap.
+ * One space saver: its own icon, what it is, and how many. Sizes are on its page. The row is the tap.
  */
 @Composable
-private fun SpaceRow(icon: ImageVector, title: String, detail: String, bytes: Long?, open: () -> Unit) {
+private fun SpaceRow(icon: ImageVector, title: String, detail: String, open: () -> Unit) {
     ListRow(
         title,
         subtitle = detail,
         leading = { RowIcon(icon) },
-        value = bytes?.let { "~" + formatBytes(it) } ?: "",
         onClick = open,
     )
 }
@@ -260,7 +257,7 @@ fun BigVideosScreen(
             }
         },
     ) {
-        if (shown.isNotEmpty()) head("~" + formatBytes(shown.sumOf { Videos.saving(it, to) }), "could be freed from %,d video%s. Originals stay until you clear them.".format(shown.size, s(shown.size)))
+        if (shown.isNotEmpty()) head("~" + formatBytes(shown.sumOf { Videos.saving(it, to) }), "Can be freed from %,d video%s. Originals are kept.".format(shown.size, s(shown.size)))
         item(key = "filters") {
             ChipRow(Modifier.padding(top = Space.m)) {
                 MenuChip("Size", app.selects.mobile.ShrinkTo.ALL.map { it.label }, size, { size = it })
@@ -401,7 +398,7 @@ fun LongVideosScreen(
     var open by remember { mutableStateOf<Video?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
     PushedPage("Cut long videos", contentPadding, back) {
-        if (videos.isNotEmpty()) head(formatBytes(page.items.sumOf { it.bytes }), "in %,d long video%s. Tap one to keep its best 15-30 s.".format(page.items.size, s(page.items.size)))
+        if (videos.isNotEmpty()) head(formatBytes(page.items.sumOf { it.bytes }), "%,d video%s. Tap a video to cut it.".format(page.items.size, s(page.items.size)))
         orderChips(page)
         if (videos.isEmpty())
             item(key = "empty") { EmptyState(Icons.Outlined.ContentCut, "No long videos", "Videos longer than a few minutes are listed here.") }
@@ -572,8 +569,8 @@ fun RawScreen(
             item(key = "empty") { EmptyState(Icons.Outlined.Camera, "No RAW files", "RAW files found here are listed on this page.") }
             return@PushedPage
         }
-        if (copies) head(formatBytes(shown.sumOf { it.bytes }), "in %,d RAW file%s. Each has a JPEG, which stays.".format(shown.size, s(shown.size)))
-        else head("~" + formatBytes(Raws.saving(shown)), "could be freed from %,d RAW file%s. Each stays until you clear it.".format(shown.size, s(shown.size)))
+        if (copies) head(formatBytes(shown.sumOf { it.bytes }), "%,d RAW file%s. The JPEGs are kept.".format(shown.size, s(shown.size)))
+        else head("~" + formatBytes(Raws.saving(shown)), "Can be freed from %,d RAW file%s. Originals are kept.".format(shown.size, s(shown.size)))
         orderChips(page, (if (all) "Untick all" else "Tick all") to { tickAll(shown) })
         val rows: Rows<Photo> = { some ->
             tileRows(some, { it.id }, captioned = false) { p ->
@@ -667,7 +664,7 @@ fun ClearedScreen(
             item(key = "empty") { EmptyState(Icons.Outlined.RestoreFromTrash, "Nothing here", "Cleared files stay here for 30 days.") }
             return@PushedPage
         }
-        head(formatBytes(cleared.sumOf { it.bytes }), "in %,d file%s. They use space until Android deletes them, 30 days after clearing.".format(cleared.size, s(cleared.size)))
+        head(formatBytes(cleared.sumOf { it.bytes }), "%,d file%s. Android deletes them after 30 days.".format(cleared.size, s(cleared.size)))
         orderChips(page, (if (chosen.size == cleared.size) "Choose none" else "Choose all") to { chooseAll(cleared) })
         val rows: Rows<app.selects.mobile.ClearedItem> = { some ->
             tileRows(some, { it.uri }, captioned = false) { item ->
@@ -759,7 +756,7 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
             item(key = "empty") { EmptyState(Icons.Outlined.Compress, "Nothing waiting", "Finished copies are listed here.") }
             return@PushedPage
         }
-        head(formatBytes(page.items.sumOf { it.saved }), "to free from %,d original%s. Clear removes the original, Keep removes the copy.".format(page.items.size, s(page.items.size)))
+        head(formatBytes(page.items.sumOf { it.saved }), "Can be freed from %,d original%s. Clear deletes the original. Keep deletes the copy.".format(page.items.size, s(page.items.size)))
         orderChips(page)
         if (whole.isNotEmpty()) {
             item(key = "whole-head") {
@@ -872,7 +869,7 @@ fun ProtectedScreen(photos: List<Photo>, contentPadding: PaddingValues, back: ()
             item(key = "empty") { EmptyState(Icons.Outlined.Shield, "No protected photos", "Untick a photo in Clean up to protect it.") }
             return@PushedPage
         }
-        head("%,d photo%s".format(photos.size, s(photos.size)), "Clean up never suggests these.")
+        head("%,d photo%s".format(photos.size, s(photos.size)), "Never suggested for removal.")
         item(key = "gap") { Spacer(Modifier.height(Space.m)) }
         tileRows(photos, { it.id }, captioned = false) { p ->
             val on = p.id in picked

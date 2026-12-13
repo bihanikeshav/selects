@@ -594,9 +594,32 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
                 if (id in alike || (id !in told && c.getLong(3) !in others)) seen.doubts += c.getLong(3)
             }
         }
-        val without = photos.entries.filter { it.value.clear && !it.value.chosen }
+        // A sign, a statue, the back of a head: looking at it tells nobody more. A photo with nothing
+        // else in doubt is neither sure nor worth a question, so it is in no list.
+        val doubtful = photos.values.filter { !it.chosen }.flatMapTo(HashSet()) { it.doubts }
+        val no = NotFace.get(context)
+        val vain = if (doubtful.isEmpty()) emptySet() else clusterFaces().filter { it.id in doubtful && it.personId !in shown && no.of(it) < NotFace.LEAST }.mapTo(HashSet()) { it.id }
+        val without = photos.entries.filter { (_, s) -> s.clear && !s.chosen && (s.doubts.isEmpty() || s.doubts.any { it !in vain }) }
         val (unsure, sure) = without.partition { it.value.doubts.isNotEmpty() }
         return Without(sure.map { it.key }, unsure.map { it.key }, unsure.flatMap { it.value.doubts })
+    }
+
+    /** Changes whenever the faces, the people or what the owner said about them change. */
+    fun state(): String {
+        var sum = FaceWorker.CLUSTER_VERSION.toLong()
+        fun add(sql: String) =
+            readableDatabase.rawQuery(sql, null).use { c ->
+                while (c.moveToNext()) for (i in 0 until c.columnCount) {
+                    val v = when (c.getType(i)) { Cursor.FIELD_TYPE_NULL -> -7L; Cursor.FIELD_TYPE_INTEGER -> c.getLong(i); Cursor.FIELD_TYPE_BLOB -> c.getBlob(i).contentHashCode().toLong(); else -> c.getString(i).hashCode().toLong() }
+                    sum = sum * 1_000_003L + v
+                }
+                sum = sum * 31 + c.count
+            }
+        add("SELECT id,person_id,locked FROM faces ORDER BY id")
+        add("SELECT face_id,person_id FROM not_them ORDER BY face_id,person_id")
+        add("SELECT a,b FROM not_same ORDER BY a,b")
+        add("SELECT id,number,is_me,hidden,kind,name IS NOT NULL,centroid FROM people ORDER BY id")
+        return sum.toString()
     }
 
     /**
@@ -654,18 +677,58 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         }
     }
 
-    /**
-     * The photos that show best who [personId] is: facing the camera, large and sure, one face a
-     * photo and from different times. Fewer than [FaceClustering.MIN_FACES] when they are hardly ever seen well.
-     */
-    fun clearest(personId: Long, limit: Int = 6): List<Face> {
-        val list = ArrayList<Face>()
-        readableDatabase.rawQuery("SELECT $faceColumns FROM faces WHERE person_id=? AND yaw<=$FACING AND px>=$PLAIN_PX AND det_score>=$PLAIN_SCORE ORDER BY photo_id", arrayOf(personId.toString())).use { c -> while (c.moveToNext()) list += face(c, false) }
-        val best = list.groupBy { it.photoId }.values.map { l -> l.maxBy { it.px } }
-        if (best.size <= limit) return best.sortedByDescending { it.px * it.score }
-        // The best of each stretch of their photos: six of one evening say less.
-        return (0 until limit).map { i -> best.subList(i * best.size / limit, (i + 1) * best.size / limit).maxBy { it.px * it.score } }.sortedByDescending { it.px * it.score }
+    /** Photos with a face nobody could be found for: worth reading again from a sharper picture. */
+    internal fun unsurePhotos(): List<Long> {
+        val all = people(all = true).associateBy { it.id }
+        val shown = people().mapTo(HashSet()) { it.id }
+        return clusterFaces().filter { f ->
+            val p = f.personId?.let(all::get)
+            p == null || (p.id !in shown && !p.hidden && p.kind == null)
+        }.map { it.photoId }.distinct()
     }
+
+    /** A face that is probably [person]: not sure enough to say so without asking. */
+    class Guess(val face: Face, val person: Long)
+
+    /**
+     * Clear faces nobody got that are somewhat like somebody photographed within the hour, the likeliest first.
+     * A face the owner said anything about is never asked about again.
+     */
+    fun guesses(): List<Guess> {
+        val times = taken()
+        if (times.isEmpty()) return emptyList()
+        val all = people(all = true).associateBy { it.id }
+        val shown = people().mapTo(HashSet()) { it.id }
+        val faces = clusterFaces()
+        val told = refused().mapTo(HashSet()) { it.first }
+        val here = present()
+        val around = SameDay(showing(faces.filter { it.personId in shown }), times)
+        val no = NotFace.get(context)
+        return faces
+            .filter { f ->
+                val p = f.personId?.let(all::get)
+                !f.locked && f.px >= CLEAR_FACE_PX && f.id !in told && (p == null || (p.id !in shown && !p.hidden && p.kind == null)) && no.of(f) >= NotFace.LEAST
+            }
+            .mapNotNull { f -> around.moment(f, here[f.photoId].orEmpty())?.takeIf { it.alike >= SameDay.ASK && it.lead >= SameDay.ASK_LEAD }?.let { f to it } }
+            .sortedByDescending { it.second.alike }
+            // One person is in a photo once.
+            .distinctBy { (f, g) -> f.photoId to g.person }
+            .map { (f, g) -> Guess(f, g.person) }
+    }
+
+    /**
+     * Of [faces], those that show what their person looks like: at least [SHOWS] like the clear ones. A
+     * group also holds backs of heads, blurs and slips; whatever is like those must not get their name.
+     */
+    private fun showing(faces: List<Face>): List<Face> =
+        faces.filter { it.embedding != null }.groupBy { it.personId }.values.flatMap { own ->
+            val clear = own.filter { it.px >= FaceWorker.CLEAR_PX && FaceWorker.good(it) }
+            if (clear.size < FaceClustering.MIN_FACES) own
+            else {
+                val look = FaceClustering.unit(FloatArray(clear[0].embedding!!.size).also { sum -> clear.forEach { f -> f.embedding!!.let { e -> if (e.size == sum.size) for (i in sum.indices) sum[i] += e[i] } } })
+                own.filter { it.embedding!!.size == look.size && FaceClustering.dot(it.embedding, look) >= SHOWS }
+            }
+        }
 
     /**
      * Faces nobody got in the grouping that are clearly someone from the photos of that day
@@ -681,7 +744,8 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         val readable = FaceWorker.clusterInput(faces)
         val refused = refused()
         val strangers = strangers()
-        val around = SameDay(faces.filter { it.personId in shown }, times)
+        val known = showing(faces.filter { it.personId in shown })
+        val around = SameDay(known, times)
         val here = present()
         val open =
             faces.indices.mapNotNull { i ->
@@ -690,10 +754,12 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
                 val stranger = p != null && p.id == strangers
                 if ((f.id to NOBODY) in refused || (!stranger && (f.locked || (p != null && (p.id in shown || p.hidden || p.kind != null))))) return@mapNotNull null
                 val not = here[f.photoId].orEmpty() + shown.filter { (f.id to it) in refused }
-                Triple(f, not, if (readable[i].usable) around.of(f, not)?.takeIf { it.alike >= SameDay.SURE && it.lead >= SameDay.SURE_LEAD } else null)
+                val day = if (readable[i].usable) around.of(f, not)?.takeIf { it.alike >= SameDay.SURE && it.lead >= SameDay.SURE_LEAD } else null
+                // What the owner called a stranger takes more than a loose likeness.
+                Triple(f, not, day ?: if (stranger) null else around.moment(f, not)?.takeIf { it.alike >= SameDay.MOMENT_SURE && it.lead >= SameDay.MOMENT_LEAD })
             }
         // Not clear from that day: another photo of theirs may show them just like this.
-        val every = Everywhere(faces.filter { it.personId in shown })
+        val every = Everywhere(known)
         val ruled = open.associate { it.first.id to it.second }
         val found =
             open.mapNotNull { (f, _, day) -> day?.let { f to it } } +
@@ -724,7 +790,16 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
     }
 
     /** What [join] changed, to put it back. */
-    class Joined internal constructor(internal val people: List<ContentValues>, internal val faces: List<Triple<Long, Long, Int>>, internal val said: List<Pair<Long, Long>>)
+    class Joined internal constructor(internal val people: List<ContentValues>, internal val faces: List<Triple<Long, Long?, Int>>, internal val said: List<Pair<Long, Long>>)
+
+    /** The owner says this face is [personId]: [place], to be put back with [unjoin]. */
+    fun tell(faceId: Long, personId: Long): Joined = tx {
+        val face = checkNotNull(face(faceId)) { "No face $faceId" }
+        val rows = ArrayList<ContentValues>()
+        rawQuery("SELECT * FROM people WHERE id IN (${listOfNotNull(personId, face.personId).joinToString(",")})", null).use { c -> while (c.moveToNext()) rows += row(c) }
+        placeIn(this, listOf(faceId), personId)
+        Joined(rows, listOf(Triple(faceId, face.personId, if (face.locked) 1 else 0)), emptyList())
+    }
 
     /** The owner says these [stacks] are all [into], see [merge]. */
     fun join(stacks: Collection<Long>, into: Long): Joined = tx {
@@ -733,7 +808,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         val rows = ArrayList<ContentValues>()
         rawQuery("SELECT * FROM people WHERE id IN ($list)", null).use { c -> while (c.moveToNext()) rows += row(c) }
         check(rows.size == ids.size) { "Some of them are gone" }
-        val before = ArrayList<Triple<Long, Long, Int>>()
+        val before = ArrayList<Triple<Long, Long?, Int>>()
         rawQuery("SELECT id,person_id,locked FROM faces WHERE person_id IN ($list)", null).use { c ->
             while (c.moveToNext()) before += Triple(c.getLong(0), c.getLong(1), c.getInt(2))
         }
@@ -759,7 +834,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
     /** Takes a [join] back: everyone is who they were. */
     fun unjoin(joined: Joined) = tx {
         joined.people.forEach { insertWithOnConflict("people", null, it, SQLiteDatabase.CONFLICT_REPLACE) }
-        joined.faces.forEach { (id, person, locked) -> execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any>(person, locked, id)) }
+        joined.faces.forEach { (id, person, locked) -> execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any?>(person, locked, id)) }
         joined.said.forEach { (id, person) -> execSQL("UPDATE said SET person_id=? WHERE id=?", arrayOf<Any>(person, id)) }
         refreshCountsIn(this)
     }
@@ -1134,6 +1209,9 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         /** The detector is less sure than this of nearly everything that is not a face. */
         const val ASK_SCORE = 0.70f
 
+        /** See [showing]. */
+        private const val SHOWS = 0.30f
+
         /** A face less alike than this to someone's average face is not them. See [without]. */
         const val NOT_THEM = 0.15f
 
@@ -1141,11 +1219,6 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
 
         /** Two faces this alike are the same picture of one person: a copy, or the next frame. */
         const val SAME_PICTURE = 0.90f
-
-        /** Turned less than this, large and sure enough for somebody else to tell who it is. */
-        private const val FACING = 0.35f
-        private const val PLAIN_PX = 60
-        private const val PLAIN_SCORE = 0.7f
 
         /** A face at least this big (px in a 1024 preview) is someone in the photo, not a passer-by. */
         const val CLEAR_FACE_PX = 40

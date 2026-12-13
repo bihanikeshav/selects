@@ -70,20 +70,28 @@ fun WithoutScreen(
     trash: (List<Photo>) -> Unit,
     /** Changes when photos went, so they are looked for again. */
     version: Any? = null,
+    /** What [find] said last time, at once; null when it was never asked. */
+    saved: suspend (Set<Long>) -> Pair<List<Photo>, List<Photo>>? = { null },
 ) {
     var chosen by rememberSaveable { mutableStateOf(listOfNotNull(meId)) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var ticked by rememberSaveable { mutableStateOf(setOf<Long>()) }
     var found by remember { mutableStateOf<Pair<List<Photo>, List<Photo>>?>(null) }
     var confirm by remember { mutableStateOf(false) }
+    // What was found last time is shown at once, but nothing goes before it is looked up again.
+    var checked by remember { mutableStateOf(false) }
     var columns by remember { mutableIntStateOf(3) }
     val pinch = rememberPinchFeedback()
     LaunchedEffect(chosen, version) {
+        checked = false
+        confirm = false
+        if (chosen.isNotEmpty()) saved(chosen.toSet())?.let { found = it }
         val next = if (chosen.isEmpty()) null else find(chosen.toSet())
         found = next
         // Someone added may be in what was ticked: those are no longer offered.
         val offered = next?.let { (a, b) -> (a + b).mapTo(HashSet()) { it.id } }.orEmpty()
         ticked = ticked intersect offered
+        checked = true
     }
     val shown = found?.let { if (tab == 0) it.first else it.second }.orEmpty()
     val going = found?.let { it.first + it.second }.orEmpty().filter { it.id in ticked }.take(TRASH_BATCH)
@@ -102,14 +110,14 @@ fun WithoutScreen(
                         if (going.isEmpty()) "Nothing ticked" else "%,d going · %s".format(going.size, formatBytes(going.sumOf { it.bytes })),
                         if (going.isEmpty()) "Tick photos to clear" else TRASH_LINE,
                         "Clear",
-                        enabled = going.isNotEmpty(),
+                        enabled = going.isNotEmpty() && checked,
                     ) {
                         confirm = true
                     }
                 }
             },
     ) {
-        intro("Choose people. Photos without them are listed.")
+        intro("Select people. Photos without them are listed.")
         item(key = "people") {
             LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter, vertical = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 items(people, key = { it.person.id }) { card ->

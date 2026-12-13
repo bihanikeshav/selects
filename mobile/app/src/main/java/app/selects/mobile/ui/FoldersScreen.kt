@@ -55,7 +55,7 @@ fun FoldersScreen(
         Box(Modifier.fillMaxSize()) {
             LazyColumn(state = list, contentPadding = inner, modifier = Modifier.fillMaxSize()) {
                 item(key = "title") { LargeTitle("Folders") }
-                if (folders.isNotEmpty()) head("%,d of %,d".format(on.size, folders.size), "folders make your albums. Clean up checks all of them.")
+                if (folders.isNotEmpty()) head("%,d of %,d".format(on.size, folders.size), "Folders selected.")
                 if (on.isNotEmpty()) {
                     item(key = "on") { SectionHeader("In your albums", count = on.size, top = Space.l) }
                     items(on, key = { it.id }) { FolderRow(it, toggle) }

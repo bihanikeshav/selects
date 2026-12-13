@@ -65,12 +65,12 @@ object TripsCache {
         tmp.renameTo(file)
     }
 
-    /** Saved groups, without photos that are gone; null when nothing usable is saved. */
-    fun read(context: Context, photos: List<Photo>): List<SmartGroup>? =
+    /** Saved groups, without photos that are gone; null when nothing usable is saved. [whole]: no journeys of which a trip is missing. */
+    fun read(context: Context, photos: List<Photo>, whole: Boolean = false): List<SmartGroup>? =
         runCatching {
                 val file = File(context.filesDir, FILE)
                 if (!file.isFile) return null
-                decode(JSONArray(file.readText()), photos.associateBy { it.id })
+                decode(JSONArray(file.readText()), photos.associateBy { it.id }, whole)
             }
             .getOrNull()
             ?.takeIf { it.isNotEmpty() }
@@ -85,19 +85,22 @@ object TripsCache {
                 if (!file.isFile) return null
                 val array = JSONArray(file.readText())
                 val ids = LinkedHashSet<Long>()
+                val glances = readGlances(context)
                 for (i in 0 until array.length()) {
                     val o = array.getJSONObject(i)
                     if (o.getString("kind") != GroupKind.TRIP.name) continue
                     val list = o.getJSONArray("ids")
                     if (ids.isNotEmpty() && ids.size + list.length() > limit) break
                     for (j in 0 until list.length()) ids += list.getLong(j)
+                    // The trip's picture may be one from the way there.
+                    glances[o.getString("key")]?.let { ids += it.picks }
                 }
                 ids
             }
             .getOrNull()
             ?.takeIf { it.isNotEmpty() }
 
-    internal fun decode(array: JSONArray, byId: Map<Long, Photo>): List<SmartGroup> {
+    internal fun decode(array: JSONArray, byId: Map<Long, Photo>, whole: Boolean = false): List<SmartGroup> {
         val groups = ArrayList<SmartGroup>(array.length())
         val journeys = mutableListOf<Pair<Int, JSONObject>>()
         for (i in 0 until array.length()) {
@@ -128,7 +131,7 @@ object TripsCache {
             val list = o.optJSONArray("chapters") ?: return@forEach
             val chapters = (0 until list.length()).map { list.getString(it) }
             val trips = chapters.mapNotNull(byKey::get)
-            if (trips.size < 2) return@forEach
+            if (trips.size < if (whole) chapters.size else 2) return@forEach
             val journey =
                 SmartGroup(
                     o.getString("key"),

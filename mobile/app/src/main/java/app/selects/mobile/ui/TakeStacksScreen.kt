@@ -67,9 +67,9 @@ internal object StacksView {
 
 private fun stacksIntro(kind: String) =
     when {
-        StoryBudget.isStory(kind) -> "Similar to photos in %s's Best. The photos in Best stay.".format(StoryBudget.title(kind))
-        kind == Cleanup.RESAVED -> "The same photo saved again. The first stays."
-        else -> "The best of each stays."
+        StoryBudget.isStory(kind) -> "Photos in Best are kept."
+        kind == Cleanup.RESAVED -> "The first is kept."
+        else -> "The best of each is kept."
     }
 
 private val CaptionTime = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.getDefault())
@@ -206,7 +206,7 @@ fun TakeStacksScreen(
                     item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing left to review.") }
                     return@PushedPage
                 }
-                head(formatBytes(going.sumOf { it.bytes }), "in %,d extra photo%s of %,d moment%s. %s".format(going.size, if (going.size == 1) "" else "s", stacks.size, if (stacks.size == 1) "" else "s", stacksIntro(kind)))
+                head(formatBytes(going.sumOf { it.bytes }), "%,d photo%s, %,d moment%s. %s".format(going.size, if (going.size == 1) "" else "s", stacks.size, if (stacks.size == 1) "" else "s", stacksIntro(kind)))
                 orderChips(
                     page,
                     "One by one" to

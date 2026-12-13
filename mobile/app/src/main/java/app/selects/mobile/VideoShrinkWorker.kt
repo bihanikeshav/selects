@@ -71,6 +71,8 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                     done++
                     continue
                 }
+                // The owner waits for this: it stops only when the phone is hot.
+                Heat.rest(applicationContext, 0, stop = { isStopped }) { hot -> if (foreground) setForeground(Work.progress(applicationContext, if (hot) Heat.WAITING else title, done, ids.size, Work.VIDEO_NOTIFICATION)) }
                 if (!log.begin(id)) {
                     Log.w(TAG, "Gave up on ${video.name}: it stopped the app ${JobLog.TRIES} times")
                     log.end(id, FAILED)

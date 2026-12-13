@@ -247,13 +247,6 @@ fun PeopleScreen(
                             TopBarAction(Icons.Outlined.MoreVert, "More") { menu = true }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Merge people") },
-                                    onClick = {
-                                        menu = false
-                                        openWho()
-                                    },
-                                )
-                                DropdownMenuItem(
                                     text = { Text("Select multiple") },
                                     onClick = {
                                         menu = false
@@ -318,12 +311,12 @@ fun PeopleScreen(
                         onClick = openWithout,
                     )
                 }
-            if (!state.nameless.isNullOrEmpty() && !selecting)
+            if (!state.guesses.isNullOrEmpty() && !selecting)
                 item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
                     ListRow(
-                        "Name people",
+                        "Check faces",
                         Modifier.bleed().animateItem(),
-                        subtitle = if (state.nameless.size == 1) "1 person without a name" else "%,d people without a name".format(state.nameless.size),
+                        subtitle = if (state.guesses.size == 1) "1 face to check" else "%,d faces to check".format(state.guesses.size),
                         leading = { RowIcon(Icons.Outlined.Face) },
                         onClick = openWho,
                     )

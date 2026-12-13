@@ -36,6 +36,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
             PhotoStore(applicationContext).use { store ->
                 val shapes = if (Build.VERSION.SDK_INT >= 29) runCatching { SmallCopy.shapes(applicationContext) }.getOrDefault(emptyMap()) else emptyMap()
                 rightShapes(store, shapes)
+                if (!readTinyAgain(store, shapes, deadline)) return@withContext Result.retry()
                 val previous = store.jobs().firstOrNull { it.key == "analysis" }
                 val base =
                     if (previous != null && previous.status == "running" && previous.stage == title)
@@ -50,6 +51,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
                     if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
                     val batch = store.nextQueuedBatch(48, tracked)
                     if (batch.isEmpty()) break
+                    val began = System.currentTimeMillis()
                     val results = coroutineScope {
                         batch.map { photo -> async(decode) { photo to analyze(photo, shapes[photo.uri] ?: 0.0) } }.awaitAll()
                     }
@@ -69,6 +71,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
                             setForeground(Work.progress(applicationContext, title, completed, total))
                         lastUpdate = System.currentTimeMillis()
                     }
+                    Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(applicationContext, if (hot) Heat.WAITING else title, completed, total)) }
                 }
                 hashSameSizePhotos(store, deadline)?.let { return@withContext it }
                 store.progress("analysis", "Photos checked", completed, total, "complete")
@@ -102,6 +105,36 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         app.selects.mobile.faces.FaceStore(applicationContext).use { it.readAgain(wrong.map { w -> w.first }) }
         store.rightShapes(wrong)
         prefs.edit().putStringSet("righted", before + wrong.map { it.second }).apply()
+    }
+
+    /**
+     * Up to 0.3.16 photos were judged, and the faces in them read, by the tiny copy some cameras put
+     * inside the file: 250 px wide, at times mirrored. Those photos are read again, once. Names stay.
+     * Photos that could not be looked at are tried [TRIES] times. False when the time ran out.
+     */
+    private suspend fun readTinyAgain(store: PhotoStore, shapes: Map<String, Double>, deadline: Long): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return true
+        val prefs = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
+        val tries = prefs.getInt(TINY_TRIES, 0)
+        if (tries >= TRIES) return true
+        val failed = prefs.getStringSet(TINY_FAILED, null)
+        val photos = store.readPhotos().filter { failed == null || it.second in failed }
+        val label = "Checking small copies"
+        var began = System.currentTimeMillis()
+        val tiny =
+            SmallCopy.tiny(applicationContext, photos.map { it.first to it.second }) { done ->
+                store.progress("analysis", label, done, photos.size)
+                Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline)
+                began = System.currentTimeMillis()
+                began <= deadline
+            } ?: return false
+        val aspects = photos.associate { it.first to it.third }
+        if (tiny.found.isNotEmpty()) {
+            app.selects.mobile.faces.FaceStore(applicationContext).use { faces -> faces.readAgain(tiny.found.map { it.first }) }
+            store.rightShapes(tiny.found.map { (id, uri) -> Triple(id, uri, shapes[uri] ?: aspects.getValue(id)) })
+        }
+        prefs.edit().putInt(TINY_TRIES, if (tiny.failed.isEmpty()) TRIES else tries + 1).putStringSet(TINY_FAILED, tiny.failed.mapTo(HashSet()) { it.second }).apply()
+        return true
     }
 
     private fun analyze(photo: Photo, aspect: Double): Pair<Quality, VisualSignature>? =
@@ -163,6 +196,9 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
     companion object {
         /** Matches the preview size the detail thresholds were calibrated on. */
         const val PREVIEW = 640
+        private const val TINY_TRIES = "tiny_tries"
+        private const val TINY_FAILED = "tiny_failed"
+        private const val TRIES = 3
     }
 }
 

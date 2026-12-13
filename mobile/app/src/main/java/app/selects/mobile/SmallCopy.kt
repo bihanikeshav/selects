@@ -8,14 +8,20 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.Size
 import androidx.annotation.RequiresApi
+import androidx.core.net.toUri
 import kotlin.math.abs
 import kotlin.math.max
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /**
  * A small picture of a photo. Android's own copies are quick to load, but for files from cameras it
- * hands out the tiny one inside the file (160 x 120, in another shape and with black bars). Those
+ * hands out the tiny one inside the file (160 x 120, in another shape and with black bars, or mirrored). Those
  * are not used: the photo is read instead.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object SmallCopy {
     /** A copy smaller than this is the one from inside the file. */
     private const val TINY = 300
@@ -27,6 +33,43 @@ object SmallCopy {
         if (usable(quick.width, quick.height, size, aspect)) return quick
         // A format only the gallery can read still has its copy.
         return runCatching { decode(context, uri, size) }.getOrNull()?.also { quick.recycle() } ?: quick
+    }
+
+    /** What [tiny] found, and the photos it could not look at. */
+    class Tiny(val found: List<Pair<Long, String>>, val failed: List<Pair<Long, String>>)
+
+    /**
+     * Of [photos] (id, uri), those of which the phone has only the tiny copy from inside the file. A few ms
+     * each. Photos that are hardly larger themselves are left out: there is nothing more to see in them.
+     * [next] is asked after every few hundred: false ends it, and then there is no answer.
+     */
+    @RequiresApi(29)
+    suspend fun tiny(context: Context, photos: List<Pair<Long, String>>, next: suspend (Int) -> Boolean): Tiny? = coroutineScope {
+        val found = ArrayList<Pair<Long, String>>()
+        val failed = ArrayList<Pair<Long, String>>()
+        var done = 0
+        for (some in photos.chunked(200)) {
+            val io = Dispatchers.IO.limitedParallelism(if (Gentle.appVisible(context)) 1 else 4)
+            val seen = some.map { p -> async(io) { p to runCatching { hasOnlyTiny(context, p.second.toUri()) }.getOrNull() } }.awaitAll()
+            seen.forEach { (p, tiny) -> if (tiny == null) failed += p else if (tiny) found += p }
+            done += some.size
+            if (!next(done)) return@coroutineScope null
+        }
+        Tiny(found, failed)
+    }
+
+    @RequiresApi(29)
+    private fun hasOnlyTiny(context: Context, uri: Uri): Boolean {
+        val quick = context.contentResolver.loadThumbnail(uri, Size(512, 512), null)
+        return onlyTiny(quick.width, quick.height).also { quick.recycle() } && largerThan(context, uri, 2 * TINY)
+    }
+
+    internal fun onlyTiny(width: Int, height: Int) = max(width, height) < TINY
+
+    private fun largerThan(context: Context, uri: Uri, side: Int): Boolean {
+        val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, size) }
+        return max(size.outWidth, size.outHeight) >= side
     }
 
     internal fun usable(width: Int, height: Int, size: Int, aspect: Double) = max(width, height) >= minOf(size, TINY) && sameShape(width, height, aspect)

@@ -64,17 +64,17 @@ internal fun cleanTitle(kind: String) =
 
 internal fun cleanExplain(kind: String) =
     when (kind) {
-        Cleanup.EXACT -> "Identical files. One copy stays."
+        Cleanup.EXACT -> "One copy is kept."
         Cleanup.SIMILAR -> "Several photos of one moment."
-        Cleanup.RESAVED -> "The same photo saved again. The first stays."
-        Cleanup.LOW_DETAIL -> "Blurred or low in detail. Check each one."
+        Cleanup.RESAVED -> "Saved more than once. The first is kept."
+        Cleanup.LOW_DETAIL -> "Blurred or low in detail."
         Cleanup.EXPOSURE -> "Almost fully black or white."
         Cleanup.SCREENSHOTS -> "Screenshots older than 30 days."
-        Cleanup.STRANGERS -> "Everyone in these is marked as a stranger."
+        Cleanup.STRANGERS -> "Only people marked as strangers."
         Cleanup.FORWARDS -> "Memes, greetings and jokes."
         Cleanup.DONE -> "Old tickets, codes, receipts and payments."
         Cleanup.SENSITIVE -> "Aadhaar, PAN, cards, passports, bank details."
-        Cleanup.POSTERS -> "Posters and offers. Check for invitations."
+        Cleanup.POSTERS -> "May contain invitations."
         Cleanup.CHATS -> "Screenshots of chats."
         else ->
             if (app.selects.mobile.StoryBudget.isStory(kind)) "Similar to photos in Best."
@@ -195,7 +195,7 @@ fun CleanupScreen(
                 cardRows(piles, { it.kind }) { pile ->
                     CoverCard(
                         cleanTitle(pile.kind),
-                        "%s · %,d photo%s".format(formatBytes(pile.bytes), pile.photos.size, if (pile.photos.size == 1) "" else "s"),
+                        "%,d photo%s".format(pile.photos.size, if (pile.photos.size == 1) "" else "s"),
                         onClick = { openKind(pile.kind, scope) },
                     ) { m -> Collage(pile.photos.take(4), m) }
                 }
@@ -206,8 +206,7 @@ fun CleanupScreen(
                 if (protected.isNotEmpty())
                     item(key = "protected") {
                         ListRow(
-                            "Never suggested",
-                            subtitle = "Protected photos",
+                            "Protected photos",
                             leading = { RowIcon(Icons.Outlined.Shield) },
                             value = "%,d".format(protected.size),
                             onClick = { openSpace(SPACE_PROTECTED) },
@@ -217,9 +216,8 @@ fun CleanupScreen(
                     item(key = "cleared") {
                         ListRow(
                             "Recently cleared",
-                            subtitle = "%,d photos".format(cleared.size),
                             leading = { RowIcon(Icons.Outlined.RestoreFromTrash) },
-                            value = formatBytes(cleared.sumOf { it.bytes }),
+                            value = "%,d".format(cleared.size),
                             onClick = { openSpace(SPACE_CLEARED) },
                         )
                     }
@@ -269,7 +267,7 @@ private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount:
                 maxLines = 1,
             )
             Text(
-                if (safeCount == 0) "exact copies: none" else "in %,d exact cop%s. One of each stays.".format(safeCount, if (safeCount == 1) "y" else "ies"),
+                if (safeCount == 0) "No exact copies" else "%,d exact cop%s. One of each is kept.".format(safeCount, if (safeCount == 1) "y" else "ies"),
                 style = Selects.type.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -280,7 +278,7 @@ private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount:
                 Row(Modifier.padding(top = Space.m), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatBytes(lookBytes), style = Selects.type.numericTitle, color = scheme.onSurface, maxLines = 1)
                     Text(
-                        "in %,d photo%s to review".format(lookCount, if (lookCount == 1) "" else "s"),
+                        "%,d photo%s to review".format(lookCount, if (lookCount == 1) "" else "s"),
                         style = Selects.type.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,

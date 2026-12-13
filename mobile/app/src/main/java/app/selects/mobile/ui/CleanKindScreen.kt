@@ -211,7 +211,7 @@ fun CleanKindScreen(
             },
     ) {
         if (goable.isNotEmpty() || pile.photos.isNotEmpty())
-            head(formatBytes(goable.sumOf { it.bytes }), "in %,d %s. %s".format(goable.size, if (sets) (if (goable.size == 1) "copy" else "copies") else if (goable.size == 1) "photo" else "photos", cleanExplain(kind)))
+            head(formatBytes(goable.sumOf { it.bytes }), "%,d %s. %s".format(goable.size, if (sets) (if (goable.size == 1) "copy" else "copies") else if (goable.size == 1) "photo" else "photos", cleanExplain(kind)))
         orderChips(if (sets) setPage else page, if (goable.isEmpty()) null else (if (allTicked) "Untick all" else "Tick all") to { tickAll(goable) })
         if (canSpare)
             item(key = "spare") {

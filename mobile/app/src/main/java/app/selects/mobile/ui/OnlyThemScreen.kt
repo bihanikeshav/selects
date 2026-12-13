@@ -103,7 +103,7 @@ fun OnlyThemScreen(
             item(key = "empty") { EmptyState(Icons.Outlined.Person, "No photos", "Photos that show only $name are listed here.") }
             return@PushedPage
         }
-        head("%,d photo%s".format(photos.size, if (photos.size == 1) "" else "s"), "with nobody but $name. Send them, then clear them.") { FaceAvatar(card.cover, card.face, 64.dp) }
+        head("%,d photo%s".format(photos.size, if (photos.size == 1) "" else "s"), "Only $name is in them.") { FaceAvatar(card.cover, card.face, 64.dp) }
         item(key = "status") {
             // What to do next, in one line that never changes height.
             Text(
