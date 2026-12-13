@@ -141,7 +141,11 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
             runCatching { app.selects.mobile.TextStore(context).use { it.text(photo.id) } }.getOrNull()?.takeIf { it.isNotBlank() }
         }
     }
-    val about by produceState(emptyList<LookNote>(), photo.id) { value = notes(photo) }
+    val about by produceState(emptyList<LookNote>(), photo.id) {
+        // Not the last photo's while this one is read.
+        value = emptyList()
+        value = notes(photo)
+    }
     val haze = rememberGlassState()
     val reduced = rememberReducedMotion()
     val tick = rememberTick()

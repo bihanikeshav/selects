@@ -83,7 +83,7 @@ internal object Selection {
 
     /** 0..1: focus of what the photo is of, less for shake and for light that is off. What counts depends on the type. */
     internal fun measured(l: Look, s: PhotoSignals): Double {
-        val face = l.face?.takeIf { l.faceArea >= Look.FACE_AREA }
+        val face = l.mainFace
         val focus = if (face != null) 0.7 * max(face, (l.others ?: 0f) * 0.8f) + 0.3 * l.focus else l.focus.toDouble()
         val shake = if (face != null && l.subjectSharp) 0.0 else 0.5 * l.motion
         val under = if (s.tags.isEmpty() || LookNotes.type(s).darkIsFine) 0.0 else l.under.toDouble()
@@ -100,7 +100,7 @@ internal object Selection {
         if (s?.subjectSharp == true) return false
         s?.look?.let { l ->
             val poor = s.quality?.toDouble()?.let { it.isFinite() && it < below * 0.8 } == true
-            return poor || LookNotes.faceBlurred(l) || (l.motion >= Look.SHAKEN && !l.subjectSharp) || (l.face == null && l.focus < LookNotes.BLURRED && (s.quality ?: 0f) < 0.5f)
+            return poor || LookNotes.faceBlurred(l) || (l.motion >= Look.SHAKEN && !l.subjectSharp) || (l.mainFace == null && l.focus < LookNotes.BLURRED && (s.quality ?: 0f) < 0.5f)
         }
         s?.quality?.toDouble()?.takeIf { it.isFinite() }?.let { return it < below }
         return p.detail?.let { it.isFinite() && it < Strictness.BALANCED.blurDetail } ?: false
@@ -387,7 +387,7 @@ internal object Selection {
             if (measured) {
                 val l = s!!.look!!
                 // A face seen from the side has harder edges than one seen from the front, so past "sharp" more is not better.
-                val focus = l.face?.let { 0.85 * min(1.0, it / FACE_SHARP) + 0.15 * l.focus } ?: (l.focus * (1 + min(0.2, (p.detail ?: 0.0) * 20)))
+                val focus = l.mainFace?.let { 0.85 * min(1.0, it / FACE_SHARP) + 0.15 * l.focus } ?: (l.focus * (1 + min(0.2, (p.detail ?: 0.0) * 20)))
                 return@map focus * (1 - 0.5 * l.motion)
             }
             if (s?.subjectSharp == true) Double.MAX_VALUE else p.detail ?: s?.quality?.toDouble() ?: 1.0

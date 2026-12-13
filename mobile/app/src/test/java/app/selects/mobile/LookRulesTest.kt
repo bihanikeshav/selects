@@ -34,6 +34,15 @@ class LookRulesTest {
     }
 
     @Test
+    fun aTinyFaceDoesNotHideABlurredPhoto() {
+        val tiny = Look(.2f, 0f, 0f, 0f, face = .2f, faceArea = .0025f)
+        assertEquals("Blurry", fails(signals(tiny, quality = null))!!.reason)
+        val photos = listOf(photo(1), photo(2))
+        val s = mapOf(1L to signals(tiny.copy(focus = .9f, face = .1f)), 2L to signals(tiny.copy(focus = .5f, face = .6f)))
+        assertEquals(1L, Selection.rank(photos, Selection.model(photos, s)).photos.first().id)
+    }
+
+    @Test
     fun aBlurredBackgroundIsNot() {
         val portrait = Look(.5f, .5f, 0f, 0f, face = .9f, faceArea = .06f)
         assertNull(fails(signals(portrait, quality = .16f, faces = listOf(face))))
@@ -101,13 +110,17 @@ class LookRulesTest {
             fun put(modified: Long) = store.writableDatabase.execSQL("INSERT OR REPLACE INTO photos(id,uri,name,status,source,album_id,modified,present) VALUES(5,'content://media/external/images/media/5','a.jpg','ready','gallery','cam',$modified,1)")
             put(10)
             val looks = LookStore(store)
-            fun todo(known: Set<Long> = emptySet()) = looks.missing(setOf("cam")) { known }.map { it.id }
+            fun todo(known: Map<Long, Long> = emptyMap()) = looks.missing(setOf("cam")) { known }.map { it.id }
             assertEquals(listOf(5L), todo())
             val look = good.copy(face = .5f, faceArea = .02f)
             looks.save(listOf(LookRow(5, 10, look, 1.5, false)))
             assertEquals(LookRow(5, 10, look, 1.5, false), looks.load(listOf(5))[5])
             assertTrue(todo().isEmpty())
-            assertEquals("its faces were found since", listOf(5L), todo(setOf(5)))
+            assertEquals("its faces were found since", listOf(5L), todo(mapOf(5L to 10L)))
+            assertTrue("faces of an older file", todo(mapOf(5L to 9L)).isEmpty())
+            LookStore.forget(store.writableDatabase, 5)
+            assertEquals("forgotten", listOf(5L), todo())
+            looks.save(listOf(LookRow(5, 10, look, 1.5, false)))
             put(11)
             assertEquals("the file changed", listOf(5L), todo())
             assertTrue(looks.load(listOf(5)).isEmpty())
