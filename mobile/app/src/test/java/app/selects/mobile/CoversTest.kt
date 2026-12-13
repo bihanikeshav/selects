@@ -33,6 +33,18 @@ class CoversTest {
     }
 
     @Test
+    fun aViewFromTheWayLeadsOnlyATripWithNothingFine() {
+        fun s(beauty: Float, vararg tags: Pair<String, Float>) = PhotoSignals(quality = 0.6f, aesthetic = beauty, tags = mapOf(*tags))
+        val plane = shot(9)
+        val errands = mapOf(1L to s(4.8f, "city" to 0.5f), 2L to s(5.0f), 9L to s(5.4f, "landscape" to 0.45f))
+        val trip = TripCull(best(shot(1), shot(2)), errands, way = listOf(plane))
+        assertEquals(9L, trip.covers.first().id)
+        assertEquals("never in Best", listOf(1L, 2L), trip.strongest.map { it.photo.id }.sorted())
+        assertNotEquals("a fine picture of its own", 9L, TripCull(trip.verdicts, errands + (2L to s(5.3f)), way = listOf(plane)).covers.first().id)
+        assertNotEquals("an airport is not a view", 9L, TripCull(trip.verdicts, errands + (9L to s(5.4f)), way = listOf(plane)).covers.first().id)
+    }
+
+    @Test
     fun anArtisticBlurNeverLeads() {
         val signals =
             mapOf(

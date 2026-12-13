@@ -3,7 +3,6 @@ package app.selects.mobile.faces
 import android.content.Context
 import android.database.DatabaseUtils
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -14,6 +13,7 @@ import androidx.work.WorkerParameters
 import app.selects.mobile.Folders
 import app.selects.mobile.MediaAccess
 import app.selects.mobile.PhotoStore
+import app.selects.mobile.SmallCopy
 import app.selects.mobile.Work
 import app.selects.mobile.tryForeground
 import java.util.concurrent.Executors
@@ -40,7 +40,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    private class Pending(val id: Long, val uri: String, val modified: Long)
+    private class Pending(val id: Long, val uri: String, val modified: Long, val aspect: Double)
 
     /** A decoded photo; [found] and [foundLong] carry the thumbnail's faces into the sharper pass. */
     private class Prepared(
@@ -75,11 +75,11 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 if (faces.meta(CLOSER_KEY) == null) {
                     // Grouped first: many of them find their person without being read again.
                     if (outdated(faces)) cluster(faces, refine = true)
-                    faces.readAgain(faces.nameless().filter { it.stack == null }.flatMap { n -> n.faces.map { it.photoId } }.distinct())
+                    faces.readAgain(faces.unplaced().map { it.photoId }.distinct())
                     faces.setMeta(CLOSER_KEY, "1")
                 }
                 val done = faces.done()
-                val todo = photos.filter { done[it.id] != it.modified }
+                val todo = photos.filter { done[it.id] != it.modified && (!inputData.getBoolean(AGAIN, false) || done[it.id] == -1L) }
                 if (todo.isEmpty()) {
                     if (stale.isNotEmpty() || outdated(faces)) cluster(faces, refine = true)
                     return@withContext Result.success()
@@ -140,12 +140,12 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val inFolders = "AND album_id IN (" + folders.joinToString(",") { DatabaseUtils.sqlEscapeString(it) } + ")"
         return store.readableDatabase
             .rawQuery(
-                "SELECT id,uri,modified FROM photos WHERE present=1 AND source='gallery' ${if (waiting) "" else "AND status='ready'"} $inFolders ORDER BY taken DESC,id DESC",
+                "SELECT id,uri,modified,aspect FROM photos WHERE present=1 AND source='gallery' ${if (waiting) "" else "AND status='ready'"} $inFolders ORDER BY taken DESC,id DESC",
                 null,
             )
             .use { c ->
                 val list = ArrayList<Pending>(c.count)
-                while (c.moveToNext()) list += Pending(c.getLong(0), c.getString(1), c.getLong(2))
+                while (c.moveToNext()) list += Pending(c.getLong(0), c.getString(1), c.getLong(2), c.getDouble(3))
                 list
             }
     }
@@ -194,6 +194,12 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                         rows += PhotoFaces(item.photo.id, item.photo.modified, emptyList(), failed = true)
                         continue
                     }
+                    if (!item.detail && !SmallCopy.sameShape(bitmap.width, bitmap.height, item.photo.aspect)) {
+                        // This small copy is cut or has bars: a place in it is another place in the photo.
+                        pipeline.stats[4]++
+                        load(item.photo, emptyList(), 1)
+                        continue
+                    }
                     var thumbFaces: List<Detection>? = null
                     val result = runCatching {
                         // Found again in the sharper picture: eyes and mouth are placed better, and the crop with them.
@@ -240,6 +246,9 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     companion object {
+        /** Only the photos marked to be read again. */
+        const val AGAIN = "again"
+
         const val TAG = "SelectsFaces"
         const val PREVIEW = FacePipeline.DETAIL_PREVIEW
 
@@ -263,18 +272,14 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val WEAK_SCORE = 0.6f
 
         /** Bump when the grouping changes: existing faces are then regrouped once. */
-        const val CLUSTER_VERSION = 3
+        const val CLUSTER_VERSION = 6
         private const val CLUSTER_KEY = "cluster_version"
         private const val CLOSER_KEY = "read_closer"
 
         fun good(f: Face) = f.px >= GOOD_PX && f.score >= GOOD_SCORE && f.yaw < GOOD_YAW
 
         /** Android's cached thumbnail (about 512 px), orientation applied. */
-        fun thumbnail(context: Context, uri: Uri): Bitmap {
-            if (Build.VERSION.SDK_INT >= 29 && MediaAccess.direct(uri))
-                return context.contentResolver.loadThumbnail(uri, Size(THUMBNAIL, THUMBNAIL), null)
-            return decode(context, uri, THUMBNAIL)
-        }
+        fun thumbnail(context: Context, uri: Uri): Bitmap = SmallCopy.load(context, uri, THUMBNAIL)
 
         /** A preview of about [PREVIEW] px on the longer side, orientation applied. */
         fun preview(context: Context, uri: Uri): Bitmap {
@@ -283,15 +288,8 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 if (max(thumb.width, thumb.height) >= PREVIEW * 3 / 4) return thumb
                 thumb.recycle()
             }
-            return decode(context, uri, PREVIEW)
+            return SmallCopy.decode(context, uri, PREVIEW)
         }
-
-        private fun decode(context: Context, uri: Uri, size: Int): Bitmap =
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val scale = (size.toDouble() / max(info.size.width, info.size.height)).coerceAtMost(1.0)
-                decoder.setTargetSize(max(3, (info.size.width * scale).toInt()), max(3, (info.size.height * scale).toInt()))
-            }
 
         /** Runs clustering over every stored face and saves the result. */
         @Synchronized
@@ -307,6 +305,8 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             if (refine) {
                 val after = grouped(store.clusterFaces())
                 store.saveCentroids(FaceClustering.centroids(after))
+                // After the average looks are saved: odd views must not change them.
+                store.applySameDay()
                 store.setMeta(CLUSTER_KEY, CLUSTER_VERSION.toString())
             }
         }

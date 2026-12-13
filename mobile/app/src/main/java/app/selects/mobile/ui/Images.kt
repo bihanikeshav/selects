@@ -54,22 +54,25 @@ object Images {
     private val thumbnailIo = Dispatchers.IO.limitedParallelism(6)
     private val largeIo = Dispatchers.IO.limitedParallelism(2)
 
-    fun cached(photo: Photo, size: Int): ImageBitmap? = thumbnails.get("${photo.uri}@$size")
+    /** With the shape: a small copy is another picture once the right one is known. */
+    private fun key(photo: Photo, size: Int) = "${photo.uri}@$size@${(photo.aspect * 100).toInt()}"
+
+    fun cached(photo: Photo, size: Int): ImageBitmap? = thumbnails.get(key(photo, size))
 
     /** Screenshot tests put real images in place of the phone's thumbnail cache. */
     internal fun prime(photo: Photo, image: ImageBitmap, sizes: List<Int> = listOf(192, 240, 256, 320, 384, 512, 720, 1024)) {
-        sizes.forEach { thumbnails.put("${photo.uri}@$it", image) }
+        sizes.forEach { thumbnails.put(key(photo, it), image) }
     }
 
     suspend fun thumbnail(context: Context, photo: Photo, size: Int): ImageBitmap? {
-        val key = "${photo.uri}@$size"
+        val key = key(photo, size)
         thumbnails.get(key)?.let { return it }
         return withContext(thumbnailIo) {
             try {
                 val uri = photo.uri.toUri()
                 val bitmap =
-                    if (Build.VERSION.SDK_INT >= 29 && (MediaAccess.direct(uri) || MediaAccess.video(uri)))
-                        context.contentResolver.loadThumbnail(uri, Size(size, size), null)
+                    if (Build.VERSION.SDK_INT >= 29 && MediaAccess.video(uri)) context.contentResolver.loadThumbnail(uri, Size(size, size), null)
+                    else if (MediaAccess.direct(uri)) app.selects.mobile.SmallCopy.load(context, uri, size, photo.aspect)
                     else decode(context, photo, size)
                 bitmap.asImageBitmap().also { thumbnails.put(key, it) }
             } catch (_: Exception) {

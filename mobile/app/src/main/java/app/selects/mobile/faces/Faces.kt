@@ -81,6 +81,20 @@ object Faces {
             )
     }
 
+    /**
+     * Reads only the photos whose faces have to be found again ([FaceStore.readAgain]), at once: until
+     * then their faces are shown in the wrong place. They are few, so the charger is not waited for.
+     */
+    fun again(context: Context) {
+        if (Work.paused(context) || !FaceModels.ready(context)) return
+        if (FaceStore(context).use { it.waitingAgain() } == 0) return
+        WorkManager.getInstance(context)
+            .beginUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<FaceWorker>().setInputData(androidx.work.workDataOf(FaceWorker.AGAIN to true)).build())
+            // Then whatever was still to be read, as usual.
+            .then(OneTimeWorkRequestBuilder<FaceWorker>().setConstraints(Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()).build())
+            .enqueue()
+    }
+
     fun stop(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
     }
@@ -96,7 +110,7 @@ object Faces {
         val done = store.doneAmong(photoIds)
         val read = photoIds.filter { it in done }
         if (read.isEmpty()) return emptyMap()
-        val faces = store.faces(read)
+        val faces = store.faces(read, added = true)
         val people = store.people(all = true).associateBy { it.id }
         val me = store.me()?.first?.id
         return read.associateWith { id ->
@@ -111,7 +125,7 @@ object Faces {
                 hasMe = if (me == null) null else mine.isNotEmpty(),
                 eyesClosed = clear.count { (it.eyesClosed ?: 0f) >= CLOSED },
                 myEyesClosed = mine.mapNotNull { it.eyesClosed }.maxOrNull()?.let { it >= CLOSED },
-                boxes = list.map { FaceBox(it.id, it.personId, it.x, it.y, it.w, it.h, it.score, it.eyesClosed, it.px) },
+                boxes = list.filter { it.px > 0 }.map { FaceBox(it.id, it.personId, it.x, it.y, it.w, it.h, it.score, it.eyesClosed, it.px) },
             )
         }
     }
@@ -129,6 +143,12 @@ object Faces {
     fun me(context: Context): Me? = FaceStore(context).use { s -> s.me()?.let { (p, confirmed) -> Me(p, confirmed) } }
 
     fun setMe(context: Context, personId: Long?) = FaceStore(context).use { it.setMe(personId) }
+
+    /** See [FaceStore.clearest], with who they may be, most alike first. */
+    fun toName(context: Context, personId: Long): Pair<List<Face>, List<Long>> = FaceStore(context).use { s -> s.clearest(personId).let { it to if (it.size < CLEAR_ENOUGH) emptyList() else s.similarTo(personId).map { p -> p.first } } }
+
+    /** Seen clearly in fewer photos than this, nobody is asked who it is. */
+    const val CLEAR_ENOUGH = 3
 
     fun rename(context: Context, personId: Long, name: String?) = FaceStore(context).use { it.rename(personId, name) }
 
@@ -155,19 +175,44 @@ object Faces {
     /** Faces in [photoIds] too rare for People, with who they may be. */
     fun strays(context: Context, photoIds: Collection<Long>): List<Stray> = FaceStore(context).use { it.strays(photoIds) }
 
-    fun nameless(context: Context): List<Nameless> = FaceStore(context).use { it.nameless() }
-
     /** Says who [faceIds] are: someone known. */
     fun place(context: Context, faceIds: Collection<Long>, personId: Long) = FaceStore(context).use { it.place(faceIds, personId) }
 
+    /** Everyone in one photo, the largest face first, then those the owner added. Faces too small to tell are left out. */
+    fun inPhoto(context: Context, photoId: Long): List<app.selects.mobile.ui.InPhoto> =
+        FaceStore(context).use { store ->
+            val people = store.people(all = true).associateBy { it.id }
+            store.faces(listOf(photoId), added = true)[photoId].orEmpty().filter { it.px == 0 || it.px >= COUNT_PX }.map { f ->
+                // Grouped with one other photo at most: nobody the owner has seen on the People page.
+                val p = f.personId?.let(people::get)?.takeIf { it.known || it.kind != null || it.hidden }
+                val name =
+                    when {
+                        p == null -> "No name"
+                        p.isMe -> "You"
+                        p.kind == Person.STRANGER -> "Nobody you know"
+                        p.art -> "Statue or picture"
+                        else -> p.name
+                    }
+                app.selects.mobile.ui.InPhoto(f.takeIf { it.px > 0 }, p?.id, name)
+            }
+        }
+
+    /** Says someone is in a photo without pointing at a face, or takes that back. */
+    fun addTo(context: Context, photoId: Long, personId: Long) = FaceStore(context).use { it.addTo(photoId, personId) }
+
+    fun takeFrom(context: Context, photoId: Long, personId: Long) = FaceStore(context).use { it.takeFrom(photoId, personId) }
+
     fun placeNew(context: Context, faceIds: Collection<Long>, name: String) = FaceStore(context).use { it.placeNew(faceIds, name) }
 
-    fun placeStrangers(context: Context, faceIds: Collection<Long>) = FaceStore(context).use { it.placeStrangers(faceIds) }
+    fun placeStrangers(context: Context, faceIds: Collection<Long>, sure: Boolean = false) = FaceStore(context).use { it.placeStrangers(faceIds, sure) }
 
     fun unplace(context: Context, faceIds: Collection<Long>, added: Long? = null) = FaceStore(context).use { it.unplace(faceIds, added) }
 
     /** Says [faceIds] are not [personId], or ([not] false) takes that back. */
     fun refuse(context: Context, faceIds: Collection<Long>, personId: Long, not: Boolean = true) = FaceStore(context).use { it.refuse(faceIds, personId, not) }
+
+    /** Faces were grouped by an older version of the app. */
+    fun outdated(context: Context): Boolean = FaceStore(context).use { FaceWorker.outdated(it) && it.people(all = true).isNotEmpty() }
 
     /** Groups every face again, with what the owner said since. */
     fun regroup(context: Context) = FaceStore(context).use { FaceWorker.cluster(it, refine = true) }

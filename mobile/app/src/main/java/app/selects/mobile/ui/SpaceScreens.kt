@@ -255,7 +255,7 @@ fun BigVideosScreen(
             }
         },
     ) {
-        intro("Makes smaller copies. The originals stay until you clear them.")
+        intro(if (shown.isEmpty()) null else "Makes smaller copies. The originals stay until you clear them.")
         item(key = "filters") {
             Column(Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 SegmentedControl(AGES.map { it.first }, age, { age = it }, Modifier.fillMaxWidth())
@@ -405,9 +405,9 @@ fun LongVideosScreen(
     var open by remember { mutableStateOf<Video?>(null) }
     var playing by remember { mutableStateOf<Video?>(null) }
     PushedPage("Cut long videos", contentPadding, back) {
-        intro("Saves 15-30 s of a video as a new file.")
+        intro(if (videos.isEmpty()) null else "Saves 15-30 s of a video as a new file.")
         orderChips(page)
-        if (!page.byTrip) item(key = "head") { SectionHeader("Long videos", count = videos.size, top = Space.l) }
+        if (!page.byTrip && videos.isNotEmpty()) item(key = "head") { SectionHeader("Long videos", count = videos.size, top = Space.l) }
         if (videos.isEmpty())
             item(key = "empty") { EmptyState(Icons.Outlined.ContentCut, "No long videos", "Videos longer than a few minutes are listed here.") }
         val rows: Rows<Video> = { some ->
@@ -574,11 +574,12 @@ fun RawScreen(
             },
     ) {
         intro(
-            if (copies) "Each has a JPEG. The JPEG stays."
+            if (photos.isEmpty()) null
+            else if (copies) "Each has a JPEG. The JPEG stays."
             else "Saves a JPEG. The RAW file stays until you clear it."
         )
         if (photos.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.Camera, "No RAW files here", "No files left.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.Camera, "No RAW files", "RAW files found here are listed on this page.") }
             return@PushedPage
         }
         orderChips(page)
@@ -673,7 +674,7 @@ fun ClearedScreen(
                 }
             },
     ) {
-        intro("Files stay here for 30 days, then Android deletes them. They use space until then.")
+        intro(if (cleared.isEmpty()) null else "Files stay here for 30 days, then Android deletes them. They use space until then.")
         if (cleared.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.RestoreFromTrash, "Nothing here", "Cleared files stay here for 30 days.") }
             return@PushedPage
@@ -774,7 +775,7 @@ fun ReplacedScreen(items: List<Replacements.Done>, contentPadding: PaddingValues
                 }
             },
     ) {
-        intro("Tap to compare. Clear removes the original. Keep removes the copy.")
+        intro(if (items.isEmpty()) null else "Tap to compare. Clear removes the original. Keep removes the copy.")
         if (items.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.Compress, "Nothing waiting", "Finished copies are listed here.") }
             return@PushedPage
@@ -887,7 +888,7 @@ fun ProtectedScreen(photos: List<Photo>, contentPadding: PaddingValues, back: ()
                 }
             },
     ) {
-        intro("Clean up does not suggest these.")
+        intro(if (photos.isEmpty()) null else "Clean up does not suggest these.")
         if (photos.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.Shield, "No protected photos", "Untick a photo in Clean up to protect it.") }
             return@PushedPage

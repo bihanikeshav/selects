@@ -9,14 +9,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,8 +32,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -38,8 +45,8 @@ import app.selects.mobile.ui.Selects
 import app.selects.mobile.ui.Space
 
 /**
- * Nothing here yet: an icon, a title, one line of body, one action. Left-aligned on the gutter like
- * everything else.
+ * Nothing here yet: an icon, a title, a line or two of body, one action, in the middle of the space
+ * the page has left. [page] false: part of a page with other things on it, so only as tall as it is.
  */
 @Composable
 fun EmptyState(
@@ -49,18 +56,46 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     action: String? = null,
     onAction: (() -> Unit)? = null,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.l)) {
+    page: Boolean = true,
+) =
+    Centred(modifier, page) {
+        val scheme = MaterialTheme.colorScheme
         // The one icon that keeps a disc: an empty state's mark, not a row.
-        Box(Modifier.size(48.dp).clip(Corners.Pill).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Box(Modifier.size(if (page) 88.dp else 64.dp).clip(Corners.Pill).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(if (page) 36.dp else 28.dp))
         }
-        Text(title, style = Selects.type.titleLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.m))
-        Text(body, style = Selects.type.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.xxs))
+        Text(title, style = if (page) Selects.type.headlineMedium else Selects.type.titleLarge, color = scheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.l))
+        Text(
+            body,
+            style = Selects.type.bodyMedium.copy(lineBreak = LineBreak.Heading),
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 300.dp).padding(top = Space.xs),
+        )
         if (action != null && onAction != null)
-            SelectsButton(action, onAction, kind = ButtonKind.Secondary, size = ButtonSize.M, modifier = Modifier.padding(top = Space.m))
+            SelectsButton(action, onAction, kind = ButtonKind.Secondary, size = ButtonSize.M, modifier = Modifier.padding(top = Space.l))
     }
+
+/** A page that is still being filled: in the same place as what may turn out to be an [EmptyState]. */
+@Composable
+fun LoadingState(text: String, modifier: Modifier = Modifier, page: Boolean = true) =
+    Centred(modifier, page) {
+        CircularProgressIndicator(Modifier.size(32.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onSurface, trackColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+        Text(text, style = Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = Space.m))
+    }
+
+/** What the bars and the large title take of the screen. */
+private const val AROUND = 340
+
+@Composable
+private fun Centred(modifier: Modifier, page: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val tall = if (page) (LocalConfiguration.current.screenHeightDp - AROUND).coerceAtLeast(0).dp else 0.dp
+    Column(
+        modifier.fillMaxWidth().heightIn(min = tall).padding(horizontal = Space.Gutter, vertical = if (page) Space.l else Space.xl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        content = content,
+    )
 }
 
 /** A quiet pulse for skeletons (still when animations are off). */

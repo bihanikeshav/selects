@@ -210,7 +210,7 @@ fun CleanKindScreen(
                 }
             },
     ) {
-        intro(cleanExplain(kind))
+        intro(if (goable.isEmpty() && pile.photos.isEmpty()) null else cleanExplain(kind))
         if (sets && pile.sets.size > 1) orderChips(setPage)
         if (!sets && pile.photos.size > 1) orderChips(page)
         if (canSpare)

@@ -54,12 +54,32 @@ class PeoplePicksTest {
     fun aFlipbookTakesOneClearFaceADayOldestFirst() {
         val photos = (0 until 200).flatMap { d -> listOf(photo(d * 2L + 1, d * day + 1), photo(d * 2L + 2, d * day + 2)) }
         val faces = photos.associate { p -> p.id to listOf(face(p.id, px = if (p.id % 2 == 0L) 200 else 90), face(p.id, person = 2)) }
-        val pages = Flipbook.pages(photos.shuffled(java.util.Random(1)), faces, 1, ZoneOffset.UTC)
+        val pages = Flipbook.book(photos.shuffled(java.util.Random(1)), faces, 1, ZoneOffset.UTC).pages()
         assertEquals(Flipbook.MOST, pages.size)
         assertEquals(pages.map { it.photo.taken }.sorted(), pages.map { it.photo.taken })
         assertTrue(pages.all { it.photo.id % 2 == 0L && it.face.personId == 1L })
         assertEquals("from the first day to the last", listOf(2L, 400L), listOf(pages.first().photo.id, pages.last().photo.id))
-        assertTrue("side views and blurs stay out", Flipbook.pages(photos, photos.associate { it.id to listOf(face(it.id, yaw = 0.9f)) }, 1).isEmpty())
+        assertTrue("side views and blurs stay out", Flipbook.book(photos, photos.associate { it.id to listOf(face(it.id, yaw = 0.9f)) }, 1).pages().isEmpty())
+    }
+
+    @Test
+    fun aFlipbookHasAsManyPhotosAsAskedFor() {
+        val photos = (0 until 30).flatMap { d -> (0 until 4).map { photo(d * 4L + it + 1, d * day + 1 + it) } }
+        val book = Flipbook.book(photos, photos.associate { it.id to listOf(face(it.id)) }, 1, ZoneOffset.UTC)
+        assertEquals(120, book.most)
+        assertEquals("one a day by itself", 30, book.usual)
+        for (n in listOf(8, 29, 30, 31, 75, 120)) {
+            val pages = book.pages(n)
+            assertEquals(n, pages.size)
+            assertEquals(n, pages.map { it.photo.id }.toSet().size)
+            assertEquals(pages.map { it.photo.taken }.sorted(), pages.map { it.photo.taken })
+        }
+        val less = book.without(setOf(1L, 2L, 3L, 4L, 5L))
+        assertEquals(115, less.most)
+        assertTrue(less.pages(115).none { it.photo.id <= 5 })
+        assertEquals("not more than there are", 120, book.pages(500).size)
+        assertEquals(7 * 1000L + Flipbook.LAST_MS, Flipbook.lengthMs(8, 1))
+        assertTrue("whole frames", Flipbook.SPEEDS.all { 30 % it == 0 } && Flipbook.SPEED in Flipbook.SPEEDS)
     }
 
     @Test

@@ -362,7 +362,7 @@ internal fun StackWalkScreen(
                 else SummaryActionBar("Clearing %,d takes · %s".format(queued.size, formatBytes(bytes)), "Restore within 30 days", "Clear") { confirm(queued) }
             },
         ) { inner ->
-            Column(Modifier.fillMaxSize().padding(top = inner.calculateTopPadding() + Space.l)) {
+            Column(Modifier.fillMaxSize().padding(inner), verticalArrangement = Arrangement.Center) {
                 EmptyState(
                     Icons.Outlined.TaskAlt,
                     if (queued.isEmpty()) "All photos kept" else "Best of %,d %s stays".format(stacks, if (stacks == 1) "stack" else "stacks"),

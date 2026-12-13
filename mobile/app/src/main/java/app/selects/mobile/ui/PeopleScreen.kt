@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,9 +42,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonOff
-import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -86,22 +85,23 @@ import app.selects.mobile.UiState
 import app.selects.mobile.faces.Face
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
+import app.selects.mobile.ui.design.Chip
 import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassScaffold
 import app.selects.mobile.ui.design.GlassSheet
 import app.selects.mobile.ui.design.GlassTopBar
 import app.selects.mobile.ui.design.LargeTitle
 import app.selects.mobile.ui.design.ListRow
+import app.selects.mobile.ui.design.LoadingState
 import app.selects.mobile.ui.design.PageIntro
 import app.selects.mobile.ui.design.PhotoTile
 import app.selects.mobile.ui.design.RowChevron
-import app.selects.mobile.ui.design.Chip
 import app.selects.mobile.ui.design.RowIcon
-import app.selects.mobile.ui.design.SegmentedControl
-import app.selects.mobile.ui.design.SheetButtons
 import app.selects.mobile.ui.design.SectionHeader
+import app.selects.mobile.ui.design.SegmentedControl
 import app.selects.mobile.ui.design.SelectionMark
 import app.selects.mobile.ui.design.SelectsButton
+import app.selects.mobile.ui.design.SheetButtons
 import app.selects.mobile.ui.design.SkeletonBlock
 import app.selects.mobile.ui.design.SkeletonLine
 import app.selects.mobile.ui.design.TopBarAction
@@ -138,13 +138,21 @@ private object AvatarSize {
     val Row = 48.dp
 }
 
-/** Where a face's round picture is cut, in a picture [w] by [h]: the face with some room around it. */
-internal fun faceSquare(face: Face, w: Int, h: Int): android.graphics.Rect {
-    val side = max(face.w * w, face.h * h) * 1.6f
-    val left = ((face.x + face.w / 2) * w - side / 2).roundToInt().coerceIn(0, w - 1)
-    val top = ((face.y + face.h / 2) * h - side / 2).roundToInt().coerceIn(0, h - 1)
-    val s = min(side.roundToInt(), min(w - left, h - top)).coerceAtLeast(1)
-    return android.graphics.Rect(left, top, left + s, top + s)
+/**
+ * Where a face's round picture is cut, in a picture [w] by [h]: the face in the middle, with some
+ * room around it. Near the edge of the photo there is less room; only then is the square moved
+ * inwards. [close]: hardly any room, so that somebody beside them is not in it too.
+ */
+internal fun faceSquare(face: Face, w: Int, h: Int, close: Boolean = false): android.graphics.Rect {
+    val x = (face.x + face.w / 2) * w
+    val y = (face.y + face.h / 2) * h
+    val long = max(face.w * w, face.h * h)
+    val least = long * 1.1f
+    val room = 2 * min(min(x, w - x), min(y, h - y))
+    val side = min(room, long * if (close) 1.2f else 1.6f).coerceAtLeast(least).roundToInt().coerceIn(1, min(w, h))
+    val left = (x - side / 2f).roundToInt().coerceIn(0, w - side)
+    val top = (y - side / 2f).roundToInt().coerceIn(0, h - side)
+    return android.graphics.Rect(left, top, left + side, top + side)
 }
 
 /**
@@ -152,11 +160,13 @@ internal fun faceSquare(face: Face, w: Int, h: Int): android.graphics.Rect {
  * small in it is then cut from the photo itself, or it would be a blur nobody can name.
  */
 @Composable
-fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifier) {
+fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifier, close: Boolean = false, shape: androidx.compose.ui.graphics.Shape = Corners.Pill) {
     val context = LocalContext.current
     val wanted = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
-    var image by remember(face?.id) { mutableStateOf(face?.let { avatars.get(it.id) }) }
-    LaunchedEffect(face?.id, wanted) {
+    // One cache for both cuts of a face.
+    val key = face?.let { it.id * 2 + if (close) 1 else 0 } ?: -1L
+    var image by remember(key) { mutableStateOf(if (face == null) null else avatars.get(key)) }
+    LaunchedEffect(key, wanted) {
         if (photo == null || face == null) return@LaunchedEffect
         if (image == null)
             image =
@@ -164,20 +174,20 @@ fun FaceAvatar(photo: Photo?, face: Face?, size: Dp, modifier: Modifier = Modifi
                     withContext(Dispatchers.Default) {
                         runCatching {
                                 val bitmap = thumb.asAndroidBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
-                                val at = faceSquare(face, bitmap.width, bitmap.height)
+                                val at = faceSquare(face, bitmap.width, bitmap.height, close)
                                 Bitmap.createBitmap(bitmap, at.left, at.top, at.width(), at.height()).asImageBitmap()
                             }
                             .getOrNull()
                     }
                 }
-        if ((image?.width ?: 0) < wanted * 3 / 4 && sharpest.get(face.id).let { it == null || it < wanted })
-            Images.part(context, photo, wanted) { w, h -> faceSquare(face, w, h) }?.let { sharp ->
-                sharpest.put(face.id, wanted)
+        if ((image?.width ?: 0) < wanted * 3 / 4 && sharpest.get(key).let { it == null || it < wanted })
+            Images.part(context, photo, wanted) { w, h -> faceSquare(face, w, h, close) }?.let { sharp ->
+                sharpest.put(key, wanted)
                 if (sharp.width > (image?.width ?: 0)) image = sharp
             }
-        image?.let { avatars.put(face.id, it) }
+        image?.let { avatars.put(key, it) }
     }
-    Box(modifier.size(size).clip(Corners.Pill).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    Box(modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
 }
@@ -272,10 +282,11 @@ fun PeopleScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "title") { LargeTitle(title, Modifier.bleed()) }
+            if (!state.peopleLoaded) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") { LoadingState("Loading people", Modifier.bleed()) }
+            else if (state.people.isNotEmpty() || state.hiddenPeople.isNotEmpty())
             item(span = { GridItemSpan(maxLineSpan) }, key = "intro") {
                 PageIntro(
                     when {
-                        !state.peopleLoaded -> "Gathering faces"
                         state.people.isEmpty() -> ""
                         selecting -> "Tap faces to add or remove them."
                         else -> "Tap to name someone. Hold to select."
@@ -307,12 +318,12 @@ fun PeopleScreen(
                         onClick = openWithout,
                     )
                 }
-            if (state.people.isNotEmpty() && !selecting)
+            if (!state.nameless.isNullOrEmpty() && !selecting)
                 item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
                     ListRow(
-                        "Match faces",
+                        "Name people",
                         Modifier.bleed().animateItem(),
-                        subtitle = "Merge and name people",
+                        subtitle = if (state.nameless.size == 1) "1 person without a name" else "%,d people without a name".format(state.nameless.size),
                         leading = { RowIcon(Icons.Outlined.Face) },
                         onClick = openWho,
                     )
@@ -481,8 +492,6 @@ fun PersonScreen(
     best: suspend (List<Photo>, Boolean) -> List<Photo> = { list, _ -> list },
     setCover: (Photo) -> Unit = {},
     openFlipbook: () -> Unit = {},
-    /** Everyone who looks like them, to say which are. */
-    findMore: (() -> Unit)? = null,
 ) {
     var sort by rememberSaveable(card.person.id) { mutableIntStateOf(0) }
     var withMe by rememberSaveable(card.person.id) { mutableStateOf(false) }
@@ -498,6 +507,8 @@ fun PersonScreen(
     val pinch = rememberPinchFeedback()
     val isMe = card.person.id == state.meId && state.meConfirmed
     val name = if (isMe) "You" else card.person.name
+    val settled = isMe || card.person.named
+    val away = card.person.hidden || card.person.kind != null
     val grid = rememberLazyGridState()
     val scheme = MaterialTheme.colorScheme
     GlassScaffold(
@@ -509,7 +520,33 @@ fun PersonScreen(
                 scrolledUnder = grid.scrolledUnder(),
                 showTitle = grid.scrolledPast(0, contentPadding.calculateTopPadding() + TopBarHeight),
                 navigation = back,
-                actions = { TopBarAction(Icons.Outlined.Edit, "Rename") { renaming = true } },
+                actions = {
+                    TopBarAction(Icons.Outlined.Edit, "Rename") { renaming = true }
+                    // Seldom needed once it is clear who this is.
+                    if (settled)
+                        Box {
+                            var menu by remember { mutableStateOf(false) }
+                            TopBarAction(Icons.Outlined.MoreVert, "More") { menu = true }
+                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                @Composable
+                                fun entry(text: String, action: () -> Unit) =
+                                    DropdownMenuItem(
+                                        text = { Text(text) },
+                                        onClick = {
+                                            menu = false
+                                            action()
+                                        },
+                                    )
+                                if (!isMe) entry("This is me", setMe)
+                                entry("Same as…") { merging = true }
+                                if (!away) {
+                                    entry("Statue or artwork") { mark(app.selects.mobile.faces.Person.ART) }
+                                    entry("Stranger") { mark(app.selects.mobile.faces.Person.STRANGER) }
+                                    entry("Hide", hide)
+                                }
+                            }
+                        }
+                },
             )
         },
     ) { inner ->
@@ -528,15 +565,22 @@ fun PersonScreen(
                     Column(Modifier.weight(1f).padding(start = Space.m)) {
                         Text(name, style = Selects.type.headlineMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("%,d photos".format(photos.size), style = Selects.type.numeric(Selects.type.bodyMedium), color = scheme.onSurfaceVariant, maxLines = 1)
+                        val alone = !isMe && only > 0
+                        val flips = photos.size >= app.selects.mobile.Flipbook.FEWEST && card.person.kind == null
+                        if (alone || flips)
+                            FlowRow(Modifier.padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                                if (flips) SelectsButton("Flipbook", openFlipbook, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                                if (alone) SelectsButton("Only them", openOnly, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                            }
                     }
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }, key = "actions") {
                 Column(Modifier.padding(bottom = Space.s)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), modifier = Modifier.padding(top = Space.m)) {
-                        if (!isMe) SelectsButton("This is me", setMe, kind = ButtonKind.Secondary, size = ButtonSize.S)
-                        SelectsButton("Same as…", { merging = true }, kind = ButtonKind.Secondary, size = ButtonSize.S)
-                        if (card.person.hidden || card.person.kind != null) SelectsButton("Show again", show, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                    if (!settled || away) Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), modifier = Modifier.padding(top = Space.m)) {
+                        if (!settled) SelectsButton("This is me", setMe, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                        if (!settled) SelectsButton("Same as…", { merging = true }, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                        if (away) SelectsButton("Show again", show, kind = ButtonKind.Secondary, size = ButtonSize.S)
                         else
                             Box {
                                 var menu by remember { mutableStateOf(false) }
@@ -578,30 +622,6 @@ fun PersonScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = Space.s),
-                        )
-                    if (findMore != null && (isMe || card.person.named) && card.person.kind == null && !card.person.hidden)
-                        ListRow(
-                            if (isMe) "Find more of you" else "Find more of ${card.person.name}",
-                            Modifier.bleed().padding(top = Space.xs),
-                            subtitle = "Shows all similar faces",
-                            leading = { RowIcon(Icons.Outlined.Face) },
-                            onClick = findMore,
-                        )
-                    if (!isMe && only > 0)
-                        ListRow(
-                            "Only ${card.person.name}",
-                            Modifier.bleed().padding(top = Space.xs),
-                            subtitle = "%,d photos with nobody else".format(only),
-                            leading = { RowIcon(Icons.Outlined.Person) },
-                            onClick = openOnly,
-                        )
-                    if (photos.size >= app.selects.mobile.Flipbook.FEWEST && card.person.kind == null)
-                        ListRow(
-                            "Flipbook",
-                            Modifier.bleed(),
-                            subtitle = if (isMe) "A video of your face over time" else "A video of their face over time",
-                            leading = { RowIcon(Icons.Outlined.PlayCircle) },
-                            onClick = openFlipbook,
                         )
                     Row(Modifier.fillMaxWidth().padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
                         SegmentedControl(listOf("By date", "Best first"), sort, { sort = it }, Modifier.weight(1f))

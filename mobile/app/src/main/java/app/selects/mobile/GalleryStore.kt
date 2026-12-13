@@ -409,6 +409,23 @@ class PhotoStore(context: Context) : Store(context, "selects.db", 7) {
         )
     }
 
+    /** Id, uri and right shape of photos whose stored shape is not the one in [shapes] (by uri). */
+    fun wrongShapes(shapes: Map<String, Double>): List<Triple<Long, String, Double>> =
+        readableDatabase.rawQuery("SELECT id,uri,aspect FROM photos WHERE present=1 AND source='gallery' AND aspect>0 AND status='ready'", null).use { c ->
+            val list = ArrayList<Triple<Long, String, Double>>()
+            while (c.moveToNext()) shapes[c.getString(1)]?.let { if (kotlin.math.abs(c.getDouble(2) / it - 1) > 0.03) list += Triple(c.getLong(0), c.getString(1), it) }
+            list
+        }
+
+    /** Gives [photos] the right shape. What was judged by the other one is read again. */
+    fun rightShapes(photos: List<Triple<Long, String, Double>>) = transaction {
+        photos.forEach { (id, _, aspect) ->
+            writableDatabase.execSQL("UPDATE photos SET aspect=?,status='queued' WHERE id=?", arrayOf<Any>(aspect, id))
+            app.selects.mobile.ml.SmartsStore.forget(writableDatabase, id)
+            LookStore.forget(writableDatabase, id)
+        }
+    }
+
     fun hashCandidates(): List<Photo> =
         query(
             """WHERE present=1 AND source='gallery' AND status='ready'

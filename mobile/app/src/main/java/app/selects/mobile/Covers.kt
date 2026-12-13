@@ -19,6 +19,28 @@ object Covers {
     private const val LEAN = 2.0
     private const val STEEP = 5.5
 
+    /**
+     * The best picture of 95 in 100 days out is more beautiful than this (SigLIP's aesthetic score,
+     * 1 to 10; the middle of 18,000 photos is 4.8). A trip without one has nothing fit for a cover.
+     */
+    private const val FINE = 5.1f
+    private const val CLEARLY = 0.25f
+
+    /**
+     * [covers] with a view from the [way] there in front, when the trip itself has no fine picture: the
+     * clouds from the plane stand for two days of errands better than the best of their photos.
+     */
+    fun withView(covers: List<Photo>, way: List<Photo>, signals: Map<Long, PhotoSignals>): List<Photo> {
+        fun beauty(p: Photo) = signals[p.id]?.aesthetic ?: 0f
+        val top = covers.firstOrNull()?.let(::beauty) ?: 0f
+        // Not judged yet, or good enough.
+        if (covers.isNotEmpty() && (top <= 0f || covers.maxOf(::beauty) >= FINE)) return covers
+        val view =
+            way.filter { p -> signals[p.id]?.let { s -> maxOf(s.tags["landscape"] ?: 0f, s.tags["city"] ?: 0f) >= 0.3f && !s.notATripPhoto && !Selection.soft(p, s) } == true && p.decision != "reject" && beauty(p) >= maxOf(FINE, top + CLEARLY) }
+                .maxByOrNull(::beauty) ?: return covers
+        return listOf(view) + covers
+    }
+
     fun rank(best: List<Verdict>, signals: Map<Long, PhotoSignals>, tilt: Map<Long, Double> = emptyMap()): List<Photo> {
         if (best.isEmpty()) return emptyList()
         val sig = best.map { signals[it.photo.id] }

@@ -104,7 +104,7 @@ fun OnlyThemScreen(
             }
         },
     ) {
-        intro("Photos that show only $name. Send them, then clear them.")
+        intro(if (photos.isEmpty()) null else "Photos that show only $name. Send them, then clear them.")
         if (photos.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.Person, "No photos", "Photos that show only $name are listed here.") }
             return@PushedPage

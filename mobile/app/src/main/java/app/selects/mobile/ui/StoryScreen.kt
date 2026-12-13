@@ -495,7 +495,7 @@ fun StoryScreen(
             val shown = slides
             if (shown != null && shown.isEmpty())
                 item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
-                    EmptyState(Icons.Outlined.Slideshow, "No frames yet", "This trip has no photos to use.", Modifier.bleed())
+                    EmptyState(Icons.Outlined.Slideshow, "No frames yet", "This trip has no photos to use.", Modifier.bleed(), page = false)
                 }
             else
                 items(shown?.size ?: count, key = { "frame$it" }) { i ->

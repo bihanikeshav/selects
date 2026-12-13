@@ -252,20 +252,20 @@ class OldAndroidTest {
                 val uri = insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "flip-${System.nanoTime()}.jpg", "image/jpeg", "DCIM/Camera/", taken, bytes)
                 val photo = shown(MediaEntry(uri.toString(), "f$i", taken, "Camera", "", 1, 0)).copy(id = i + 1L)
                 photo to app.selects.mobile.faces.Face(i + 1L, i + 1L, x / 1200, y / 900, side / 1200, side / 900, 0.9f, 150, 0f, 0f, null, 7)
-            }.let { made -> Flipbook.pages(made.map { it.first }, made.associate { (p, f) -> p.id to listOf(f) }, 7) }
+            }.let { made -> Flipbook.book(made.map { it.first }, made.associate { (p, f) -> p.id to listOf(f) }, 7).pages() }
         assertEquals(10, pages.size)
-        val saved = Flipbook.make(context, pages, "Old Android flipbook") {}
+        val saved = Flipbook.make(context, pages, Flipbook.SPEED, "Old Android flipbook") {}
         assertNotNull("made and saved", saved)
         val info = VideoCheck.info(context, saved.toString())!!
         assertEquals(1080L * 1920, info.width.toLong() * info.height)
-        assertEquals(Flipbook.lengthMs(10) / 1000.0, info.durationUs / 1_000_000.0, 0.3)
+        assertEquals(Flipbook.lengthMs(10, Flipbook.SPEED) / 1000.0, info.durationUs / 1_000_000.0, 0.3)
         val retriever = android.media.MediaMetadataRetriever()
         retriever.setDataSource(context, saved)
         listOf(0, 4, 9).forEach { i ->
             val frame =
                 (0 until 4).firstNotNullOfOrNull { tries ->
                     Thread.sleep(tries * 3_000L)
-                    retriever.getFrameAtTime((i * Flipbook.PAGE_MS + 100) * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+                    retriever.getFrameAtTime((i * Flipbook.pageMs(Flipbook.SPEED) + 100) * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
                 }
             assertNotNull("frame $i", frame)
             File(context.getExternalFilesDir(null), "reel-flip$i.png").outputStream().use { frame!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -275,6 +275,13 @@ class OldAndroidTest {
             assertTrue("same size in $i", red(540, 768 - 215) && red(540, 768 + 215) && !red(540, 768 - 290) && !red(540, 768 + 290))
         }
         retriever.release()
+        // The most pages at the highest speed, and a few at the lowest.
+        for ((count, speed) in listOf(Flipbook.LIMIT to Flipbook.SPEEDS.last(), 3 to Flipbook.SPEEDS.first())) {
+            val many = List(count) { pages[it % pages.size] }
+            val other = Flipbook.make(context, many, speed, "Old Android flipbook") {}
+            assertNotNull("$count photos, $speed a second", other)
+            assertEquals("$count photos, $speed a second", Flipbook.lengthMs(count, speed) / 1000.0, VideoCheck.info(context, other.toString())!!.durationUs / 1_000_000.0, 0.8)
+        }
     }
 
     /** A photo, a clip and another photo in one video, with coloured bars around the wide clip. */

@@ -360,6 +360,7 @@ fun TripScreen(
                         }
                     }
                 }
+            }
             // Airports and the city the flight left from: here to find, never in Best or on the cover.
             val way = album.group.onTheWay
             if (way.isNotEmpty() && place == null) {
@@ -373,7 +374,6 @@ fun TripScreen(
                     }
                 }
             }
-        }
         }
     }
     if (sharing)
