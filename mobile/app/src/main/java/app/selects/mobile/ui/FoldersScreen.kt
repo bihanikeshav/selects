@@ -20,7 +20,7 @@ import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassScaffold
 import app.selects.mobile.ui.design.GlassTopBar
 import app.selects.mobile.ui.design.LargeTitle
-import app.selects.mobile.ui.design.intro
+import app.selects.mobile.ui.design.head
 import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.RowThumb
 import app.selects.mobile.ui.design.SectionHeader
@@ -41,6 +41,7 @@ fun FoldersScreen(
     val topInset = contentPadding.calculateTopPadding()
     GlassScaffold(
         contentPadding,
+        largeTitle = true,
         topBar = {
             GlassTopBar(
                 "Folders",
@@ -54,7 +55,7 @@ fun FoldersScreen(
         Box(Modifier.fillMaxSize()) {
             LazyColumn(state = list, contentPadding = inner, modifier = Modifier.fillMaxSize()) {
                 item(key = "title") { LargeTitle("Folders") }
-                intro("Albums use the folders you choose. Clean up checks all folders.")
+                if (folders.isNotEmpty()) head("%,d of %,d".format(on.size, folders.size), "folders make your albums. Clean up checks all of them.")
                 if (on.isNotEmpty()) {
                     item(key = "on") { SectionHeader("In your albums", count = on.size, top = Space.l) }
                     items(on, key = { it.id }) { FolderRow(it, toggle) }

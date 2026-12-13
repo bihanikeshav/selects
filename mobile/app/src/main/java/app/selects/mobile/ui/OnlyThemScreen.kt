@@ -1,5 +1,6 @@
 package app.selects.mobile.ui
 
+import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
 import android.content.ClipData
 import android.content.Context
@@ -37,7 +38,7 @@ import app.selects.mobile.ui.design.PhotoTile
 import app.selects.mobile.ui.design.SectionHeader
 import app.selects.mobile.ui.design.SelectsButton
 import app.selects.mobile.ui.design.PushedPage
-import app.selects.mobile.ui.design.intro
+import app.selects.mobile.ui.design.head
 import app.selects.mobile.ui.design.tileRows
 import app.selects.mobile.ui.design.SheetText
 import app.selects.mobile.ui.design.SheetButtons
@@ -97,18 +98,12 @@ fun OnlyThemScreen(
                     }
                 }
             },
-        head = {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xxs), verticalAlignment = Alignment.CenterVertically) {
-                FaceAvatar(card.cover, card.face, Space.xxl)
-                Text("Only $name", style = Selects.type.headlineMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = Space.s))
-            }
-        },
     ) {
-        intro(if (photos.isEmpty()) null else "Photos that show only $name. Send them, then clear them.")
         if (photos.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.Person, "No photos", "Photos that show only $name are listed here.") }
             return@PushedPage
         }
+        head("%,d photo%s".format(photos.size, if (photos.size == 1) "" else "s"), "with nobody but $name. Send them, then clear them.") { FaceAvatar(card.cover, card.face, 64.dp) }
         item(key = "status") {
             // What to do next, in one line that never changes height.
             Text(
@@ -128,7 +123,7 @@ fun OnlyThemScreen(
         item(key = "head") {
             SectionHeader(
                 "Photos",
-                meta = if (chosen.isEmpty()) "%,d".format(photos.size) else "%,d of %,d · %s".format(chosen.size, photos.size, formatBytes(bytes)),
+                meta = if (chosen.isEmpty()) null else "%,d of %,d · %s".format(chosen.size, photos.size, formatBytes(bytes)),
                 action = if (all) "Select none" else "Select all",
                 onAction = { picked = if (all) emptySet() else photos.map { it.id }.toSet() },
                 top = Space.l,

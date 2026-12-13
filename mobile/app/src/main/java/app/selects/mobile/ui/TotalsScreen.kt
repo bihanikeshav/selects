@@ -1,15 +1,10 @@
 package app.selects.mobile.ui
 
-import androidx.compose.foundation.layout.Column
+import app.selects.mobile.ui.design.head
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import app.selects.mobile.GroupKind
 import app.selects.mobile.Saved
 import app.selects.mobile.UiState
@@ -36,7 +31,6 @@ private fun Saved.Kind.title() =
 @Composable
 fun TotalsScreen(state: UiState, contentPadding: PaddingValues, back: () -> Unit) {
     val totals = state.totals
-    val scheme = MaterialTheme.colorScheme
     val trips = remember(state.albums) { state.albums.filter { it.group.kind == GroupKind.TRIP } }
     val days =
         remember(trips) {
@@ -45,24 +39,10 @@ fun TotalsScreen(state: UiState, contentPadding: PaddingValues, back: () -> Unit
         }
     val waiting = state.space.cleared.sumOf { it.bytes }
     PushedPage("Your totals", contentPadding, back) {
-        item(key = "freed") {
-            Column(Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.m)) {
-                Text(formatBytes(totals.bytes), style = Selects.type.numericDisplay, color = scheme.onSurface, maxLines = 1)
-                Text(
-                    "freed. %,d photos and videos.".format(totals.items),
-                    style = Selects.type.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Space.xxs),
-                )
-                if (waiting > 0)
-                    Text(
-                        "%s is in the trash and still uses space.".format(formatBytes(waiting)),
-                        style = Selects.type.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = Space.xxs),
-                    )
-            }
-        }
+        head(
+            formatBytes(totals.bytes),
+            "freed from %,d photos and videos.".format(totals.items) + if (waiting > 0) " %s more is in the trash.".format(formatBytes(waiting)) else "",
+        )
         item(key = "space-head") { SectionHeader("Space freed") }
         total("This month", null, formatBytes(totals.thisMonth))
         Saved.Kind.entries.forEach { kind -> totals.parts[kind]?.let { total(kind.title(), "%,d so far".format(it.items), formatBytes(it.bytes)) } }

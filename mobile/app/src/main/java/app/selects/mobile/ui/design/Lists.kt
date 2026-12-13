@@ -232,6 +232,29 @@ fun LazyListScope.intro(text: String?) {
 }
 
 /**
+ * What a page holds, right under its title: [figure] in the large type Clean up uses, and [text]
+ * going on from it in one sentence or two. [end] is a face or a photo beside it.
+ */
+@Composable
+fun PageHead(figure: String, text: String, modifier: Modifier = Modifier, end: (@Composable () -> Unit)? = null) {
+    Row(modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.s), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(figure, style = Selects.type.numericDisplay, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text,
+                style = Selects.type.bodyMedium.copy(lineBreak = LineBreak.Heading),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Space.xxs),
+            )
+        }
+        if (end != null) Box(Modifier.padding(start = Space.m)) { end() }
+    }
+}
+
+/** [PageHead] as the list item after the title. */
+fun LazyListScope.head(figure: String, text: String, end: (@Composable () -> Unit)? = null) = item(key = "intro") { PageHead(figure, text, end = end) }
+
+/**
  * Lets a full-span item of a gutter-inset grid (title, section header, list row, carousel) reach
  * the screen edges, so design components keep their own 20dp gutter inside it.
  */

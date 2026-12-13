@@ -17,6 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableFloatStateOf
@@ -157,6 +158,7 @@ fun GlassTopBar(
                 ((collapse.scrolled - start) / Space.m.toPx()).coerceIn(0f, 1f)
             }
     val discs = if (overPhoto) 1f - glassAlpha else 0f
+    var actionsWidth by remember { mutableIntStateOf(0) }
     Box(modifier.fillMaxWidth()) {
         Box(Modifier.matchParentSize().glass(RectangleShape, glassAlpha, shadow = false, bottomEdgeOnly = true))
         BoxWithConstraints(Modifier.fillMaxWidth().padding(top = topInset).height(TopBarHeight)) {
@@ -170,11 +172,11 @@ fun GlassTopBar(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 104.dp).graphicsLayer { alpha = titleAlpha },
                 )
-            else CollapsingTitle(collapse, topInset, maxWidth, navigation != null)
+            else CollapsingTitle(collapse, topInset, maxWidth, navigation != null, actionsWidth)
             CompositionLocalProvider(LocalBarDiscs provides discs) {
                 if (navigation != null)
                     Row(Modifier.align(Alignment.CenterStart).padding(start = Space.xs)) { TopBarAction(navigationIcon, navigationLabel, navigation) }
-                Row(Modifier.align(Alignment.CenterEnd).padding(end = Space.xs), horizontalArrangement = Arrangement.spacedBy(0.dp), content = actions)
+                Row(Modifier.align(Alignment.CenterEnd).onSizeChanged { actionsWidth = it.width }.padding(end = Space.xs), horizontalArrangement = Arrangement.spacedBy(0.dp), content = actions)
             }
         }
     }
@@ -190,13 +192,15 @@ internal fun collapseFraction(scrolled: Float, travel: Float, minTravel: Float):
 
 /** The one visible title of a screen with a [LargeTitle]: drawn by the bar, transformed by scroll. */
 @Composable
-private fun BoxScope.CollapsingTitle(collapse: TitleCollapse, topInset: Dp, barWidth: Dp, besideButton: Boolean) {
+private fun BoxScope.CollapsingTitle(collapse: TitleCollapse, topInset: Dp, barWidth: Dp, besideButton: Boolean, actionsWidth: Int) {
     val density = LocalDensity.current
     val line = lineHeight(Selects.type.headlineMedium)
     val small = Motion.CollapsedTitleScale
     // Docked, the title must clear two 48dp buttons on each side: cap its width so it fits at 20sp.
     val maxWidth = minOf(barWidth - Space.Gutter * 2, (barWidth - 104.dp * 2) / small)
     var width by remember { mutableIntStateOf(0) }
+    // Level with the buttons, a title too long for the room beside them (or in large type) is set smaller, never cut.
+    val inRow = with(density) { collapse.restTop + Space.xxs.toPx() + line.toPx() / 2 - (topInset + TopBarHeight / 2).toPx() < 1.dp.toPx() }
     Text(
         collapse.text,
         style = Selects.type.headlineMedium,
@@ -205,7 +209,7 @@ private fun BoxScope.CollapsingTitle(collapse: TitleCollapse, topInset: Dp, barW
         overflow = TextOverflow.Ellipsis,
         modifier =
             Modifier.align(Alignment.CenterStart)
-                .widthIn(max = maxWidth)
+                .then(if (inRow) Modifier.wrapContentWidth(Alignment.Start, unbounded = true) else Modifier.widthIn(max = maxWidth))
                 .onSizeChanged { width = it.width }
                 .clearAndSetSemantics {}
                 .graphicsLayer {
@@ -213,13 +217,14 @@ private fun BoxScope.CollapsingTitle(collapse: TitleCollapse, topInset: Dp, barW
                         // Where the title's centre line rests, relative to the row's centre line.
                         val rest = collapse.restTop + Space.xxs.toPx() + line.toPx() / 2 - (topInset + TopBarHeight / 2).toPx()
                         val f = collapseFraction(collapse.scrolled, rest, 40.dp.toPx())
-                        val scale = 1f + (small - 1f) * f
+                        val room = barWidth.toPx() - (if (besideButton) 60.dp else Space.Gutter).toPx() - maxOf(Space.Gutter.toPx(), actionsWidth.toFloat())
+                        val fit = if (inRow && width > room) (room / width).coerceAtLeast(0.5f) else 1f
+                        val scale = fit * (1f + (small - 1f) * f)
                         transformOrigin = TransformOrigin(0f, 0.5f)
                         scaleX = scale
                         scaleY = scale
                         // A tab root's title already sits in the bar's row: it only shrinks, in place,
                         // and makes room when a button (Cancel) appears before it.
-                        val inRow = rest < 1.dp.toPx()
                         val startX = (if (inRow && besideButton) 60.dp else Space.Gutter).toPx()
                         val centreX = if (inRow) startX else (barWidth.toPx() - width * scale) / 2
                         translationX = startX + (centreX - startX) * f
@@ -426,7 +431,7 @@ fun GlassScaffold(
     /** Hero screens draw their first item under the status bar and the top bar. */
     contentUnderTopBar: Boolean = false,
     actionBar: (@Composable () -> Unit)? = null,
-    /** A tab root: its [LargeTitle] shares the top bar's row, level with the buttons. */
+    /** The [LargeTitle] shares the top bar's row, level with the buttons: tabs, and pages with Back. */
     largeTitle: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
@@ -546,9 +551,9 @@ fun SheetButtons(cancel: String, onCancel: () -> Unit, confirm: String, enabled:
 }
 
 /**
- * A pushed page that is one list: a [GlassTopBar] with Back (its small title fades in once the
- * large one has gone under the bar), the [LargeTitle], then [content]. [head] replaces the large
- * title (e.g. with a face). [actionBar] floats at the bottom in place of the tab bar.
+ * A pushed page that is one list: Back and the [LargeTitle] share the bar's row, as on the tabs,
+ * then [content], which starts with a [PageHead] where the page holds something to count.
+ * [actionBar] floats at the bottom in place of the tab bar.
  */
 @Composable
 fun PushedPage(
@@ -559,7 +564,6 @@ fun PushedPage(
     list: LazyListState = rememberLazyListState(),
     actionBar: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
-    head: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val topInset = contentPadding.calculateTopPadding()
@@ -576,9 +580,10 @@ fun PushedPage(
             )
         },
         actionBar = actionBar,
+        largeTitle = true,
     ) { inner ->
         LazyColumn(state = list, contentPadding = inner, modifier = modifier.fillMaxSize()) {
-            item(key = "title") { head?.invoke() ?: LargeTitle(title) }
+            item(key = "title") { LargeTitle(title) }
             content()
         }
     }

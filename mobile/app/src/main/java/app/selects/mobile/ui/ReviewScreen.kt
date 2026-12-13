@@ -57,6 +57,7 @@ import app.selects.mobile.ui.design.TopBarHeight
 import app.selects.mobile.ui.design.bleed
 import app.selects.mobile.ui.design.largeTitleHeight
 import app.selects.mobile.ui.design.rememberTick
+import app.selects.mobile.ui.design.PageHead
 import app.selects.mobile.ui.design.scrolledPast
 import app.selects.mobile.ui.design.scrolledUnder
 
@@ -195,6 +196,7 @@ fun RejectedScreen(
     val topInset = contentPadding.calculateTopPadding()
     GlassScaffold(
         contentPadding,
+        largeTitle = true,
         topBar = {
             GlassTopBar(
                 "Weak ones",
@@ -240,14 +242,7 @@ fun RejectedScreen(
             item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
                 Column(Modifier.padding(bottom = Space.xs)) {
                     LargeTitle("Weak ones", Modifier.bleed())
-                    Text(
-                        "Marked for trash. Tap the circle to keep one.",
-                        style = Selects.type.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = Space.xxs),
-                    )
+                    PageHead("%,d photo%s".format(doomed.size, if (doomed.size == 1) "" else "s"), "going to the trash. Tap the circle to keep one.", Modifier.bleed())
                 }
             }
             itemsIndexed(rejected, key = { _, v -> v.photo.id }) { i, v ->
