@@ -29,7 +29,7 @@ class LookStore(private val photos: PhotoStore) {
     }
 
     /** Photos in [folders] not measured yet, changed since, or measured before their faces were known. Newest first. */
-    fun missing(folders: Set<String>, facesKnown: (Collection<Long>) -> Set<Long>): List<LookTask> {
+    fun missing(folders: Set<String>, facesKnown: (Collection<Long>) -> Map<Long, Long>): List<LookTask> {
         if (folders.isEmpty()) return emptyList()
         val fresh = ArrayList<LookTask>()
         val faceless = ArrayList<LookTask>()
@@ -48,7 +48,7 @@ class LookStore(private val photos: PhotoStore) {
             }
         if (faceless.isEmpty()) return fresh
         val known = facesKnown(faceless.map { it.id })
-        return fresh + faceless.filter { it.id in known }
+        return fresh + faceless.filter { known[it.id] == it.modified }
     }
 
     fun save(rows: Collection<LookRow>) {
@@ -83,6 +83,11 @@ class LookStore(private val photos: PhotoStore) {
     }
 
     companion object {
+        /** The file changed: what was measured no longer holds. */
+        fun forget(db: SQLiteDatabase, id: Long) {
+            db.delete("looks", "photo_id=?", arrayOf(id.toString()))
+        }
+
         fun createTable(db: SQLiteDatabase) {
             db.execSQL(
                 """CREATE TABLE IF NOT EXISTS looks (photo_id INTEGER PRIMARY KEY,version INTEGER NOT NULL,modified INTEGER NOT NULL,

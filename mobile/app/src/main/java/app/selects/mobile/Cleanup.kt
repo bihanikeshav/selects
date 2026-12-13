@@ -264,7 +264,7 @@ object Cleanup {
                     AlbumSources.classify(it) == AlbumSource.PERSONAL &&
                     tagsOf(it.id).let { tags ->
                         // Not read yet: only frames with next to nothing in them (fog has a little).
-                        if (looks[it.id]?.let { l -> l.face != null && LookNotes.faceBlurred(l) } == true) true
+                        if (looks[it.id]?.let { l -> l.mainFace != null && LookNotes.faceBlurred(l) } == true) true
                         else if (tags == null) (it.detail ?: 1.0) < 0.00004 else !smoothOnPurpose(it, tags)
                     }
             }

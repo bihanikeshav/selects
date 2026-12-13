@@ -23,9 +23,13 @@ data class Look(
     val faceArea: Float = 0f,
     val others: Float? = null,
 ) {
+    /** Focus of the main face, when it is large enough to matter. */
+    val mainFace: Float?
+        get() = face?.takeIf { faceArea >= FACE_AREA }
+
     /** The part that matters is sharp, whatever the rest of the picture does. */
     val subjectSharp: Boolean
-        get() = if (face != null && faceArea >= FACE_AREA) face >= (if (motion >= SHAKEN) SHARP_SHAKEN else SHARP) else focus >= SHARP && motion < MOVED
+        get() = mainFace?.let { it >= (if (motion >= SHAKEN) SHARP_SHAKEN else SHARP) } ?: (focus >= SHARP && motion < MOVED)
 
     companion object {
         /** Bump to measure every photo again. */

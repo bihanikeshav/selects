@@ -619,7 +619,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         // What each trip's photos show and who is in them: bursts are found by it.
         val seen = HashMap<Long, PhotoSignals>().also { map -> mutable.value.culls.values.forEach { map += it.signals } }
         val looks = withContext(Dispatchers.IO) { looksOf(gallery).mapNotNull { (id, r) -> r.look?.let { id to it } }.toMap() }
-        val key = (((((((gallery.hashCode() * 31 + tracked.size) * 31 + tags.size) * 31 + spared.ids.size) * 31 + texts.size) * 31 + protected.hashCode()) * 31 + seen.size) * 31 + settled.hashCode()) * 31 + looks.size
+        val key = (((((((gallery.hashCode() * 31 + tracked.size) * 31 + tags.size) * 31 + spared.ids.size) * 31 + texts.size) * 31 + protected.hashCode()) * 31 + seen.size) * 31 + settled.hashCode()) * 31 + looks.hashCode()
         if (key == cleanupKey) {
             mutable.update { it.copy(cleanupUpdating = false) }
             return

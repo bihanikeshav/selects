@@ -61,14 +61,14 @@ object LookNotes {
 
     /** The main face is blurred, and nobody else in the photo is sharp. */
     fun faceBlurred(look: Look): Boolean =
-        look.face != null && look.faceArea >= Look.FACE_AREA && look.face < FACE_BLURRED && (look.others ?: 0f) < Look.SHARP
+        (look.mainFace ?: 1f) < FACE_BLURRED && (look.others ?: 0f) < Look.SHARP
 
     /** Why this photo is certainly blurred, or null. */
     fun blur(look: Look): String? =
         when {
             faceBlurred(look) -> "Face is blurred"
             look.motion >= Look.SHAKEN && !look.subjectSharp -> "Motion blur"
-            look.face == null && look.focus < 0.12f -> "Blurred"
+            look.mainFace == null && look.focus < 0.12f -> "Blurred"
             else -> null
         }
 
@@ -77,7 +77,7 @@ object LookNotes {
         val type = type(s)
         if (type != PhotoType.OTHER) out += LookNote("Type", type.label, null)
         if (look != null) {
-            val face = look.face.takeIf { look.faceArea >= Look.FACE_AREA }
+            val face = look.mainFace
             val several = (s?.faceList?.count { it.px >= Roles.COUNT_PX } ?: 1) > 1
             val who = if (several) "Main face" else "Face"
             out +=

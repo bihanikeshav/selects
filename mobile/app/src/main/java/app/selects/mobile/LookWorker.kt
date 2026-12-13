@@ -34,7 +34,7 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             PhotoStore(context).use { store ->
                 FaceStore(context).use { faces ->
                     val looks = LookStore(store)
-                    val todo = looks.missing(Folders.tracked(context) ?: Folders.defaults(store.catalog())) { faces.doneAmong(it) }
+                    val todo = looks.missing(Folders.tracked(context) ?: Folders.defaults(store.catalog())) { faces.readVersions(it) }
                     if (todo.isEmpty()) return@withContext Result.success()
                     val title = "Checking focus and light"
                     val foreground =
@@ -55,9 +55,15 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                 if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
                                 // One at a time while the app is on the screen.
                                 val some = todo.subList(done, minOf(todo.size, done + if (Gentle.appVisible(context)) 1 else THREADS * 4))
-                                val known = faces.doneAmong(some.map { it.id })
+                                val known = faces.readVersions(some.map { it.id })
                                 val boxes = faces.faces(some.map { it.id })
-                                looks.save(coroutineScope { some.map { t -> async(threads) { measure(context, t, boxes[t.id].orEmpty(), t.id in known) } }.awaitAll() })
+                                looks.save(coroutineScope { some.map { t -> 
+                                    async(threads) {
+                                        // Faces found in an older version of the file are somewhere else now.
+                                        val current = known[t.id] == t.modified
+                                        measure(context, t, if (current) boxes[t.id].orEmpty() else emptyList(), current)
+                                    }
+                                 }.awaitAll() })
                                 done += some.size
                                 if (foreground && (done / 20 != (done - some.size) / 20 || done == todo.size)) setForeground(Work.progress(context, title, done, todo.size, Work.LOOK_NOTIFICATION))
                             }
@@ -80,7 +86,8 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(
                     WORK,
-                    ExistingWorkPolicy.KEEP,
+                    // Photos found while a pass runs get a pass of their own after it.
+                    ExistingWorkPolicy.APPEND_OR_REPLACE,
                     OneTimeWorkRequestBuilder<LookWorker>().setConstraints(Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()).build(),
                 )
         }

@@ -605,8 +605,8 @@ object Culling {
         fun blur(reason: String, severe: Boolean) = Failure(FailureKind.BLUR, severe, reason, "$reason. Only photo of this moment.")
         if (LookNotes.faceBlurred(look.copy(face = look.face?.div(strict)))) return blur("Face is blurred", look.face!! < 0.12f * strict && (quality == null || quality < 0.5))
         if (look.motion * strict >= Look.SHAKEN && !look.subjectSharp && !(keepMotionBlur && Roles.art(s) >= 0.5)) return blur("Motion blur", poor)
-        if (look.face == null && look.focus < LookNotes.BLURRED * strict && (quality == null || quality < 0.5)) return blur(if (poor || look.focus < 0.1f) "Very blurry" else "Blurry", poor || (quality == null && look.focus < 0.1f))
-        if (poor && !(look.face != null && look.subjectSharp)) return blur(if (quality!! < limit * 0.6) "Very blurry" else "Blurry", quality < limit * 0.6)
+        if (look.mainFace == null && look.focus < LookNotes.BLURRED * strict && (quality == null || quality < 0.5)) return blur(if (poor || look.focus < 0.1f) "Very blurry" else "Blurry", poor || (quality == null && look.focus < 0.1f))
+        if (poor && !(look.mainFace != null && look.subjectSharp)) return blur(if (quality!! < limit * 0.6) "Very blurry" else "Blurry", quality < limit * 0.6)
         // A photo can be dark or bright on purpose: the owner decides.
         // Without tags a night photo cannot be told from a dark one.
         if (s.tags.isNotEmpty() || look.over > look.under) LookNotes.light(look, type, LookNotes.OFF / strict.coerceAtMost(1.3f))?.let { return Failure(FailureKind.EXPOSURE, false, it, "$it. Only photo of this moment.") }

@@ -190,6 +190,17 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         return result
     }
 
+    /** Of these photos, the ones read with the current pipeline, and the file version that was read. */
+    fun readVersions(photoIds: Collection<Long>): Map<Long, Long> {
+        val result = HashMap<Long, Long>()
+        photoIds.distinct().chunked(900).forEach { chunk ->
+            readableDatabase
+                .rawQuery("SELECT photo_id,modified FROM done WHERE version>=$VERSION AND photo_id IN (${chunk.joinToString(",")})", null)
+                .use { c -> while (c.moveToNext()) result[c.getLong(0)] = c.getLong(1) }
+        }
+        return result
+    }
+
     /** Which of these photos were read with the current pipeline. */
     fun doneAmong(photoIds: Collection<Long>, version: Int = VERSION): Set<Long> {
         val result = HashSet<Long>()

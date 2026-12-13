@@ -106,10 +106,15 @@
     {"chip": "tensor-g1", "phone": "Pixel 6", "on": "gpu", "ms": 37.6},
     {"chip": "tensor-g1", "phone": "Pixel 6", "on": "cpu", "ms": 93.2},
     {"chip": "tensor-g3", "phone": "Pixel 8", "on": "gpu", "failed": true},
-    {"chip": "tensor-g5", "phone": "Pixel 10", "on": "gpu", "failed": true},
-    {"chip": "exynos-1280", "phone": "Galaxy A53", "on": "gpu", "failed": true},
-    {"chip": "exynos-1330", "phone": "Galaxy A14", "on": "gpu", "failed": true},
-    {"chip": "exynos-990", "phone": "Galaxy Note 20", "on": "gpu", "failed": true}
+    {"chip": "tensor-g3", "phone": "Pixel 8", "on": "cpu", "ms": 72.2},
+    {"chip": "tensor-g5", "phone": "Pixel 10", "on": "gpu", "ms": 370.1},
+    {"chip": "tensor-g5", "phone": "Pixel 10", "on": "cpu", "ms": 73.0},
+    {"chip": "exynos-1280", "phone": "Galaxy A53", "on": "gpu", "ms": 71.1},
+    {"chip": "exynos-1280", "phone": "Galaxy A53", "on": "cpu", "ms": 274.0},
+    {"chip": "exynos-1330", "phone": "Galaxy A14", "on": "gpu", "ms": 101.2},
+    {"chip": "exynos-1330", "phone": "Galaxy A14", "on": "cpu", "ms": 229.6},
+    {"chip": "exynos-990", "phone": "Galaxy Note 20", "on": "gpu", "ms": 41.3},
+    {"chip": "exynos-990", "phone": "Galaxy Note 20", "on": "cpu", "ms": 139.8}
   ]},
     {"id": "topiq-quality", "name": "Photo quality", "purpose": "Tells sharp, well-exposed photos from blurry or dark ones", "min_ram_gb": 3, "input": {"kind": "image", "width": 448, "height": 448, "layout": "nchw", "fit": "squash"},
      "builds": [

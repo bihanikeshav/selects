@@ -335,7 +335,10 @@ class PhotoStore(context: Context) : Store(context, "selects.db", 7) {
             }
         return if (old == null) writableDatabase.insertOrThrow("photos", null, values)
         else {
-            if (changed) app.selects.mobile.ml.SmartsStore.forget(writableDatabase, old.id)
+            if (changed) {
+                app.selects.mobile.ml.SmartsStore.forget(writableDatabase, old.id)
+                LookStore.forget(writableDatabase, old.id)
+            }
             writableDatabase.update("photos", values, "id=?", arrayOf(old.id.toString()))
             old.id
         }
