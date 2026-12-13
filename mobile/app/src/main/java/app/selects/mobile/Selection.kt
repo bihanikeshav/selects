@@ -74,9 +74,21 @@ internal object Selection {
 
     /** Raw technical value before ranking: TOPIQ quality, else sharpness from the detail heuristic. */
     internal fun rawTechnical(p: Photo, s: PhotoSignals?): Double {
+        val quality = s?.quality?.toDouble()?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+        s?.look?.let { l -> return measured(l, s).let { if (quality == null) it else (it + quality) / 2 } }
         s?.quality?.toDouble()?.takeIf { it.isFinite() }?.let { return it.coerceIn(0.0, 1.0) }
         p.detail?.takeIf { it.isFinite() }?.let { d -> return (ln(1 + d.coerceAtLeast(0.0) * 1000) / ln(101.0)).coerceIn(0.0, 1.0) }
         return p.score?.let { it / 100.0 } ?: 0.5
+    }
+
+    /** 0..1: focus of what the photo is of, less for shake and for light that is off. What counts depends on the type. */
+    internal fun measured(l: Look, s: PhotoSignals): Double {
+        val face = l.face?.takeIf { l.faceArea >= Look.FACE_AREA }
+        val focus = if (face != null) 0.7 * max(face, (l.others ?: 0f) * 0.8f) + 0.3 * l.focus else l.focus.toDouble()
+        val shake = if (face != null && l.subjectSharp) 0.0 else 0.5 * l.motion
+        val under = if (s.tags.isEmpty() || LookNotes.type(s).darkIsFine) 0.0 else l.under.toDouble()
+        val light = 1 / (1 + exp((max(under, l.over.toDouble()) - 2.0) / 0.35))
+        return (focus * (1 - shake) * (0.6 + 0.4 * light)).coerceIn(0.0, 1.0)
     }
 
     /**
@@ -86,6 +98,10 @@ internal object Selection {
      */
     internal fun soft(p: Photo, s: PhotoSignals?, below: Double = SOFT): Boolean {
         if (s?.subjectSharp == true) return false
+        s?.look?.let { l ->
+            val poor = s.quality?.toDouble()?.let { it.isFinite() && it < below * 0.8 } == true
+            return poor || LookNotes.faceBlurred(l) || (l.motion >= Look.SHAKEN && !l.subjectSharp) || (l.face == null && l.focus < LookNotes.BLURRED && (s.quality ?: 0f) < 0.5f)
+        }
         s?.quality?.toDouble()?.takeIf { it.isFinite() }?.let { return it < below }
         return p.detail?.let { it.isFinite() && it < Strictness.BALANCED.blurDetail } ?: false
     }
@@ -94,6 +110,9 @@ internal object Selection {
     private const val SOFT = 0.30
     /** What is left of a blurred photo's goodness: it is picked only where there is nothing else. */
     private const val BLURRED = 0.35
+
+    /** Face focus from which takes count as equally sharp. */
+    private const val FACE_SHARP = 0.6
 
     /** NaN or infinite (a broken model output) reads as missing. */
     private fun Float?.finite(): Double = this?.toDouble()?.takeIf { it.isFinite() } ?: Double.NaN
@@ -360,9 +379,17 @@ internal object Selection {
      */
     fun rank(group: List<Photo>, model: Model): Ranked {
         val idx = group.map { model.index.getValue(it.id) }
+        // The two scales do not compare, so the measurements count only when every take has them.
+        val measured = idx.all { model.signals[it]?.look != null }
         val sharpRaw = idx.map { i ->
             val p = model.sorted[i]
             val s = model.signals[i]
+            if (measured) {
+                val l = s!!.look!!
+                // A face seen from the side has harder edges than one seen from the front, so past "sharp" more is not better.
+                val focus = l.face?.let { 0.85 * min(1.0, it / FACE_SHARP) + 0.15 * l.focus } ?: (l.focus * (1 + min(0.2, (p.detail ?: 0.0) * 20)))
+                return@map focus * (1 - 0.5 * l.motion)
+            }
             if (s?.subjectSharp == true) Double.MAX_VALUE else p.detail ?: s?.quality?.toDouble() ?: 1.0
         }
         val finite = sharpRaw.filter { it != Double.MAX_VALUE }

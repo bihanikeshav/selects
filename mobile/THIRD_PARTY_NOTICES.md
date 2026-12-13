@@ -16,3 +16,7 @@ The app uses the same typefaces as the Selects website, bundled unmodified under
 
 - [Funnel Display](https://github.com/Dicotype/Funnel), Copyright 2024 The Funnel Project Authors: `app/src/main/res/font/funnel_display.ttf`, license in `app/src/main/assets/FUNNEL-DISPLAY-OFL.txt`.
 - [Bricolage Grotesque](https://github.com/ateliertriay/bricolage), Copyright 2022 The Bricolage Grotesque Project Authors: `app/src/main/res/font/bricolage_grotesque.ttf`, license in `app/src/main/assets/BRICOLAGE-GROTESQUE-OFL.txt`.
+
+# Focus and exposure measuring
+
+The way focus, shake and exposure are measured (`Focus.kt`, `Look.kt`) comes from [Pelli Instant](https://github.com/Synapsr/Pelli-Instant), Copyright (c) 2026 Synapsr, under the MIT License: see `third_party/pelli-instant/LICENSE`.

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.selects.mobile.LookNote
 import app.selects.mobile.Photo
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
@@ -95,7 +98,7 @@ private val StripHeight = 52.dp
  * shrinks into its thumbnail so it is clear which one was open.
  */
 @Composable
-fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, String) -> Unit) {
+fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Photo) -> List<LookNote> = { emptyList() }, decide: (Photo, String) -> Unit) {
     if (photos.isEmpty()) {
         LaunchedEffect(Unit) { back() }
         return
@@ -104,6 +107,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
     var chrome by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var showText by remember { mutableStateOf<String?>(null) }
+    var showNotes by remember { mutableStateOf<List<LookNote>?>(null) }
     val strip = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
     val photo = photos[pager.currentPage.coerceIn(0, photos.lastIndex)]
@@ -137,6 +141,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
             runCatching { app.selects.mobile.TextStore(context).use { it.text(photo.id) } }.getOrNull()?.takeIf { it.isNotBlank() }
         }
     }
+    val about by produceState(emptyList<LookNote>(), photo.id) { value = notes(photo) }
     val haze = rememberGlassState()
     val reduced = rememberReducedMotion()
     val tick = rememberTick()
@@ -169,6 +174,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
                         "%,d of %,d".format(pager.currentPage + 1, photos.size),
                         back,
                         text?.let { t -> { showText = t } },
+                        about.takeIf { it.isNotEmpty() }?.let { a -> { showNotes = a } },
                     )
                 }
                 AnimatedVisibility(
@@ -243,6 +249,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
         }
     }
     showText?.let { t -> TextSheet(t) { showText = null } }
+    showNotes?.let { n -> GlassSheet(onDismiss = { showNotes = null }, title = "Photo check") { NoteRows(n) } }
 }
 
 /**
@@ -251,15 +258,31 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, decide: (Photo, St
  * at the end if it has any.
  */
 @Composable
-private fun TopChrome(title: String, position: String, back: () -> Unit, openText: (() -> Unit)?) {
+private fun TopChrome(title: String, position: String, back: () -> Unit, openText: (() -> Unit)?, openNotes: (() -> Unit)?) {
     Box(Modifier.fillMaxWidth().glass(RectangleShape, shadow = false, bottomEdgeOnly = true).statusBarsPadding().height(TopBarHeight)) {
         Row(Modifier.align(Alignment.CenterStart).padding(start = Space.xs)) { TopBarAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", back) }
-        Column(Modifier.align(Alignment.Center).padding(horizontal = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.Center).padding(horizontal = if (openText != null && openNotes != null) 112.dp else 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = Selects.type.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(position, style = Selects.type.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         // The slot stays when there is no text, so the title never moves between photos.
-        Box(Modifier.align(Alignment.CenterEnd).padding(end = Space.xs).size(48.dp)) { if (openText != null) TopBarAction(Icons.Outlined.Notes, "Text in this photo", openText) }
+        Row(Modifier.align(Alignment.CenterEnd).padding(end = Space.xs)) {
+            if (openText != null) TopBarAction(Icons.Outlined.Notes, "Text in this photo", openText)
+            if (openNotes != null) TopBarAction(Icons.Outlined.Info, "Photo check", openNotes)
+        }
+    }
+}
+
+/** What was measured: a name and a value on each line; a fault is in the stronger colour. */
+@Composable
+internal fun NoteRows(notes: List<LookNote>) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs)) {
+        notes.forEach { n ->
+            Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalAlignment = Alignment.Top) {
+                Text(n.about, style = Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(88.dp))
+                Text(n.text, style = if (n.good == false) Selects.type.titleMedium else Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+            }
+        }
     }
 }
 

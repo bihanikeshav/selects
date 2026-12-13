@@ -446,13 +446,14 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                     }
                     is Route.Viewer -> {
                         val album = state.albums.firstOrNull { it.key == current.key }
-                        Viewer(album?.photos.orEmpty(), current.index, ::pop, model::decide)
+                        Viewer(album?.photos.orEmpty(), current.index, ::pop, model::notes, model::decide)
                     }
                     is Route.Photos ->
                         Viewer(
                             current.ids.mapNotNull { cleanupById[it] ?: photosById[it] ?: model.shown(it) },
                             current.index,
                             ::pop,
+                            model::notes,
                             model::decide,
                         )
                     Route.Models -> ModelsScreen(insets, ::pop)

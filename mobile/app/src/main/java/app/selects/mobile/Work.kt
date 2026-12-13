@@ -34,6 +34,7 @@ object Work {
     const val SMARTS_NOTIFICATION = 3
     const val VIDEO_NOTIFICATION = 4
     const val TEXT_NOTIFICATION = 5
+    const val LOOK_NOTIFICATION = 7
 
     fun scan(context: Context, deep: Boolean = false) {
         WorkManager.getInstance(context)
@@ -81,6 +82,7 @@ object Work {
             cancelUniqueWork(SCAN_WORK)
             cancelUniqueWork(ANALYSIS_WORK)
             cancelUniqueWork(SMARTS_WORK)
+            cancelUniqueWork(LookWorker.WORK)
         }
         context.getSharedPreferences("tasks", 0).edit().putBoolean("paused", true).apply()
     }

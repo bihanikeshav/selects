@@ -161,6 +161,8 @@ object Cleanup {
         tagsOf: (Long) -> Map<String, Float>? = { null },
         /** Never suggested: the phone's favourites, photos in a trip's Best, "never suggest this". */
         protected: Set<Long> = emptySet(),
+        /** Focus and shake as measured, where it was. */
+        looks: Map<Long, Look> = emptyMap(),
     ): List<CleanupGroup> {
         // Old picker/provider URIs can alias a MediaStore original. Conservatively protect matching
         // names
@@ -256,20 +258,20 @@ object Cleanup {
                 it.id !in assigned &&
                     it.id !in keepers &&
                     it.decision != "keep" &&
-                    it.detail != null &&
-                    it.detail < 0.00015 &&
-                    (it.clipped ?: 1.0) < 0.4 &&
+                    // A blurred face shows only in the measurements; a sharp subject is never blurred, however little else is there.
+                    (looks[it.id]?.let { l -> LookNotes.blur(l) != null || (!l.subjectSharp && lowDetail(it)) } ?: lowDetail(it)) &&
                     // Received images (memes, forwards) are soft by nature, not camera blur.
                     AlbumSources.classify(it) == AlbumSource.PERSONAL &&
                     tagsOf(it.id).let { tags ->
                         // Not read yet: only frames with next to nothing in them (fog has a little).
-                        if (tags == null) it.detail < 0.00004 else !smoothOnPurpose(it, tags)
+                        if (looks[it.id]?.let { l -> l.face != null && LookNotes.faceBlurred(l) } == true) true
+                        else if (tags == null) (it.detail ?: 1.0) < 0.00004 else !smoothOnPurpose(it, tags)
                     }
             }
         if (blur.isNotEmpty()) {
             // Detail against this library's own typical photo, so the number means something.
             val typical = typicalDetail(eligible)
-            val why = blur.associate { it.id to lowDetailWhy(it.detail ?: 0.0, typical) }
+            val why = blur.associate { it.id to (looks[it.id]?.let { l -> LookNotes.blur(l) } ?: lowDetailWhy(it.detail ?: 0.0, typical)) }
             result.add(CleanupGroup(LOW_DETAIL, null, blur, why))
             assigned.addAll(blur.map { it.id })
         }
@@ -478,6 +480,8 @@ object Cleanup {
         }
         return true
     }
+
+    private fun lowDetail(p: Photo) = p.detail != null && p.detail < 0.00015 && (p.clipped ?: 1.0) < 0.4
 
     /** The median detail of the library's own camera photos: what "typical" means here. */
     internal fun typicalDetail(photos: List<Photo>): Double {

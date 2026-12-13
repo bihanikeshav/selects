@@ -54,7 +54,10 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             get() = found != null
     }
 
-    override suspend fun doWork(): Result =
+    /** Focus is judged on faces, so it is measured once they are found. */
+    override suspend fun doWork(): Result = find().also { if (it == Result.success()) app.selects.mobile.LookWorker.start(applicationContext) }
+
+    private suspend fun find(): Result =
         withContext(Dispatchers.IO) {
             val context = applicationContext
             if (Work.paused(context)) return@withContext Result.success()
