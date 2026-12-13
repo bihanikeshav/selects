@@ -197,8 +197,9 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     var thumbFaces: List<Detection>? = null
                     val result = runCatching {
                         // Found again in the sharper picture: eyes and mouth are placed better, and the crop with them.
-                        val found =
-                            pipeline.detect(bitmap).ifEmpty { item.found.orEmpty().map { it.scaled(max(bitmap.width, bitmap.height).toFloat() / item.foundLong) } }
+                        // A face only the thumbnail showed is kept.
+                        val now = pipeline.detect(bitmap)
+                        val found = now + item.found.orEmpty().map { it.scaled(max(bitmap.width, bitmap.height).toFloat() / item.foundLong) }.filter { old -> now.none { it.overlaps(old) } }
                         if (!item.detail && pipeline.needsDetail(bitmap, found)) {
                             thumbFaces = found
                             null

@@ -271,7 +271,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
                 for (i in unknown) {
                     val e = photo.faces[i].embedding!!
                     val match = all.filter { it.embedding.size == e.size && it.photoId != photo.photoId }.map { it to FaceClustering.dot(it.embedding, e) }.filter { it.second >= SAME_PICTURE }.sortedByDescending { it.second }
-                    val who = match.firstOrNull { !it.first.no }?.first
+                    val not = match.filter { it.first.no }.mapTo(HashSet()) { it.first.personId }
+                    // Two answers that disagree: the owner is asked again.
+                    val who = match.firstOrNull { !it.first.no }?.first?.takeIf { it.personId == null || it.personId !in not }
                     if (who != null && (who.personId == null || here.add(who.personId))) {
                         execSQL("UPDATE faces SET person_id=?,locked=1 WHERE id=?", arrayOf<Any?>(who.personId, fresh[i]))
                         execSQL("UPDATE people SET cover_photo=? WHERE id=? AND cover_photo=? AND cover_photo NOT IN (SELECT photo_id FROM faces)", arrayOf<Any?>(photo.photoId, who.personId, who.photoId))
@@ -650,7 +652,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
     }
 
     /** What [join] changed, to put it back. */
-    class Joined internal constructor(internal val people: List<ContentValues>, internal val faces: List<Triple<Long, Long, Int>>)
+    class Joined internal constructor(internal val people: List<ContentValues>, internal val faces: List<Triple<Long, Long, Int>>, internal val said: List<Pair<Long, Long>>)
 
     /** The owner says these [stacks] are all [into], see [merge]. */
     fun join(stacks: Collection<Long>, into: Long): Joined = tx {
@@ -663,8 +665,10 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         rawQuery("SELECT id,person_id,locked FROM faces WHERE person_id IN ($list)", null).use { c ->
             while (c.moveToNext()) before += Triple(c.getLong(0), c.getLong(1), c.getInt(2))
         }
+        val said = ArrayList<Pair<Long, Long>>()
+        rawQuery("SELECT id,person_id FROM said WHERE person_id IN ($list)", null).use { c -> while (c.moveToNext()) said += c.getLong(0) to c.getLong(1) }
         (ids - into).forEach { mergeIn(this, into, it, byOwner = true) }
-        Joined(rows, before)
+        Joined(rows, before, said)
     }
 
     private fun row(c: Cursor) = ContentValues().apply {
@@ -684,6 +688,7 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
     fun unjoin(joined: Joined) = tx {
         joined.people.forEach { insertWithOnConflict("people", null, it, SQLiteDatabase.CONFLICT_REPLACE) }
         joined.faces.forEach { (id, person, locked) -> execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any>(person, locked, id)) }
+        joined.said.forEach { (id, person) -> execSQL("UPDATE said SET person_id=? WHERE id=?", arrayOf<Any>(person, id)) }
         refreshCountsIn(this)
     }
 

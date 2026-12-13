@@ -115,9 +115,15 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val avatars = LruCache<Long, ImageBitmap>(200)
+private val avatars =
+    object : LruCache<Long, ImageBitmap>(200) {
+        // Without its picture a face has to be cut again.
+        override fun entryRemoved(evicted: Boolean, key: Long, old: ImageBitmap, new: ImageBitmap?) {
+            if (new == null) sharpest.remove(key)
+        }
+    }
 
-/** The size each face was last cut from its photo for: a face that is small there too is not tried again. */
+/** The size each face was last cut from its photo for, while it is in [avatars]: one that is small there too is not tried again. */
 private val sharpest = LruCache<Long, Int>(2000)
 
 /** Face sizes: one per context, never in between. */

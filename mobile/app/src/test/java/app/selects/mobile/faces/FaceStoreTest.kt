@@ -125,6 +125,31 @@ class FaceStoreTest {
     }
 
     @Test
+    fun answersThatDisagreeAreNotCopied() {
+        val me = identity()
+        val (a) = store.save(listOf(PhotoFaces(1, 10, listOf(newFace(me))))).getValue(1)
+        val palak = store.placeNew(listOf(a), "Palak")
+        val (b) = store.save(listOf(PhotoFaces(2, 10, listOf(newFace(me))))).getValue(2)
+        store.unplace(listOf(b))
+        store.refuse(listOf(b), palak)
+        val (c) = store.save(listOf(PhotoFaces(3, 10, listOf(newFace(me))))).getValue(3)
+        assertNull(store.face(c)!!.personId)
+        assertFalse(store.face(c)!!.locked)
+    }
+
+    @Test
+    fun undoingAJoinGivesBackTheAnswersOfPhotosThatAreGone() {
+        val me = identity()
+        val other = identity()
+        val palak = store.placeNew(store.save(listOf(PhotoFaces(1, 10, listOf(newFace(me))), PhotoFaces(2, 10, listOf(newFace(like(me)))))).values.flatten(), "Palak")
+        val friend = store.placeNew(store.save(listOf(PhotoFaces(3, 10, listOf(newFace(other))), PhotoFaces(4, 10, listOf(newFace(like(other)))))).values.flatten(), "Friend")
+        store.forget(listOf(3))
+        store.unjoin(store.join(listOf(friend), palak))
+        val (again) = store.save(listOf(PhotoFaces(9, 10, listOf(newFace(other))))).getValue(9)
+        assertEquals(friend, store.face(again)!!.personId)
+    }
+
+    @Test
     fun readingAgainKeepsThePeople() {
         val me = identity()
         val ids = library(listOf(me), listOf(me), listOf(me), listOf(me))
