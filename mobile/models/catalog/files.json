@@ -1,0 +1,37 @@
+{
+  "siglip2-image.tflite": {
+    "asset": "siglip2-image.tflite",
+    "bytes": 185106996,
+    "sha256": "c951f5b0d37d020a0dee7a5b4699d96a67a4324077450cfa9c1d39c941a97d70"
+  },
+  "siglip2-text.tflite": {
+    "asset": "siglip2-text.tflite",
+    "bytes": 310839080,
+    "sha256": "5caea994f3c79513537399ca882b6c7deea7a8d6143ea8e7955d43d423933e6f"
+  },
+  "topiq-quality.tflite": {
+    "asset": "topiq-quality.tflite",
+    "bytes": 88843408,
+    "sha256": "af1ce8d48daa4e7d988c78ef0d162c584510c1cfefaf49d50e57e36a7ea74956"
+  },
+  "face-detect.tflite": {
+    "asset": "face-detect.tflite",
+    "bytes": 1801760,
+    "sha256": "16d077c677aa35f36dc7a8ee3d9e256574a281ca7a7d1f39e3ff7e9d8d6232b3"
+  },
+  "face-embed.tflite": {
+    "asset": "face-embed.tflite",
+    "bytes": 131473076,
+    "sha256": "9a06fdaf1ea86b96526e72e212ff54424118b027e36251c676d3259fb20fbade"
+  },
+  "face-attrib.tflite": {
+    "asset": "face-attrib.tflite",
+    "bytes": 21856944,
+    "sha256": "76349f406c630b23a3427f237457c59492ab6d56460d0ef57a560af1ea4f7d2b"
+  },
+  "tokenizer.json": {
+    "asset": "tokenizer.json",
+    "bytes": 2132213,
+    "sha256": "6eb799aba792877ec93a3893fcd2e03105a2b6d013b1307cabdb7cb256d5568a"
+  }
+}
