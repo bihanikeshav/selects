@@ -1,6 +1,5 @@
 package app.selects.mobile.ui
 
-import app.selects.mobile.ui.design.rememberTick
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -52,13 +51,14 @@ import app.selects.mobile.ui.design.GlassTopBar
 import app.selects.mobile.ui.design.LargeTitle
 import app.selects.mobile.ui.design.PhotoTile
 import app.selects.mobile.ui.design.SelectsButton
-import app.selects.mobile.ui.design.scrolledUnder
-import app.selects.mobile.ui.design.scrolledPast
-import app.selects.mobile.ui.design.TopBarHeight
-import app.selects.mobile.ui.design.largeTitleHeight
 import app.selects.mobile.ui.design.TileCaption
 import app.selects.mobile.ui.design.TileCheck
+import app.selects.mobile.ui.design.TopBarHeight
 import app.selects.mobile.ui.design.bleed
+import app.selects.mobile.ui.design.largeTitleHeight
+import app.selects.mobile.ui.design.rememberTick
+import app.selects.mobile.ui.design.scrolledPast
+import app.selects.mobile.ui.design.scrolledUnder
 
 /** The reason block under the photo: two lines and a 48dp thumb, always the same height. */
 private val ReasonBlock = 72.dp
@@ -88,7 +88,7 @@ fun ReviewScreen(
                 Icons.Outlined.DoneAll,
                 if (queue.isEmpty()) "Nothing to review" else "All done",
                 if (queue.isEmpty()) "No photos are waiting for a decision." else "You went through %,d photos.".format(queue.size),
-                Modifier.padding(inner),
+                Modifier.fillMaxSize().padding(inner),
                 action = "Back to the trip",
                 onAction = back,
             )

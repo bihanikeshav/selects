@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,9 +42,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonOff
-import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -86,22 +85,23 @@ import app.selects.mobile.UiState
 import app.selects.mobile.faces.Face
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
+import app.selects.mobile.ui.design.Chip
 import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassScaffold
 import app.selects.mobile.ui.design.GlassSheet
 import app.selects.mobile.ui.design.GlassTopBar
 import app.selects.mobile.ui.design.LargeTitle
 import app.selects.mobile.ui.design.ListRow
+import app.selects.mobile.ui.design.LoadingState
 import app.selects.mobile.ui.design.PageIntro
 import app.selects.mobile.ui.design.PhotoTile
 import app.selects.mobile.ui.design.RowChevron
-import app.selects.mobile.ui.design.Chip
 import app.selects.mobile.ui.design.RowIcon
-import app.selects.mobile.ui.design.SegmentedControl
-import app.selects.mobile.ui.design.SheetButtons
 import app.selects.mobile.ui.design.SectionHeader
+import app.selects.mobile.ui.design.SegmentedControl
 import app.selects.mobile.ui.design.SelectionMark
 import app.selects.mobile.ui.design.SelectsButton
+import app.selects.mobile.ui.design.SheetButtons
 import app.selects.mobile.ui.design.SkeletonBlock
 import app.selects.mobile.ui.design.SkeletonLine
 import app.selects.mobile.ui.design.TopBarAction
@@ -282,10 +282,11 @@ fun PeopleScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "title") { LargeTitle(title, Modifier.bleed()) }
+            if (!state.peopleLoaded) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") { LoadingState("Loading people", Modifier.bleed()) }
+            else if (state.people.isNotEmpty() || state.hiddenPeople.isNotEmpty())
             item(span = { GridItemSpan(maxLineSpan) }, key = "intro") {
                 PageIntro(
                     when {
-                        !state.peopleLoaded -> "Gathering faces"
                         state.people.isEmpty() -> ""
                         selecting -> "Tap faces to add or remove them."
                         else -> "Tap to name someone. Hold to select."
@@ -491,7 +492,7 @@ fun PersonScreen(
     best: suspend (List<Photo>, Boolean) -> List<Photo> = { list, _ -> list },
     setCover: (Photo) -> Unit = {},
     openFlipbook: () -> Unit = {},
-    /** Everyone who looks like them, to say which are. */
+    /** The faces that may be theirs, to say which are. Only offered when there are some. */
     findMore: (() -> Unit)? = null,
 ) {
     var sort by rememberSaveable(card.person.id) { mutableIntStateOf(0) }
@@ -508,6 +509,8 @@ fun PersonScreen(
     val pinch = rememberPinchFeedback()
     val isMe = card.person.id == state.meId && state.meConfirmed
     val name = if (isMe) "You" else card.person.name
+    val settled = isMe || card.person.named
+    val away = card.person.hidden || card.person.kind != null
     val grid = rememberLazyGridState()
     val scheme = MaterialTheme.colorScheme
     GlassScaffold(
@@ -519,7 +522,33 @@ fun PersonScreen(
                 scrolledUnder = grid.scrolledUnder(),
                 showTitle = grid.scrolledPast(0, contentPadding.calculateTopPadding() + TopBarHeight),
                 navigation = back,
-                actions = { TopBarAction(Icons.Outlined.Edit, "Rename") { renaming = true } },
+                actions = {
+                    TopBarAction(Icons.Outlined.Edit, "Rename") { renaming = true }
+                    // Seldom needed once it is clear who this is.
+                    if (settled)
+                        Box {
+                            var menu by remember { mutableStateOf(false) }
+                            TopBarAction(Icons.Outlined.MoreVert, "More") { menu = true }
+                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                @Composable
+                                fun entry(text: String, action: () -> Unit) =
+                                    DropdownMenuItem(
+                                        text = { Text(text) },
+                                        onClick = {
+                                            menu = false
+                                            action()
+                                        },
+                                    )
+                                if (!isMe) entry("This is me", setMe)
+                                entry("Same as…") { merging = true }
+                                if (!away) {
+                                    entry("Statue or artwork") { mark(app.selects.mobile.faces.Person.ART) }
+                                    entry("Stranger") { mark(app.selects.mobile.faces.Person.STRANGER) }
+                                    entry("Hide", hide)
+                                }
+                            }
+                        }
+                },
             )
         },
     ) { inner ->
@@ -538,15 +567,22 @@ fun PersonScreen(
                     Column(Modifier.weight(1f).padding(start = Space.m)) {
                         Text(name, style = Selects.type.headlineMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("%,d photos".format(photos.size), style = Selects.type.numeric(Selects.type.bodyMedium), color = scheme.onSurfaceVariant, maxLines = 1)
+                        val alone = !isMe && only > 0
+                        val flips = photos.size >= app.selects.mobile.Flipbook.FEWEST && card.person.kind == null
+                        if (alone || flips)
+                            FlowRow(Modifier.padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                                if (flips) SelectsButton("Flipbook", openFlipbook, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                                if (alone) SelectsButton("Only them", openOnly, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                            }
                     }
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }, key = "actions") {
                 Column(Modifier.padding(bottom = Space.s)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), modifier = Modifier.padding(top = Space.m)) {
-                        if (!isMe) SelectsButton("This is me", setMe, kind = ButtonKind.Secondary, size = ButtonSize.S)
-                        SelectsButton("Same as…", { merging = true }, kind = ButtonKind.Secondary, size = ButtonSize.S)
-                        if (card.person.hidden || card.person.kind != null) SelectsButton("Show again", show, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                    if (!settled || away) Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), modifier = Modifier.padding(top = Space.m)) {
+                        if (!settled) SelectsButton("This is me", setMe, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                        if (!settled) SelectsButton("Same as…", { merging = true }, kind = ButtonKind.Secondary, size = ButtonSize.S)
+                        if (away) SelectsButton("Show again", show, kind = ButtonKind.Secondary, size = ButtonSize.S)
                         else
                             Box {
                                 var menu by remember { mutableStateOf(false) }
@@ -589,29 +625,14 @@ fun PersonScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = Space.s),
                         )
-                    if (findMore != null && (isMe || card.person.named) && card.person.kind == null && !card.person.hidden)
+                    val doubts = state.doubts[card.person.id] ?: 0
+                    if (findMore != null && doubts > 0 && (isMe || card.person.named) && card.person.kind == null && !card.person.hidden)
                         ListRow(
                             if (isMe) "Find more of you" else "Find more of ${card.person.name}",
                             Modifier.bleed().padding(top = Space.xs),
-                            subtitle = "Shows all similar faces",
+                            subtitle = if (doubts == 1) "1 face to check" else "%,d faces to check".format(doubts),
                             leading = { RowIcon(Icons.Outlined.Face) },
                             onClick = findMore,
-                        )
-                    if (!isMe && only > 0)
-                        ListRow(
-                            "Only ${card.person.name}",
-                            Modifier.bleed().padding(top = Space.xs),
-                            subtitle = "%,d photos with nobody else".format(only),
-                            leading = { RowIcon(Icons.Outlined.Person) },
-                            onClick = openOnly,
-                        )
-                    if (photos.size >= app.selects.mobile.Flipbook.FEWEST && card.person.kind == null)
-                        ListRow(
-                            "Flipbook",
-                            Modifier.bleed(),
-                            subtitle = if (isMe) "A video of your face over time" else "A video of their face over time",
-                            leading = { RowIcon(Icons.Outlined.PlayCircle) },
-                            onClick = openFlipbook,
                         )
                     Row(Modifier.fillMaxWidth().padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalAlignment = Alignment.CenterVertically) {
                         SegmentedControl(listOf("By date", "Best first"), sort, { sort = it }, Modifier.weight(1f))

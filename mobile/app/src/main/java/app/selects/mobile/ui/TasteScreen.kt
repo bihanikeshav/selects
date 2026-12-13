@@ -8,7 +8,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,8 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -148,7 +148,7 @@ fun TasteSession(
                     Icons.Outlined.ThumbsUpDown,
                     "Nothing to compare yet",
                     "This trip is still being analysed.",
-                    Modifier.padding(inner),
+                    Modifier.fillMaxSize().padding(inner),
                     action = "Back",
                     onAction = back,
                 )
@@ -393,7 +393,7 @@ fun LikedScreen(
             }
         },
     ) {
-        intro("Best uses these. Tap a photo to remove it.")
+        intro(if (photos != null && list.isEmpty()) null else "Best uses these. Tap a photo to remove it.")
         if (photos == null) return@PushedPage
         if (list.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.ThumbUp, "No photos yet", "Photos you like or add to Best are listed here.") }

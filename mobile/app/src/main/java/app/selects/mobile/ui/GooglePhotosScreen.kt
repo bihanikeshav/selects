@@ -481,7 +481,8 @@ internal fun GoogleListPage(
         },
     ) {
         intro(
-            when (kind) {
+            if (list.isEmpty()) null
+            else when (kind) {
                 GOOGLE_KEEP -> "Tap photos to remove from this phone."
                 GOOGLE_REMOVE -> "Tap photos to keep on this phone."
                 else -> "The trip may continue in the next batch."

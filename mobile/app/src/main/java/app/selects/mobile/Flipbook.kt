@@ -23,7 +23,11 @@ object Flipbook {
 
     const val MOST = 48
     const val FEWEST = 8
-    const val PAGE_MS = 200L
+    /** More than this takes long to make and to watch. */
+    const val LIMIT = 200
+    /** Photos a second to choose from. Each is a whole number of frames, so the pages turn evenly. */
+    val SPEEDS = listOf(1, 2, 3, 5, 6, 10, 15)
+    const val SPEED = 5
     /** The last page stays for a moment. */
     const val LAST_MS = 1_400L
 
@@ -34,9 +38,35 @@ object Flipbook {
     private const val MIN_PX = 56
     private const val MAX_YAW = 0.4f
 
-    /** One clear face a day, spread evenly over the days there are, oldest first. */
-    fun pages(photos: List<Photo>, faces: Map<Long, List<Face>>, personId: Long, zone: ZoneId = ZoneId.systemDefault()): List<Page> {
-        val days =
+    /** Every photo that can be a page, by day, the best of a day first. */
+    class Book(private val days: List<List<Pair<Photo, Face>>>, private val zone: ZoneId) {
+        /** The most pages that can be asked for. */
+        val most = minOf(days.sumOf { it.size }, LIMIT)
+
+        fun without(photoIds: Set<Long>) = if (photoIds.isEmpty()) this else Book(days.map { d -> d.filter { it.first.id !in photoIds } }.filter { it.isNotEmpty() }, zone)
+
+        /** How many it has when nobody says: one a day, or more when there are only a few days. */
+        val usual: Int
+            get() {
+                var each = 1
+                while (days.sumOf { minOf(it.size, each) } < FEWEST * 2 && each < 6) each++
+                return minOf(days.sumOf { minOf(it.size, each) }, MOST)
+            }
+
+        /** [count] pages, oldest first, as few as possible from one day and spread evenly over the days there are. */
+        fun pages(count: Int = usual): List<Page> {
+            val want = count.coerceIn(0, most)
+            if (want == 0) return emptyList()
+            var each = 1
+            while (days.sumOf { minOf(it.size, each) } < want) each++
+            val all = days.flatMap { it.take(each) }.sortedWith(compareBy({ it.first.taken }, { it.first.id }))
+            val chosen = if (all.size <= want) all else if (want == 1) all.take(1) else List(want) { i -> all[(i.toLong() * (all.size - 1) / (want - 1)).toInt()] }
+            return chosen.map { (p, f) -> Page(p, f, Instant.ofEpochMilli(p.taken).atZone(zone).year.toString()) }
+        }
+    }
+
+    fun book(photos: List<Photo>, faces: Map<Long, List<Face>>, personId: Long, zone: ZoneId = ZoneId.systemDefault()) =
+        Book(
             photos
                 .filter { it.taken > 0 }
                 .mapNotNull { p ->
@@ -45,16 +75,10 @@ object Flipbook {
                 }
                 .groupBy { (p, _) -> Instant.ofEpochMilli(p.taken).atZone(zone).toLocalDate() }
                 .toSortedMap()
-        // Few days but many photos still make a book: then more than one a day.
-        var each = 1
-        while (days.values.sumOf { minOf(it.size, each) } < FEWEST * 2 && each < 6) each++
-        val all =
-            days.values
-                .flatMap { day -> day.sortedByDescending { (_, f) -> f.px * f.score * (1 - (f.eyesClosed ?: 0.2f) / 2) }.take(each) }
-                .sortedWith(compareBy({ it.first.taken }, { it.first.id }))
-        val chosen = if (all.size <= MOST) all else List(MOST) { i -> all[(i.toLong() * (all.size - 1) / (MOST - 1)).toInt()] }
-        return chosen.map { (p, f) -> Page(p, f, Instant.ofEpochMilli(p.taken).atZone(zone).year.toString()) }
-    }
+                .values
+                .map { day -> day.sortedByDescending { (_, f) -> f.px * f.score * (1 - (f.eyesClosed ?: 0.2f) / 2) } },
+            zone,
+        )
 
     /** Where a photo [w] by [h] goes in a frame [fw] by [fh], for its [face] to land on the spot. */
     fun place(face: Face, w: Int, h: Int, fw: Float, fh: Float): RectF {
@@ -95,13 +119,15 @@ object Flipbook {
             }
             .getOrNull()
 
-    fun lengthMs(pages: Int) = (pages - 1) * PAGE_MS + LAST_MS
+    fun pageMs(speed: Int) = 1000L / speed
+
+    fun lengthMs(pages: Int, speed: Int) = (pages - 1) * pageMs(speed) + LAST_MS
 
     /** Makes the video and puts it in the gallery; null when it could not be made. */
-    suspend fun make(context: Context, pages: List<Page>, name: String, progress: (Int) -> Unit): Uri? {
+    suspend fun make(context: Context, pages: List<Page>, speed: Int, name: String, progress: (Int) -> Unit): Uri? {
         val file = File(context.cacheDir, "flip-${System.nanoTime()}.mp4")
         return try {
-            val done = Reels.stills(context, pages.size, { render(context, pages[it], InstaFormat.REEL.width) }, { if (it == pages.lastIndex) LAST_MS else PAGE_MS }, file, progress)
+            val done = Reels.stills(context, pages.size, { render(context, pages[it], InstaFormat.REEL.width) }, { if (it == pages.lastIndex) LAST_MS else pageMs(speed) }, file, progress)
             if (done) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Reels.save(context, file, "Flipbooks", ShareSets.folder(name)) } else null
         } finally {
             file.delete()

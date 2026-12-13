@@ -241,7 +241,7 @@ fun SearchScreen(
             val nothing = shown.people.isEmpty() && shown.places.isEmpty() && shown.trips.isEmpty() && shown.words.isEmpty()
             if (shown.note == PhotoNote.NONE_FOUND && nothing)
                 full("none") {
-                    EmptyState(Icons.Outlined.SearchOff, "No results", "Nothing matches \"${shown.query}\".", Modifier.bleed().padding(top = Space.s))
+                    EmptyState(Icons.Outlined.SearchOff, "No results", "Nothing matches \"${shown.query}\".", Modifier.bleed().padding(top = Space.s), page = false)
                 }
             else {
                 val note =

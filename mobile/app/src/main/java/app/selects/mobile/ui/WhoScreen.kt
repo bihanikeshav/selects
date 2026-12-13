@@ -3,8 +3,8 @@ package app.selects.mobile.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -54,6 +54,7 @@ import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassActionBar
 import app.selects.mobile.ui.design.GlassSheet
+import app.selects.mobile.ui.design.LoadingState
 import app.selects.mobile.ui.design.PushedPage
 import app.selects.mobile.ui.design.SectionHeader
 import app.selects.mobile.ui.design.SelectionMark
@@ -110,7 +111,13 @@ fun WhoScreen(
     BackHandler(who != null) { who = null }
 
     PushedPage(
-        if (step?.person != null) "Is this ${nameOf(step.person)}?" else "Who is this?",
+        when {
+            step?.person != null -> "Is this ${nameOf(step.person)}?"
+            step != null -> "Who is this?"
+            // Nothing is asked while the page loads or once it is done.
+            only != null -> "Find more of ${nameOf(only)}"
+            else -> "Match faces"
+        },
         contentPadding,
         back,
         actions = {
@@ -156,15 +163,17 @@ fun WhoScreen(
     ) {
         intro(
             when {
-                all == null -> "Loading faces"
-                step == null -> ""
+                step == null -> null
                 step.person != null -> "Untick wrong matches. Hold a face to choose another person."
                 else -> "Tap a face to name it. Strangers marks all the others."
             }
         )
-        if (all == null) return@PushedPage
+        if (all == null) {
+            item(key = "loading") { LoadingState("Looking at faces") }
+            return@PushedPage
+        }
         if (step == null) {
-            item(key = "done") { EmptyState(Icons.Outlined.TaskAlt, "All done", if (only != null) "No more similar faces." else "No more faces to name.") }
+            item(key = "done") { EmptyState(Icons.Outlined.TaskAlt, "All done", if (only != null) "No other faces look like ${nameOf(only)}." else "There are no faces left to check.", action = "Done", onAction = back) }
             return@PushedPage
         }
         step.person?.let { id ->

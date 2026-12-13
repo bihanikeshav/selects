@@ -1,5 +1,6 @@
 package app.selects.mobile.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -17,6 +18,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -108,7 +110,10 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
     var chrome by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var showText by remember { mutableStateOf<String?>(null) }
-    var showWho by remember { mutableStateOf<Photo?>(null) }
+    // Names on the photo: they stay on from one photo to the next.
+    var naming by remember { mutableStateOf(false) }
+    val people = remember { mutableStateMapOf<Long, List<InPhoto>>() }
+    var asking by remember { mutableStateOf<WhoAsked?>(null) }
     var showNotes by remember { mutableStateOf<List<LookNote>?>(null) }
     val strip = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
     val scope = rememberCoroutineScope()
@@ -120,6 +125,24 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
         tapped[p.id] = decision
         decide(p, decision)
     }
+    val whoNow by rememberUpdatedState(who)
+    fun canName(p: Photo) = who != null && p.source == "gallery" && !app.selects.mobile.MediaAccess.video(android.net.Uri.parse(p.uri))
+    LaunchedEffect(naming, photo.id) { if (naming && canName(photo)) whoNow?.let { people[photo.id] = it.load(photo) } }
+    fun say(p: Photo, what: suspend () -> Unit) {
+        asking = null
+        scope.launch {
+            // Saved even when the page is left at once.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { what() }
+            whoNow?.let { people[p.id] = it.load(p) }
+        }
+    }
+    fun stopNaming() {
+        naming = false
+        people.clear()
+        who?.finished?.invoke()
+    }
+    BackHandler(naming) { stopNaming() }
+    DisposableEffect(Unit) { onDispose { if (naming) whoNow?.finished?.invoke() } }
     LaunchedEffect(pager.currentPage) {
         zoomed = false
         strip.animateScrollToItem((pager.currentPage - 3).coerceAtLeast(0))
@@ -151,6 +174,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
     val haze = rememberGlassState()
     val reduced = rememberReducedMotion()
     val tick = rememberTick()
+    val known = remember(who?.people) { who?.people.orEmpty().mapTo(HashSet()) { it.person.id } }
     Box(Modifier.fillMaxSize().background(Canvas)) {
         Box(Modifier.fillMaxSize().hazeSource(haze)) {
             HorizontalPager(pager, beyondViewportPageCount = 1, userScrollEnabled = !zoomed, key = { photos[it].id }) { page ->
@@ -163,7 +187,10 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
                     onZoom = { if (page == pager.currentPage) zoomed = it },
                     onTap = { chrome = !chrome },
                     modifier = Modifier.fillMaxSize(),
-                )
+                ) { scale, offset ->
+                    val p = photos[page]
+                    if (naming && who != null) FaceNames(p, people[p.id].orEmpty(), known, scale, offset) { asking = WhoAsked(p, it) }
+                }
             }
         }
         SelectsTheme(darkTheme = true) {
@@ -181,7 +208,8 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
                         back,
                         text?.let { t -> { showText = t } },
                         about.takeIf { it.isNotEmpty() }?.let { a -> { showNotes = a } },
-                        who?.takeIf { photo.source == "gallery" && !app.selects.mobile.MediaAccess.video(android.net.Uri.parse(photo.uri)) }?.let { { showWho = photo } },
+                        if (canName(photo)) ({ if (naming) stopNaming() else naming = true }) else null,
+                        naming,
                     )
                 }
                 AnimatedVisibility(
@@ -194,7 +222,11 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
                     // actions share one glass tray. Both are grey until one is chosen: the filled
                     // one is the choice, and the line above says what it means.
                     val decision = decisionOf(photo)
-                    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TabBarMargin), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (naming && canName(photo))
+                        Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TabBarMargin)) {
+                            NamesBar(people[photo.id], remove = { id -> say(photo) { who?.remove?.invoke(photo, id) } }, add = { asking = WhoAsked(photo, null) }, done = ::stopNaming)
+                        }
+                    else Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = TabBarMargin), horizontalAlignment = Alignment.CenterHorizontally) {
                         when (decision) {
                             "reject" -> Badge("Rejected. Listed in Clean up.", Modifier.padding(bottom = Space.xs), BadgeTone.Going)
                             "keep" -> Badge("Kept. Clean up will not suggest it.", Modifier.padding(bottom = Space.xs), BadgeTone.Keep)
@@ -256,9 +288,12 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
         }
     }
     showText?.let { t -> TextSheet(t) { showText = null } }
-    showWho?.let { p -> who?.let { PhotoPeopleSheet(p, it) { showWho = null } } }
+    asking?.let { a -> who?.let { PhotoWhoSheet(a.photo, a.face, people[a.photo.id].orEmpty(), it, { asking = null }) { what -> say(a.photo, what) } } }
     showNotes?.let { n -> GlassSheet(onDismiss = { showNotes = null }, title = "Photo check") { NoteRows(n) } }
 }
+
+/** The face being named; null: someone without a visible face is added. */
+private class WhoAsked(val photo: Photo, val face: app.selects.mobile.faces.Face?)
 
 /**
  * The media-screen top bar: starts collapsed (no large title), Back at the start, the small title
@@ -266,7 +301,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
  * at the end if it has any.
  */
 @Composable
-private fun TopChrome(title: String, position: String, back: () -> Unit, openText: (() -> Unit)?, openNotes: (() -> Unit)?, openWho: (() -> Unit)?) {
+private fun TopChrome(title: String, position: String, back: () -> Unit, openText: (() -> Unit)?, openNotes: (() -> Unit)?, openWho: (() -> Unit)?, naming: Boolean) {
     Box(Modifier.fillMaxWidth().glass(RectangleShape, shadow = false, bottomEdgeOnly = true).statusBarsPadding().height(TopBarHeight)) {
         Row(Modifier.align(Alignment.CenterStart).padding(start = Space.xs)) { TopBarAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", back) }
         Column(Modifier.align(Alignment.Center).padding(horizontal = (8 + 52 * listOfNotNull(openText, openNotes, openWho).size.coerceAtLeast(1)).dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -275,7 +310,7 @@ private fun TopChrome(title: String, position: String, back: () -> Unit, openTex
         }
         // The slot stays when there is no text, so the title never moves between photos.
         Row(Modifier.align(Alignment.CenterEnd).padding(end = Space.xs)) {
-            if (openWho != null) TopBarAction(Icons.Outlined.Group, "People in this photo", openWho)
+            if (openWho != null) TopBarAction(Icons.Outlined.Group, if (naming) "Hide names" else "People in this photo", openWho)
             if (openText != null) TopBarAction(Icons.Outlined.Notes, "Text in this photo", openText)
             if (openNotes != null) TopBarAction(Icons.Outlined.Info, "Photo check", openNotes)
         }
@@ -330,7 +365,7 @@ private fun TextSheet(text: String, dismiss: () -> Unit) {
 
 /** One photo that can be pinched, double-tapped and panned. Swipes pass to the pager at 1x. */
 @Composable
-internal fun ZoomablePhoto(photo: Photo, active: Boolean, shared: Boolean, onZoom: (Boolean) -> Unit, onTap: () -> Unit, modifier: Modifier) {
+internal fun ZoomablePhoto(photo: Photo, active: Boolean, shared: Boolean, onZoom: (Boolean) -> Unit, onTap: () -> Unit, modifier: Modifier, over: @Composable BoxScope.(scale: Float, offset: Offset) -> Unit = { _, _ -> }) {
     var scale by remember(photo.id) { mutableFloatStateOf(1f) }
     var offset by remember(photo.id) { mutableStateOf(Offset.Zero) }
     val zoomScope = rememberCoroutineScope()
@@ -390,6 +425,7 @@ internal fun ZoomablePhoto(photo: Photo, active: Boolean, shared: Boolean, onZoo
                     translationY = offset.y
                 },
         )
+        over(scale, offset)
     }
 }
 

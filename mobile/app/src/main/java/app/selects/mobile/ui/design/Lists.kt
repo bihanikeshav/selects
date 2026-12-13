@@ -225,8 +225,9 @@ fun PageIntro(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** [PageIntro] as the list item after the title. */
-fun LazyListScope.intro(text: String) {
+/** [PageIntro] as the list item after the title. Null on an empty page, which says it all in the middle. */
+fun LazyListScope.intro(text: String?) {
+    if (text == null) return
     item(key = "intro") { PageIntro(text) }
 }
 

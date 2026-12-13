@@ -32,13 +32,13 @@ data class Asking(
     /** A page of questions: "is this [person]?", or (null) "do you know anyone here?". */
     data class Step(val person: Long?, val faces: List<NamelessCard>, val ticked: Set<Long>, val left: Int)
 
-    /** [first] is asked about before anyone else (the owner); with [only], nobody else is. */
+    /** [first] is asked about before anyone else (the owner); with [only], nobody else is, and faces more like somebody else are left out. */
     fun next(all: List<NamelessCard>, people: Set<Long>, first: Long? = null, only: Long? = null): Step? {
         // Stacks that were answered are part of someone else by now.
         val gone = all.filter { n -> n.stack != null && n.ids.any { it in answered } }.mapTo(HashSet()) { it.stack!! }
         val open = all.filter { n -> n.ids.none { it in answered || it in skipped } }
         if (open.isEmpty()) return null
-        fun guess(n: NamelessCard) = n.likely.firstOrNull { (p, s) -> (only == null || p == only) && s >= ASK && p in people && p !in gone && n.ids.none { (it to p) in declined } && n.photoIds.none { (it to p) in placed } }
+        fun guess(n: NamelessCard) = n.likely.firstOrNull { (p, s) -> s >= ASK && p in people && p !in gone && n.ids.none { (it to p) in declined } && n.photoIds.none { (it to p) in placed } }?.takeIf { only == null || it.first == only }
         val by = open.mapNotNull { n -> guess(n)?.let { n to it } }.groupBy({ it.second.first }, { it.first to it.second.second })
         // A stack that resembles nobody is a person of their own: only single faces are asked about without a guess.
         val rest = if (only != null) emptyList() else open.filter { it.stack == null && guess(it) == null }

@@ -202,7 +202,7 @@ fun TakeStacksScreen(
                         }
                     },
             ) {
-                intro(stacksIntro(kind))
+                intro(if (stacks.isEmpty()) null else stacksIntro(kind))
                 if (stacks.isEmpty()) {
                     item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing left to review.") }
                     return@PushedPage

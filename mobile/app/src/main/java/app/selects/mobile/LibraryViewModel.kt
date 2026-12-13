@@ -196,6 +196,8 @@ data class UiState(
     /** False until the face list has been read once; the People tab shows placeholders. */
     val peopleLoaded: Boolean = false,
     val hiddenPeople: List<PersonCard> = emptyList(),
+    /** Person to the number of faces that may be theirs. */
+    val doubts: Map<Long, Int> = emptyMap(),
     /** People who look like statues, idols or paintings, suggested for moving out of People. */
     val artHints: List<PersonCard> = emptyList(),
     /** Saved card details per trip, shown until this session's sort is ready. */
@@ -1368,10 +1370,18 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             PeoplePicks.best(photos, who, faces, signals)
         }
 
-    suspend fun flipbook(personId: Long): List<Flipbook.Page> =
+    /** Photos the owner took out of someone's flipbook. They stay in the library. */
+    fun leftOut(personId: Long): Set<Long> = flipbooks.getStringSet("$personId", null).orEmpty().mapNotNullTo(HashSet()) { it.toLongOrNull() }
+
+    fun leaveOut(personId: Long, photoIds: Set<Long>) = flipbooks.edit().putStringSet("$personId", photoIds.mapTo(HashSet()) { "$it" }).apply()
+
+    private val flipbooks
+        get() = app.getSharedPreferences("flipbooks", android.content.Context.MODE_PRIVATE)
+
+    suspend fun flipbook(personId: Long): Flipbook.Book =
         withContext(Dispatchers.IO) {
             val photos = photosOf(personId)
-            Flipbook.pages(photos, runCatching { Faces.facesIn(app, photos.map { it.id }) }.getOrDefault(emptyMap()), personId)
+            Flipbook.book(photos, runCatching { Faces.facesIn(app, photos.map { it.id }) }.getOrDefault(emptyMap()), personId)
         }
 
     fun setCover(personId: Long, photo: Photo) =
@@ -1495,6 +1505,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             remove = { photo, id -> say { Faces.takeFrom(app, photo.id, id) } },
             finished = ::doneNaming,
         )
+    }
+
+    /** For whom there are faces that may be theirs, and how many: only then is the owner asked to look. */
+    suspend fun findDoubts() {
+        val cards = nameless(again = false)
+        mutable.update { s ->
+            val ids = s.people.mapTo(HashSet()) { it.person.id }
+            s.copy(doubts = ids.mapNotNull { id -> Asking().next(cards, ids, only = id)?.let { id to it.left } }.toMap())
+        }
     }
 
     /** Clear faces without a name. [again]: after answers, which first sort the rest anew. */

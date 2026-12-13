@@ -1076,6 +1076,26 @@ class ScreenshotTest {
         }
     }
 
+    private fun emptyWho(name: String, load: suspend (Boolean) -> List<NamelessCard>) {
+        val state = fixture()
+        pushedShot(name) { pad -> app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, load, WhoAnswers({ _, _, _ -> }, { _, _ -> }, {}, {})) }
+    }
+
+    @Test fun emptyWhoLight() = emptyWho("empty-who") { emptyList() }
+
+    @Test @Config(qualifiers = "+night") fun emptyWhoDark() = emptyWho("empty-who-dark") { emptyList() }
+
+    @Test fun loadingWho() = emptyWho("loading-who") { kotlinx.coroutines.awaitCancellation() }
+
+    @Test fun emptyProtected() = pushedShot("empty-protected") { pad -> ProtectedScreen(emptyList(), pad, {}, { _, _ -> }) {} }
+
+    @Test
+    fun emptyWithout() {
+        val state = fixture()
+        reprime(state.people.mapNotNull { it.cover })
+        pushedShot("empty-without") { pad -> app.selects.mobile.ui.WithoutScreen(state.people, state.people.first().person.id, pad, {}, { emptyList<Photo>() to emptyList() }, { _, _ -> }, {}) }
+    }
+
     /** Who a face is: the photo with that face ringed. */
     @Test
     fun whoIsThisOne() {
@@ -1092,15 +1112,67 @@ class ScreenshotTest {
         val photo = cards[0].cover!!.copy(source = "gallery")
         reprime(cards.mapNotNull { it.cover })
         val here = listOf(app.selects.mobile.ui.InPhoto(cards[0].face, cards[0].person.id, "You"), app.selects.mobile.ui.InPhoto(cards[0].face!!.copy(id = 77, x = .1f), null, "No name"), app.selects.mobile.ui.InPhoto(null, cards[1].person.id, "Palak"))
-        val added = mutableListOf<Long>()
-        val who = app.selects.mobile.ui.PhotoWho(cards, cards[0].person.id, { here }, { _, _ -> }, { _, _ -> }, {}, { _, id -> added += id }, { _, _ -> }, {})
+        val removed = mutableListOf<Long>()
+        val nobody = mutableListOf<Long>()
+        var finished = 0
+        val who = app.selects.mobile.ui.PhotoWho(cards, cards[0].person.id, { here }, { _, _ -> }, { _, _ -> }, { nobody += it.id }, { _, _ -> }, { _, id -> removed += id }, { finished++ })
         shot("photo-people-button") { Viewer(listOf(photo), 0, {}, who = who) { _, _ -> } }
         compose.onNodeWithContentDescription("People in this photo").performClick()
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
-        shootSheet("photo-people")
-        compose.onNodeWithText("Tap to name").assertExists()
-        compose.onNodeWithText("Added by you").assertExists()
+        shootNow("photo-people")
+        compose.onNodeWithText("You").assertExists()
+        compose.onNodeWithText("Add name").assertExists()
+        compose.onNodeWithText("Keep").assertDoesNotExist()
+        compose.onNodeWithText("Remove Palak").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(listOf(cards[1].person.id), removed)
+        compose.onNodeWithText("Add name").performClick()
+        compose.waitForIdle()
+        shootSheet("photo-people-who")
+        compose.onNodeWithText("Nobody I know").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(listOf(77L), nobody)
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Keep").assertExists()
+        org.junit.Assert.assertEquals(1, finished)
+    }
+
+    @Test
+    fun namesOnAPhotoKeepOutOfEachOthersWay() {
+        fun rect(x: Float, y: Float, s: Float = 100f) = androidx.compose.ui.geometry.Rect(x, y, x + s, y + s)
+        val area = androidx.compose.ui.geometry.Size(1000f, 1000f)
+        val name = androidx.compose.ui.geometry.Size(160f, 40f)
+        // Two faces that touch, one at the foot of the screen, one out of sight and one of a crowd.
+        val faces = listOf(rect(400f, 400f), rect(460f, 400f), rect(10f, 890f), rect(1200f, 10f), rect(430f, 400f))
+        val at = app.selects.mobile.ui.placeNames(faces, faces.map { name }, listOf(true, true, true, true, false), area, 4f)
+        val placed = at.filterNotNull().map { androidx.compose.ui.geometry.Rect(it, name) }
+        org.junit.Assert.assertEquals(3, placed.size)
+        org.junit.Assert.assertNull(at[3])
+        org.junit.Assert.assertNull("no room for one without a name", at[4])
+        placed.forEachIndexed { i, a -> org.junit.Assert.assertTrue(a.left >= 0 && a.bottom <= 1000 && placed.drop(i + 1).none { it.overlaps(a) }) }
+        // A wide photo in a tall window, zoomed twice about its middle.
+        val f = app.selects.mobile.faces.Face(1, 1, 0.5f, 0.5f, 0.1f, 0.2f, 1f, 90, 0f, 0f, null, 1)
+        val r = app.selects.mobile.ui.faceOnScreen(f, 2f, androidx.compose.ui.geometry.Size(1000f, 2000f), 2f, androidx.compose.ui.geometry.Offset(10f, 0f))
+        org.junit.Assert.assertEquals(androidx.compose.ui.geometry.Rect(510f, 1000f, 710f, 1200f), r)
+    }
+
+    @Test
+    fun findMoreIsOnlyThereWhenThereIsDoubt() {
+        val state = fixture()
+        val card = state.people[1].let { it.copy(person = it.person.copy(named = true)) }
+        val doubts = androidx.compose.runtime.mutableStateOf(emptyMap<Long, Int>())
+        compose.setContent { SelectsTheme { PersonScreen(card, state.copy(doubts = doubts.value), insets, emptyList(), {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, 0, {}, findMore = {}) } }
+        compose.onNodeWithText("Find more of ${card.person.name}").assertDoesNotExist()
+        doubts.value = mapOf(card.person.id to 3)
+        compose.onNodeWithText("Find more of ${card.person.name}").assertExists()
+        compose.onNodeWithText("3 faces to check").assertExists()
+        // Named: the rest is in the menu.
+        compose.onNodeWithText("This is me").assertDoesNotExist()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.waitForIdle()
+        for (entry in listOf("This is me", "Same as…", "Statue or artwork", "Stranger", "Hide")) compose.onNodeWithText(entry).assertExists()
     }
 
     @Test fun whoGuess() = whoShot("who-guess", true)
@@ -1194,7 +1266,7 @@ class ScreenshotTest {
 
     private fun glassPerson(name: String) {
         val state = fixture()
-        val card = state.people[1]
+        val card = state.people[1].let { it.copy(person = it.person.copy(named = true)) }
         val photos = state.albums.flatMap { it.photos }.take(24)
         reprime(photos + listOfNotNull(card.cover))
         pushedShot(name) { pad -> PersonScreen(card, state, pad, photos, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, 6, {}, together = photos.take(5).map { it.id }.toSet()) }
@@ -1214,10 +1286,34 @@ class ScreenshotTest {
     @Test
     fun flipbookLight() {
         val state = fixture()
-        val photos = state.albums.flatMap { it.photos }.distinctBy { it.id }.take(8)
+        val photos = state.albums.flatMap { it.photos }.distinctBy { it.id }.take(12)
         val face = app.selects.mobile.faces.Face(1, 1, 0.4f, 0.4f, 0.2f, 0.2f, 1f, 200, 0f, 0f, null, 1)
         val page = Bitmap.createBitmap(405, 720, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(90, 120, 150)) }
-        pushedShot("flipbook-light") { pad -> app.selects.mobile.ui.FlipbookScreen("Tsering", pad, {}, { photos.map { app.selects.mobile.Flipbook.Page(it, face, "2024") } }, listOf(page)) }
+        pushedShot("flipbook-light") { pad -> app.selects.mobile.ui.FlipbookScreen("Tsering", pad, {}, { app.selects.mobile.Flipbook.book(photos.mapIndexed { i, p -> p.copy(taken = 1_700_000_000_000 + i * 90_000_000L) }, photos.associate { it.id to listOf(face) }, 1) }, ready = listOf(page)) }
+    }
+
+    @Test
+    fun flipbookTakesAPhotoOut() {
+        val photos = fixture().albums.flatMap { it.photos }.distinctBy { it.id }.take(12)
+        val face = app.selects.mobile.faces.Face(1, 1, 0.4f, 0.4f, 0.2f, 0.2f, 1f, 200, 0f, 0f, null, 1)
+        val page = Bitmap.createBitmap(405, 720, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(90, 120, 150)) }
+        var out = emptySet<Long>()
+        val book = app.selects.mobile.Flipbook.book(photos.mapIndexed { i, p -> p.copy(taken = 1_700_000_000_000 + i * 90_000_000L) }, photos.associate { it.id to listOf(face) }, 1)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { SelectsTheme { app.selects.mobile.ui.FlipbookScreen("Tsering", insets, {}, { book }, keepOut = { out = it }, ready = List(12) { page }) } }
+        repeat(5) { compose.mainClock.advanceTimeBy(100) }
+        compose.onNodeWithText("12 of 12").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Tsering, photo", substring = true)).performClick()
+        repeat(5) { compose.mainClock.advanceTimeBy(100) }
+        shootNow("flipbook-paused")
+        compose.onNodeWithText("Remove").performClick()
+        repeat(5) { compose.mainClock.advanceTimeBy(100) }
+        org.junit.Assert.assertEquals(1, out.size)
+        compose.onNodeWithText("11 of 12").assertExists()
+        compose.onNodeWithText("Put back 1").performClick()
+        repeat(5) { compose.mainClock.advanceTimeBy(100) }
+        org.junit.Assert.assertTrue(out.isEmpty())
+        compose.onNodeWithText("12 of 12").assertExists()
     }
 
     @Test fun glassPersonLight() = glassPerson("person-light")

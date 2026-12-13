@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.MaterialTheme
@@ -39,11 +40,11 @@ import app.selects.mobile.Photo
 import app.selects.mobile.formatBytes
 import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassSheet
-import androidx.compose.material.icons.outlined.Face
 import app.selects.mobile.ui.design.ListRow
-import app.selects.mobile.ui.design.RowIcon
+import app.selects.mobile.ui.design.LoadingState
 import app.selects.mobile.ui.design.PhotoTile
 import app.selects.mobile.ui.design.PushedPage
+import app.selects.mobile.ui.design.RowIcon
 import app.selects.mobile.ui.design.SectionHeader
 import app.selects.mobile.ui.design.SegmentedControl
 import app.selects.mobile.ui.design.SelectionMark
@@ -142,10 +143,13 @@ fun WithoutScreen(
         }
         val both = found
         if (chosen.isEmpty()) {
-            item(key = "nobody") { EmptyState(Icons.Outlined.Group, "Nobody chosen", "Tap the people whose photos you want to keep.") }
+            item(key = "nobody") { EmptyState(Icons.Outlined.Group, "Nobody chosen", "Tap the people whose photos you want to keep.", page = false) }
             return@PushedPage
         }
-        if (both == null) return@PushedPage
+        if (both == null) {
+            item(key = "loading") { LoadingState("Finding photos", page = false) }
+            return@PushedPage
+        }
         item(key = "tabs") {
             SegmentedControl(
                 listOf("Not in these · %,d".format(both.first.size), "Not sure · %,d".format(both.second.size)),
@@ -168,7 +172,7 @@ fun WithoutScreen(
                 ListRow("Name the unknown faces", Modifier.padding(top = Space.xs), subtitle = "Makes this list shorter", leading = { RowIcon(Icons.Outlined.Face) }, onClick = openWho)
             }
         if (shown.isEmpty()) {
-            item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "Nothing here", if (tab == 0) "No photos to list. Check Not sure." else "All faces were recognised.") }
+            item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "Nothing here", if (tab == 0) "No photos to list. Check Not sure." else "All faces were recognised.", page = false) }
             return@PushedPage
         }
         val all = shown.all { it.id in ticked }

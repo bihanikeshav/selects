@@ -622,6 +622,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 openWho = { push(Route.Who()) },
                         )
                     is Route.Person -> {
+                        LaunchedEffect(state.people) { model.findDoubts() }
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
                         if (card == null) LaunchedEffect(Unit) { pop() }
                         else {
@@ -675,7 +676,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                     is Route.Flipbook -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
                         if (card == null) LaunchedEffect(Unit) { pop() }
-                        else app.selects.mobile.ui.FlipbookScreen(card.person.name.takeIf { card.person.id != state.meId || !state.meConfirmed }, insets, ::pop, load = { model.flipbook(card.person.id) })
+                        else app.selects.mobile.ui.FlipbookScreen(card.person.name.takeIf { card.person.id != state.meId || !state.meConfirmed }, insets, ::pop, load = { model.flipbook(card.person.id) }, out = remember { model.leftOut(card.person.id) }, keepOut = { model.leaveOut(card.person.id, it) })
                     }
                     is Route.OnlyThem -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
