@@ -135,6 +135,9 @@ private sealed interface Route {
     /** Photos without the people who matter. */
     data object Without : Route
 
+    /** Putting names to faces nobody matched. */
+    data object Who : Route
+
     data class Flipbook(val id: Long) : Route
 
     data class OnlyThem(val id: Long) : Route
@@ -177,6 +180,7 @@ private fun encode(route: Route) =
         Route.People -> "people"
         is Route.Person -> "person|${route.id}"
         Route.Without -> "without"
+        Route.Who -> "who"
         is Route.Flipbook -> "flipbook|${route.id}"
         is Route.OnlyThem -> "only|${route.id}"
         is Route.CleanKind -> "clean|${if (route.deep) 1 else 0}|${route.kind}"
@@ -206,6 +210,7 @@ private fun decode(value: String): Route? {
         "people" -> Route.People
         "person" -> parts[1].toLongOrNull()?.let { Route.Person(it) }
         "without" -> Route.Without
+        "who" -> Route.Who
         "flipbook" -> parts[1].toLongOrNull()?.let { Route.Flipbook(it) }
         "only" -> parts[1].toLongOrNull()?.let { Route.OnlyThem(it) }
         "clean" -> Route.CleanKind(parts[2], parts[1] == "1")
@@ -472,7 +477,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 back = ::pop,
                                 open = { photos, index -> openPhotos(photos, index) },
                                 keep = { model.decide(it, "keep") },
-                                trash = { photos -> model.trashPhotosRequest(photos)?.let { trash.launch(it) } },
+                                trash = { photos -> scope.launch { model.trashPhotosRequest(photos)?.let { trash.launch(it) } } },
                             )
                     }
                     is Route.Story -> {
@@ -510,6 +515,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openFolders = { push(Route.Folders) },
                             openHomeTowns = { push(Route.HomeTowns) },
                             openAdvanced = { push(Route.Models) },
+                            openTotals = { push(Route.Space(SPACE_TOTALS)) },
                             changed = model::settingsChanged,
                             teach = { push(Route.Taste("")) },
                             liked = { push(Route.Liked) },
@@ -611,6 +617,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             hide = model::hidePeople,
                             openStrangerPhotos = { push(Route.CleanKind(app.selects.mobile.Cleanup.STRANGERS, false)) },
                                 openWithout = { push(Route.Without) },
+                                openWho = { push(Route.Who) },
                         )
                     is Route.Person -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
@@ -657,9 +664,11 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             ::pop,
                             find = model::withoutPeople,
                             open = { list, index -> openPhotos(list, index) },
-                            trash = { list -> model.trashPhotosRequest(list)?.let { trash.launch(it) } },
+                            trash = { list -> scope.launch { model.trashPhotosRequest(list, suggested = true)?.let { trash.launch(it) } } },
                             version = state.galleryCount to state.people,
+                            openWho = { push(Route.Who) },
                         )
+                    Route.Who -> app.selects.mobile.ui.WhoScreen(state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, load = model::nameless, answers = model.whoAnswers, finished = model::doneNaming)
                     is Route.Flipbook -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
                         if (card == null) LaunchedEffect(Unit) { pop() }
@@ -676,11 +685,12 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 insets,
                                 back = ::pop,
                                 open = { list, index -> openPhotos(list, index) },
-                                trash = { list -> model.trashPhotosRequest(list)?.let { trash.launch(it) } },
+                                trash = { list -> scope.launch { model.trashPhotosRequest(list)?.let { trash.launch(it) } } },
                             )
                         }
                     }
                     is Route.CleanKind -> {
+                        val trips = remember(state.albums) { app.selects.mobile.ByTrip.spans(state.albums) }
                         val cleanupScope = if (current.deep) CleanupScope.DEEP else CleanupScope.ALBUMS
                         val strangers = current.kind == app.selects.mobile.Cleanup.STRANGERS
                         CleanKindScreen(
@@ -694,7 +704,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             clear = { selected ->
                                 scope.launch {
                                     val request =
-                                        if (strangers) model.trashPhotosRequest(state.strangerPhotos.filter { it.id in selected })
+                                        if (strangers) model.trashPhotosRequest(state.strangerPhotos.filter { it.id in selected }, suggested = true)
                                         else model.trashRequest(selected, cleanupScope)
                                     request?.let { trash.launch(it) }
                                 }
@@ -705,21 +715,28 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             protect = if (strangers) null else { photo, on -> model.protectPhoto(photo, on) },
                             placeOf = model::placeOf,
                             shrink = if (app.selects.mobile.PhotoShrink.possible) ({ photos -> model.shrinkPhotos(photos) }) else null,
+                            trips = trips,
                         )
                     }
-                    is Route.Space ->
+                    is Route.Space -> {
+                        val trips = remember(state.albums) { app.selects.mobile.ByTrip.spans(state.albums) }
                         when (current.kind) {
-                            SPACE_VIDEOS -> BigVideosScreen(state.space.videos, insets, ::pop, model::shrinkVideos)
+                            SPACE_VIDEOS -> BigVideosScreen(state.space.videos, insets, ::pop, trips, model::shrinkVideos)
                             SPACE_CLEARED -> ClearedScreen(
                                     state.space.cleared,
                                     insets,
                                     ::pop,
                                     deleteForGood = { items -> model.deleteForGoodRequest(items)?.let { deleteForGood.launch(it) } },
                                     restore = { items -> model.restoreRequest(items)?.let { restore.launch(it) } },
+                                    trips = trips,
                                 )
-                            SPACE_LONG -> LongVideosScreen(state.space.longVideos, insets, ::pop, model::findMoment, model::keepPart)
+                            SPACE_TOTALS -> {
+                                LaunchedEffect(Unit) { model.readTotals() }
+                                TotalsScreen(state, insets, ::pop)
+                            }
+                            SPACE_LONG -> LongVideosScreen(state.space.longVideos, insets, ::pop, model::findMoment, trips, model::keepPart)
                             SPACE_REPLACED ->
-                                ReplacedScreen(state.space.replaced, insets, ::pop) { chosen ->
+                                ReplacedScreen(state.space.replaced, insets, ::pop, trips) { chosen ->
                                     scope.launch { model.trashReplacedRequest(chosen)?.let { trash.launch(it) } }
                                 }
                             SPACE_PROTECTED ->
@@ -732,11 +749,13 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                     insets,
                                     ::pop,
                                     open = { photos, index -> openPhotos(photos, index) },
+                                    trips = trips,
                                 ) { chosen ->
                                     if (copies) scope.launch { model.trashRawsRequest(chosen)?.let { trash.launch(it) } } else model.convertRaws(chosen.map { it.id })
                                 }
                             }
                         }
+                    }
                     Route.Folders ->
                         FoldersScreen(state.folders, insets, ::pop) { folder, on -> model.setTracked(folder.id, on) }
                     null ->
@@ -755,6 +774,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 hide = model::hidePeople,
                                 openStrangerPhotos = { push(Route.CleanKind(app.selects.mobile.Cleanup.STRANGERS, false)) },
                                 openWithout = { push(Route.Without) },
+                                openWho = { push(Route.Who) },
                             )
                         else if (target == "tab2")
                             CleanupScreen(

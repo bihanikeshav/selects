@@ -158,6 +158,23 @@ object Faces {
     /** Faces in [photoIds] too rare for People, with who they may be. */
     fun strays(context: Context, photoIds: Collection<Long>): List<Stray> = FaceStore(context).use { it.strays(photoIds) }
 
+    fun nameless(context: Context): List<Nameless> = FaceStore(context).use { it.nameless() }
+
+    /** Says who [faceIds] are: someone known. */
+    fun place(context: Context, faceIds: Collection<Long>, personId: Long) = FaceStore(context).use { it.place(faceIds, personId) }
+
+    fun placeNew(context: Context, faceIds: Collection<Long>, name: String) = FaceStore(context).use { it.placeNew(faceIds, name) }
+
+    fun placeStrangers(context: Context, faceIds: Collection<Long>) = FaceStore(context).use { it.placeStrangers(faceIds) }
+
+    fun unplace(context: Context, faceIds: Collection<Long>, added: Long? = null) = FaceStore(context).use { it.unplace(faceIds, added) }
+
+    /** Says [faceIds] are not [personId], or ([not] false) takes that back. */
+    fun refuse(context: Context, faceIds: Collection<Long>, personId: Long, not: Boolean = true) = FaceStore(context).use { it.refuse(faceIds, personId, not) }
+
+    /** Groups every face again, with what the owner said since. */
+    fun regroup(context: Context) = FaceStore(context).use { FaceWorker.cluster(it, refine = true) }
+
     fun notSame(context: Context, a: Long, b: Long) = FaceStore(context).use { it.notSame(a, b) }
 
     /** Takes one face out of its person (null) or gives it to another; clustering leaves it there. */

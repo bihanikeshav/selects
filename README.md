@@ -6,6 +6,8 @@
 
 **Cull thousands of travel photos down to your keepers — locally, privately, on your own machine.**
 
+On your computer, or [on your Android phone](#selects-for-android).
+
 Point it at a folder of photos and videos. It indexes, scores, clusters, and groups them into
 day-by-day stories, surfaces the best shots, and gets out of your way. Nothing is uploaded anywhere.
 (The Map view is an exception: it loads OpenStreetMap tiles from the internet, and reverse
@@ -65,7 +67,36 @@ Selects does not install updates automatically.
 | Models page | See what's on disk vs missing; download SigLIP 2, RAM++, HyperIQA, InsightFace, Whisper |
 | Watch folder | Point it at your camera dump; new files index automatically |
 
-## Install
+## Selects for Android
+
+A separate app that does the whole job on the phone. It needs no computer, no account and no
+upload, and works on Android 9 or newer.
+
+**[Download for Android](https://selects.best/android/)** (about 43 MB). Open the file and, if
+Android asks, allow your browser to install apps. New versions then show up inside the app.
+
+| | |
+|---|---|
+| **Trips** | Finds your trips from dates and places, names them, and puts them on a map. Back-to-back trips fold into one journey. |
+| **Best of each trip** | Picks the strongest photos, learns from the ones you like, and lets you go through the rest quickly. |
+| **Clean up** | Exact copies, bursts and retakes, old screenshots, forwards, blank shots. You choose what goes, and it can be restored for 30 days (Android 11 or newer). |
+| **Free up space** | Makes smaller copies of big videos and burst photos, cuts long videos to the good part, and saves old RAW files as JPEG. You compare each copy before an original goes. |
+| **By trip** | Clean up, Free up space and Recently cleared can be sorted by trip, narrowed to one, and ticked a trip at a time. |
+| **People** | Groups faces, finds the photos a friend would want from a trip, and the ones without the people you care about. |
+| **Search** | Finds photos by what is in them, once its models are downloaded. |
+| **Google Photos in batches** | Sorts what you download from Google Photos: picks go to an album, the rest can leave the phone. |
+| **Stories and carousels** | Lays out a trip for Instagram. |
+
+Photos and videos are read on the phone and never leave it unless you share them. The app goes
+online to check for updates and to download its models. The models use the phone's AI or graphics
+chip where that gives the right answer, and the main processor everywhere else.
+
+The app and the desktop version do not share a library yet. Source and build steps are in
+[`mobile/`](mobile/README.md).
+
+## Install on a computer
+
+For the phone app, see [Selects for Android](#selects-for-android).
 
 **One line (recommended)** — installs via [uv](https://docs.astral.sh/uv/), which brings its own
 Python, so there is nothing to install first and no downloaded app for macOS Gatekeeper or Windows
@@ -120,7 +151,7 @@ CPU. `selects doctor` and the **Models** page show which provider this machine s
 ## Architecture
 
 **API-first**: a FastAPI backend does all the work; every client — web UI, CLI, future mobile — is
-just another consumer of the same `/api` surface. State lives in a per-library SQLite DB inside the
+just another consumer of the same `/api` surface. (The Android app is separate: it does its own work on the phone.) State lives in a per-library SQLite DB inside the
 photo folder (`<folder>/.selects/`), so a library is self-contained and portable.
 
 ```mermaid
@@ -203,9 +234,9 @@ sidecars for every format and defaults to dry-run.
 - [x] Video highlights, clip/moment cull, local transcripts, Models page
 - [x] CPU desktop builds for Windows, macOS, Linux + PyPI package
 - [x] CUDA / CoreML GPU path (Windows `onnxruntime-gpu` + `selects doctor --fix`)
+- [x] [Android app](#selects-for-android): trips, best photos, clean up, smaller videos, people and search, all on the phone
 
 **Planned**
-- [ ] **Android standalone (in progress)**: [native Android app](mobile/README.md) with photo import, on-device technical analysis, and saved reviews
 - [ ] **Android companion**: optional LAN remote for the desktop backend
 - [ ] Cursor-based pagination, auto-tuned aesthetic/burst thresholds, iOS parity
 
@@ -311,6 +342,7 @@ autogenerate a revision against a throwaway SQLite URL and review it — SQLite 
 | `selects/ml/` | Embedding, tagging, faces, clustering, stories, video cull, Whisper |
 | `selects/server/` | FastAPI app, routes, WebSocket progress bus |
 | `frontend/` | React + Vite + TypeScript web UI |
+| `mobile/` | The Android app (Kotlin, Jetpack Compose) and its models |
 | `tests/` · `docs/` | Test suite · landing page (GitHub Pages) |
 
 **Desktop build** — `pip install "pyinstaller>=6.6"` then `python packaging/build.py [--ml]`. It

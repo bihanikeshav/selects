@@ -32,6 +32,7 @@ import app.selects.mobile.AppSettings
 import app.selects.mobile.HomeTown
 import app.selects.mobile.OfflinePlaces
 import app.selects.mobile.UiState
+import app.selects.mobile.formatBytes
 import app.selects.mobile.Updates
 import app.selects.mobile.ml.ModelStatus
 import app.selects.mobile.ml.ModelsViewModel
@@ -72,6 +73,7 @@ fun SettingsScreen(
     teach: (() -> Unit)? = null,
     liked: () -> Unit = {},
     clearTaste: () -> Unit = {},
+    openTotals: () -> Unit = {},
 ) {
     var clearing by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -220,6 +222,7 @@ fun SettingsScreen(
             }
             item(key = "advanced") {
                 InsetGroup(Modifier.padding(top = Space.l)) {
+                    ListRow("Your totals", trailing = { RowValue(formatBytes(state.totals.bytes)); RowChevron() }, onClick = openTotals)
                     ListRow("Advanced and diagnostics", onClick = openAdvanced)
                 }
             }

@@ -419,40 +419,15 @@ fun FriendBundlesScreen(
             asking = null
             then()
         }
-        GlassSheet(onDismiss = { asking = null }, title = "Who is this?") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-                FaceAvatar(s.card.cover, s.card.face, 72.dp)
-                Spacer(Modifier.weight(1f))
-                SelectsButton("Nobody I know", { answer { isNobody(s.card.person.id) } }, kind = ButtonKind.Secondary, size = ButtonSize.M)
-            }
-            val order = s.likely.withIndex().associate { it.value.first to it.index }
-            val choices = people.sortedBy { order[it.person.id] ?: Int.MAX_VALUE }
-            LazyVerticalGrid(
-                GridCells.Fixed(4),
-                contentPadding = PaddingValues(horizontal = Space.Gutter, vertical = Space.s),
-                verticalArrangement = Arrangement.spacedBy(Space.m),
-                horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                modifier = Modifier.heightIn(max = 420.dp),
-            ) {
-                items(choices.size, key = { choices[it].person.id }) { i ->
-                    val p = choices[i]
-                    Column(
-                        Modifier.clip(Corners.Thumb).clickable(role = Role.Button) { answer { isThem(s.card.person.id, p.person.id) } },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        FaceAvatar(p.cover, p.face, 56.dp)
-                        Text(
-                            if (p.person.id == meId) "You" else p.person.name,
-                            style = Selects.type.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = Space.xxs),
-                        )
-                    }
-                }
-            }
-        }
+        WhoSheet(
+            s.card.cover,
+            s.card.face,
+            people,
+            meId,
+            s.likely.map { it.first },
+            dismiss = { asking = null },
+            nobody = { answer { isNobody(s.card.person.id) } },
+        ) { id -> answer { isThem(s.card.person.id, id) } }
     }
 }
 

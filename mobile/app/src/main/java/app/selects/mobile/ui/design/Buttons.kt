@@ -41,9 +41,10 @@ import app.selects.mobile.ui.Space
  * Primary: solid white in dark, black in light (one per screen). Secondary: tonal grey. Tertiary:
  * text, an action that does something here ("Tick all", "Undo"). Link: silver text, an action that
  * goes somewhere or shows more ("See all", "Show all"). Quiet: neutral text only (ink, no accent),
- * for the least important answer beside grey ones.
+ * for the least important answer beside grey ones. Going: red, only for a choice that is made and
+ * says something will go ("Rejected").
  */
-enum class ButtonKind { Primary, Secondary, Tertiary, Link, Quiet }
+enum class ButtonKind { Primary, Secondary, Going, Tertiary, Link, Quiet }
 
 /**
  * Which edge of a Tertiary (text) button lines its text up with the content edge (the gutter or a
@@ -87,6 +88,7 @@ fun SelectsButton(
         when (kind) {
             ButtonKind.Primary -> Selects.accent.fill to Selects.accent.onFill
             ButtonKind.Secondary -> scheme.surfaceContainerHighest to scheme.onSurface
+            ButtonKind.Going -> Selects.colors.going to Selects.colors.onGoing
             ButtonKind.Tertiary -> Color.Transparent to Selects.accent.text
             ButtonKind.Link -> Color.Transparent to Selects.colors.link
             ButtonKind.Quiet -> Color.Transparent to scheme.onSurface

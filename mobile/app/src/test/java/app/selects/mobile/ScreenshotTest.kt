@@ -11,6 +11,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
@@ -198,12 +201,12 @@ class ScreenshotTest {
 
     @Test
     fun bigVideos() {
-        shot("big-videos") { app.selects.mobile.ui.BigVideosScreen(spaceState().space.bigVideos, insets, {}, { _, _ -> }) }
+        shot("big-videos") { app.selects.mobile.ui.BigVideosScreen(spaceState().space.bigVideos, insets, {}, shrink = { _, _ -> }) }
     }
 
     @Test
     fun oldRaws() {
-        shot("old-raws") { app.selects.mobile.ui.RawScreen(false, spaceState().space.oldRaws, insets, {}, { _, _ -> }, {}) }
+        shot("old-raws") { app.selects.mobile.ui.RawScreen(false, spaceState().space.oldRaws, insets, {}, { _, _ -> }, act = {}) }
     }
 
     @Test
@@ -337,7 +340,7 @@ class ScreenshotTest {
         return state.copy(
             albumCleanup = groups,
             freedBytes = 640_000_000,
-            savedTotal = 3_900_000_000,
+            totals = Saved.Totals(3_900_000_000, 812),
             space = Space(loaded = true, replaced = replaced, protectedPhotos = (38 until 46).map { at(it) }),
         )
     }
@@ -683,7 +686,7 @@ class ScreenshotTest {
     private fun glassCleanup(name: String, scrollDp: Float = 0f) {
         val base = spaceState()
         val p = base.albums.flatMap { it.photos }
-        val state = base.copy(savedTotal = 3_900_000_000, space = base.space.copy(protectedPhotos = p.subList(38, 42)))
+        val state = base.copy(totals = Saved.Totals(3_900_000_000, 812), space = base.space.copy(protectedPhotos = p.subList(38, 42)))
         reprime(piles(state.albumCleanup).flatMap { it.photos.take(1) })
         shellShot(name, 2, scrollDp) { pad -> CleanupScreen(state, pad, {}, {}, {}, openKind = { _, _ -> }) }
     }
@@ -865,6 +868,7 @@ class ScreenshotTest {
      * scale, not a fade): frames of one pushed page at 0, 25, 50 and 100dp of scroll.
      */
     @Test
+    @Config(qualifiers = "+h520dp") // Short enough that three stacks scroll.
     fun glassTitleCollapseFrames() {
         val state = glassCleanState()
         val sets = state.albumCleanup.filter { it.kind == Cleanup.SIMILAR }
@@ -901,6 +905,133 @@ class ScreenshotTest {
         fun bandOf(b: Bitmap) = IntArray(b.width * band).also { b.getPixels(it, 0, b.width, 0, 0, b.width, band) }
         for (i in 1 until frames.size) org.junit.Assert.assertFalse(bandOf(frames[i - 1]).contentEquals(bandOf(frames[i])))
     }
+
+    /** The same pages with their items under the trips they were taken on. */
+    private fun tripsOf(taken: List<Long>): List<TripSpan> {
+        val at = taken.filter { it > 0 }.sorted()
+        val third = at.size / 3
+        return listOf(
+            TripSpan("a", "Ladakh", "26 Mar – 2 Apr ’26", at[at.size - third], at.last()),
+            TripSpan("b", "Munnar and Alleppey", "12–16 Jan ’26", at[third], at[at.size - third - 1]),
+        )
+    }
+
+    private fun clearedByTrip(name: String) {
+        val state = glassCleanState()
+        cleanShot(name, state.space.cleared.map { it.asPhoto() }) { pad ->
+            ClearedScreen(state.space.cleared, pad, {}, start = state.space.cleared.take(3).map { it.id }.toSet(), trips = tripsOf(state.space.cleared.map { it.taken }))
+        }
+    }
+
+    @Test fun tripClearedLight() = clearedByTrip("trip-cleared-light")
+
+    @Test @Config(qualifiers = "+night") fun tripClearedDark() = clearedByTrip("trip-cleared-dark")
+
+    /** "By trip" tapped, then one trip chosen: the button is about that trip alone. */
+    @Test
+    fun tripVideosNarrowToOneTrip() {
+        val state = glassCleanState()
+        val videos = state.space.bigVideos.mapIndexed { i, v -> v.copy(taken = 1_741_600_000_000 - i * 9_000_000_000) }
+        val trips = tripsOf(videos.map { it.taken })
+        var asked: List<Long>? = null
+        reprime(videos.map { it.asPhoto() })
+        compose.setContent { SelectsTheme { BigVideosScreen(videos, PaddingValues(0.dp), {}, trips) { ids, _ -> asked = ids } } }
+        compose.onNodeWithText("By trip").performClick()
+        compose.waitForIdle()
+        shootNow("trip-videos")
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Ladakh") and androidx.compose.ui.test.hasClickAction()).onFirst().performClick()
+        compose.waitForIdle()
+        shootNow("trip-videos-one")
+        compose.onNodeWithText("Shrink").performClick()
+        compose.waitForIdle()
+        org.junit.Assert.assertEquals(videos.filter { it.taken >= trips[0].from }.map { it.id }.toSet(), asked!!.toSet())
+    }
+
+    private fun shootNow(name: String) {
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** A real sheet, in its own window: its edge goes around it, not along the top of the screen. */
+    @Test
+    @Config(qualifiers = "+night")
+    fun sheetEdgeIsAroundTheSheet() {
+        compose.setContent {
+            SelectsTheme {
+                app.selects.mobile.ui.design.GlassSheet({}, title = "Shrink 12 photos?") {
+                    app.selects.mobile.ui.design.SheetText("Every take stays, at the same resolution, in about half the space.")
+                    app.selects.mobile.ui.design.SheetButtons("Cancel", {}, "Shrink") {}
+                }
+            }
+        }
+        compose.waitForIdle()
+        val view = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        File(out, "sheet-edge.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val edge = compose.onNodeWithTag(app.selects.mobile.ui.design.SHEET_TAG).fetchSemanticsNode().boundsInWindow
+        org.junit.Assert.assertTrue("$edge in ${view.height}", edge.top > view.height / 3f && edge.bottom >= view.height - 2)
+        // The edge is lighter than the sheet just under it, and nothing is drawn along the top of the screen.
+        val x = view.width / 2
+        fun light(y: Int) = android.graphics.Color.luminance(bitmap.getPixel(x, y))
+        org.junit.Assert.assertTrue(light(edge.top.toInt()) > light(edge.top.toInt() + 12))
+        org.junit.Assert.assertEquals(light(40), light(0), 0.001f)
+    }
+
+    /** Reject shows at once, before the library has written it down, and a second tap takes it back. */
+    @Test
+    @Config(qualifiers = "+night")
+    fun rejectShowsAtOnce() {
+        val asked = mutableListOf<String>()
+        val photos = glassCleanState().space.protectedPhotos.map { it.copy(decision = "unreviewed") }
+        reprime(photos)
+        compose.setContent { SelectsTheme { Viewer(photos, 2, {}) { _, d -> asked += d } } }
+        compose.onNodeWithText("Reject").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Rejected").assertExists()
+        shootNow("viewer-rejected")
+        compose.onNodeWithText("Keep").performClick()
+        compose.waitForIdle()
+        shootNow("viewer-kept")
+        compose.onNodeWithText("Kept").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Reject").assertExists()
+        org.junit.Assert.assertEquals(listOf("reject", "keep", "unreviewed"), asked)
+    }
+
+    private fun whoShot(name: String, guess: Boolean) {
+        val state = fixture()
+        val cards = state.people.filter { it.face != null && it.cover != null }
+        val person = cards.first()
+        val unknown = (0 until 9).map { i -> cards[(i + 1) % cards.size].let { c -> NamelessCard(listOf(1000L + i), c.face!!.copy(id = 1000L + i, photoId = 1000L + i), c.cover!!, setOf(1000L + i), if (guess) listOf(person.person.id to 0.55f - i * 0.02f) else emptyList()) } }
+        reprime(cards.mapNotNull { it.cover })
+        pushedShot(name) { pad ->
+            app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { unknown }, WhoAnswers({ _, _, _ -> }, { _, _ -> }, {}, { _, _, _ -> }))
+        }
+    }
+
+    @Test fun whoGuess() = whoShot("who-guess", true)
+
+    @Test @Config(qualifiers = "+night") fun whoRest() = whoShot("who-rest", false)
+
+    private fun totalsShot(name: String) {
+        val state =
+            glassCleanState().copy(
+                totals =
+                    Saved.Totals(
+                        48_900_000_000, 3_412, 6_200_000_000,
+                        mapOf(Saved.Kind.CLEARED to Saved.Part(9_800_000_000, 1_204), Saved.Kind.VIDEO to Saved.Part(21_400_000_000, 61), Saved.Kind.PHOTO to Saved.Part(700_000_000, 240)),
+                        Saved.Part(17_000_000_000, 1_907), 312, 1_088,
+                    )
+            )
+        cleanShot(name, emptyList()) { pad -> app.selects.mobile.ui.TotalsScreen(state, pad) {} }
+    }
+
+    @Test fun totalsLight() = totalsShot("totals-light")
+
+    @Test @Config(qualifiers = "+night") fun totalsDark() = totalsShot("totals-dark")
 
     @Test fun cleanClearedLight() = clearedShot("clean-cleared-light")
 
@@ -1581,7 +1712,7 @@ class ScreenshotTest {
                 CleanupGroup(Cleanup.LOW_DETAIL, null, many(8, 41)),
                 CleanupGroup(Cleanup.RESAVED, p[12], many(12, 37)),
             )
-        val state = site.state.copy(albumCleanup = groups, space = Space(loaded = true, bigVideos = videos), savedTotal = 3_900_000_000)
+        val state = site.state.copy(albumCleanup = groups, space = Space(loaded = true, bigVideos = videos), totals = Saved.Totals(3_900_000_000, 812))
         primeScaled(p, listOf(192, 240, 256, 320, 384))
         shellShot("site-cleanup", 2) { pad -> CleanupScreen(state, pad, {}, {}, {}, openKind = { _, _ -> }) }
     }

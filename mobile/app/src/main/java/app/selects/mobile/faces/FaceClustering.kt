@@ -243,6 +243,24 @@ object FaceClustering {
             }
         }
 
+        // An odd face the owner gave to someone anchors that person, but hardly looks like the rest
+        // of them: the group they mostly are joins it, or it would be taken for somebody new.
+        for ((p, anchor) in anchors) {
+            val rest =
+                groups.filter { g -> g.fixed == null && g.size > 0 && g.members.count { it.personId == p } * 2 >= g.size }
+                    .maxWithOrNull(compareBy<Group> { it.size }.thenByDescending { it.key }) ?: continue
+            val twice = rest.members.filter { it.photoId in anchor.photos }
+            if (twice.isEmpty()) anchor.absorb(rest)
+            else {
+                // In a photo where the owner pointed them out, the other face is somebody else.
+                rest.members.filter { it !in twice }.forEach(anchor::add)
+                rest.members.clear()
+                rest.photos.clear()
+                rest.version++
+                twice.forEach { newGroup(null).add(it) }
+            }
+        }
+
         // 3. Fragments of one person.
         while (true) {
             val live = groups.filter { it.size >= MIN_FACES }

@@ -39,6 +39,9 @@ import app.selects.mobile.Photo
 import app.selects.mobile.formatBytes
 import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassSheet
+import androidx.compose.material.icons.outlined.Face
+import app.selects.mobile.ui.design.ListRow
+import app.selects.mobile.ui.design.RowIcon
 import app.selects.mobile.ui.design.PhotoTile
 import app.selects.mobile.ui.design.PushedPage
 import app.selects.mobile.ui.design.SectionHeader
@@ -66,6 +69,7 @@ fun WithoutScreen(
     trash: (List<Photo>) -> Unit,
     /** Changes when photos went, so they are looked for again. */
     version: Any? = null,
+    openWho: () -> Unit = {},
 ) {
     var chosen by rememberSaveable { mutableStateOf(listOfNotNull(meId)) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -152,13 +156,17 @@ fun WithoutScreen(
         }
         item(key = "why") {
             Text(
-                if (tab == 0) "Only faces are checked: someone seen from behind can be missed."
+                if (tab == 0) "Only faces are checked: someone seen from behind or far away can be missed."
                 else "Someone here could not be recognised, so look closely.",
                 style = Selects.type.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.s),
             )
         }
+        if (tab == 1 && both.second.isNotEmpty())
+            item(key = "who") {
+                ListRow("Name the unknown faces", Modifier.padding(top = Space.xs), subtitle = "The more you name, the fewer are here", leading = { RowIcon(Icons.Outlined.Face) }, onClick = openWho)
+            }
         if (shown.isEmpty()) {
             item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "Nothing here", if (tab == 0) "Every photo with faces has one of them, or is under Not sure." else "Every face in the other photos was recognised.") }
             return@PushedPage

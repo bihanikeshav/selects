@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.LinearProgressIndicator
@@ -164,9 +165,20 @@ fun CleanupScreen(
                 when {
                     deepIntro -> DeepIntro(state, startDeep)
                     !state.cleanupReady -> Checking()
-                    else -> Summary(safe.sumOf { it.bytes }, safe.size, look.sumOf { it.bytes }, look.size, state.freedBytes, state.cleanupUpdating, state.savedTotal)
+                    else -> Summary(safe.sumOf { it.bytes }, safe.size, look.sumOf { it.bytes }, look.size, state.freedBytes, state.cleanupUpdating)
                 }
             }
+            if (state.totals.items > 0)
+                item(key = "totals") {
+                    ListRow(
+                        "Freed so far",
+                        Modifier.padding(top = Space.xs),
+                        subtitle = "%,d photos and videos".format(state.totals.items),
+                        leading = { RowIcon(Icons.Outlined.BarChart) },
+                        value = formatBytes(state.totals.bytes),
+                        onClick = { openSpace(SPACE_TOTALS) },
+                    )
+                }
             if (running)
                 item(key = "progress") { Box(Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.m)) { ProgressStrip(state, pause, resume) } }
             state.received?.takeIf { it.status == "running" && it.total > it.done && !running }?.let { job ->
@@ -252,7 +264,7 @@ internal fun Progress(text: String, fraction: Float?) {
  * trash, freed when the trash empties. Numbers are tabular, so the count-up never jitters.
  */
 @Composable
-private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount: Int, inTrash: Long, updating: Boolean, savedTotal: Long) {
+private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount: Int, inTrash: Long, updating: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val shown by animateFloatAsState(safeBytes.toFloat(), tween(900, easing = Motion.Standard), label = "safe")
     val nothing = safeBytes == 0L && lookBytes == 0L
@@ -293,7 +305,6 @@ private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount:
             listOfNotNull(
                 "Checking new photos".takeIf { updating },
                 "${formatBytes(inTrash)} moved to trash today".takeIf { inTrash > 0 },
-                "${formatBytes(savedTotal)} total".takeIf { savedTotal > 0 },
             )
         if (status.isNotEmpty())
             Text(

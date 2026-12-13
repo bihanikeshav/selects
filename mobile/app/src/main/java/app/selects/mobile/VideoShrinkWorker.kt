@@ -299,6 +299,8 @@ object Replacements {
         val fromMs: Long = 0,
         val toMs: Long = 0,
         val durationMs: Long = 0,
+        /** When the original was photographed or filmed, looked up when shown; 0 when not known. */
+        val taken: Long = 0,
     ) {
         /** Videos and photos are numbered apart, so the same number can be one of each. */
         val key: String

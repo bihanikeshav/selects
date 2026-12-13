@@ -39,6 +39,7 @@ import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.CountingActionBar
 import app.selects.mobile.ui.design.EmptyState
+import app.selects.mobile.TripSpan
 import app.selects.mobile.ui.design.GlassSheet
 import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.PhotoTile
@@ -95,6 +96,7 @@ fun TakeStacksScreen(
     /** For previews: where the page starts ([StacksView]), and how far into the walkthrough. */
     start: String = StacksView.GRID,
     walkFrom: Int = 0,
+    trips: List<TripSpan> = emptyList(),
 ) {
     val all = remember(groups, kind) { TakeStacks.of(groups.filter { it.kind == kind }) }
     // The owner's chosen best per stack, and stacks kept whole this visit.
@@ -104,7 +106,11 @@ fun TakeStacksScreen(
     var walk by remember(kind) { mutableStateOf(if (start == StacksView.WALK) (0 until walkFrom).fold(StackWalk(all)) { w, i -> if (i % 4 == 3) w.keepAll() else w.keepBest() } else null) }
     var confirm by remember(kind) { mutableStateOf<List<Photo>?>(null) }
     var smaller by remember(kind) { mutableStateOf<List<TakeStack>?>(null) }
-    val stacks = all.filter { it.key !in hidden }
+    val left = remember(all, hidden) { all.filter { it.key !in hidden } }
+    // One trip's extra takes are all from that trip already.
+    val orders = if (StoryBudget.isStory(kind)) listOf(Order.OLDEST) else listOf(Order.OLDEST, Order.TRIP, Order.NEWEST)
+    val page = rememberTripPage("stacks:$kind", left, trips, orders, { it.best.taken }, { s -> s.takes.sumOf { it.bytes } })
+    val stacks = page.items
     val going = TakeStacks.clearing(stacks, chosen)
     fun reasons(s: TakeStack, best: Photo): List<String> =
         buildList {
@@ -188,6 +194,7 @@ fun TakeStacksScreen(
                     item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "No more takes to look at here.") }
                     return@PushedPage
                 }
+                orderChips(page)
                 item(key = "head") {
                     SectionHeader(
                         "Stacks",
@@ -211,19 +218,29 @@ fun TakeStacksScreen(
                             onClick = { smaller = stacks },
                         )
                     }
-                stacks.chunked(2).forEach { row ->
-                    item(key = "row" + row.first().key) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, bottom = Space.m).animateItem(),
-                            horizontalArrangement = Arrangement.spacedBy(Space.s),
-                        ) {
-                            row.forEach { s ->
-                                StackCard(s, s.bestOf(chosen[s.key]), caption(s.bestOf(chosen[s.key])), { view = StacksView.open(s.key) }, Modifier.weight(1f))
+                val rows: Rows<TakeStack> = { some ->
+                    some.chunked(2).forEach { row ->
+                        item(key = "row" + row.first().key) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, bottom = Space.m).animateItem(),
+                                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                            ) {
+                                row.forEach { s ->
+                                    StackCard(s, s.bestOf(chosen[s.key]), caption(s.bestOf(chosen[s.key])), { view = StacksView.open(s.key) }, Modifier.weight(1f))
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
                             }
-                            if (row.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
+                if (page.byTrip)
+                    tripSections(
+                        page.sections,
+                        { s -> s.clears(s.bestOf(chosen[s.key])).sumOf { it.bytes } },
+                        { some -> TakeStacks.clearing(some, chosen).takeIf { it.isNotEmpty() }?.let { takes -> "Keep best" to { confirm = takes.take(TRASH_BATCH) } } },
+                        rows,
+                    )
+                else rows(stacks)
             }
     }
 

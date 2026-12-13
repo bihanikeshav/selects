@@ -175,6 +175,7 @@ fun PeopleScreen(
     hide: (List<Long>) -> Unit = {},
     openStrangerPhotos: () -> Unit = {},
     openWithout: () -> Unit = {},
+    openWho: () -> Unit = {},
 ) {
     var merging by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -283,6 +284,16 @@ fun PeopleScreen(
                         subtitle = "Choose who matters, see the rest",
                         leading = { RowIcon(Icons.Outlined.PersonOff) },
                         onClick = openWithout,
+                    )
+                }
+            if (state.people.isNotEmpty() && !selecting)
+                item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
+                    ListRow(
+                        "Name unknown faces",
+                        Modifier.bleed().animateItem(),
+                        subtitle = "A dozen at a time",
+                        leading = { RowIcon(Icons.Outlined.Face) },
+                        onClick = openWho,
                     )
                 }
             if (state.artHints.isNotEmpty() && !selecting)
