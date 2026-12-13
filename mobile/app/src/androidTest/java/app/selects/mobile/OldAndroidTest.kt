@@ -131,6 +131,29 @@ class OldAndroidTest {
         assertTrue(MediaAccess.images(context).any { it.uri.toUri().lastPathSegment == first.lastPathSegment })
     }
 
+    /** Restored from the trash, an original is listed beside its smaller copy again. */
+    @Test
+    fun aRestoredOriginalIsListedWithItsCopy() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val resolver = context.contentResolver
+        val original = photo(2)
+        val copy = photo(3)
+        val size = MediaAccess.selected(context, original).bytes
+        Replacements.record(context, 1, original.toString(), copy, 1, Replacements.PHOTO, originalBytes = size, copyBytes = 1)
+        val done = Replacements.all(context).filter { it.copy == copy.toString() }
+        fun trash(on: Int) = assertEquals(1, resolver.update(original, ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, on) }, null, null))
+        fun listed(): Boolean {
+            Replacements.bringBack(context, { Replacements.present(context, it) }, { 1 })
+            return Replacements.all(context).any { it.copy == copy.toString() }
+        }
+        trash(1)
+        Replacements.setAside(context, done)
+        assertTrue("in the trash", !listed())
+        trash(0)
+        assertTrue("restored", listed())
+        Replacements.forget(context, done)
+    }
+
     @Test
     fun savesAStoryToTheGallery() {
         val frame = Bitmap.createBitmap(400, 500, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
