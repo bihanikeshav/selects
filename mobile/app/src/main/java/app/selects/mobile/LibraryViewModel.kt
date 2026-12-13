@@ -65,12 +65,14 @@ data class TripCull(
     val moments: List<TripMoment> = emptyList(),
     /** How far the photos that may lead the trip lean, in degrees, where they have a clear horizon. */
     val tilt: Map<Long, Double> = emptyMap(),
+    /** Photos from the way there and back: only for the cover, when the trip has nothing fit for one. */
+    val way: List<Photo> = emptyList(),
 ) {
     val best = verdicts.filter { it.pile == Pile.BEST }.sortedWith(compareBy<Verdict> { it.photo.taken }.thenBy { it.photo.id })
     /** Runners-up that just missed Best, each with [Verdict.missed]. */
     val closeCalls = verdicts.filter { it.closeCall && it.pile != Pile.BEST }.sortedWith(compareBy<Verdict> { it.photo.taken }.thenBy { it.photo.id })
     /** The same photos, the one that should stand for the trip first; [best] is in trip order. */
-    val covers: List<Photo> by lazy { Covers.rank(best, signals, tilt) }
+    val covers: List<Photo> by lazy { Covers.withView(Covers.rank(best, signals, tilt), way, signals) }
     /** [best] in the order of [covers]: the most beautiful first. */
     val strongest: List<Verdict> by lazy { best.associateBy { it.photo.id }.let { by -> covers.mapNotNull { by[it.id] } } }
     val review = verdicts.filter { it.pile == Pile.REVIEW }
@@ -1061,7 +1063,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
         // Journey photos are all in its trips: read each photo once.
         val tripPhotos = trips.filter { it.group.kind == GroupKind.TRIP }.flatMap { it.photos }
-        refreshSmarts(tripPhotos)
+        refreshSmarts(tripPhotos + trips.flatMap { it.group.onTheWay })
         val meId = runCatching { Faces.me(app)?.person?.id }.getOrNull()
         // Faces, once found, replace the tag-based guess: real counts, the owner, closed eyes.
         val faces = runCatching { Faces.faceSignals(app, tripPhotos.distinctBy { it.id }) }.getOrDefault(emptyMap())
@@ -1075,7 +1077,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             // Only the owner's own camera: photos received on WhatsApp and the like are never in a trip.
             val photos = album.photos
             val signals =
-                smartsFor(photos).toMutableMap().also { map ->
+                smartsFor(photos + album.group.onTheWay).toMutableMap().also { map ->
                     photos.forEach { p ->
                         val f = faces[p.id] ?: return@forEach
                         map[p.id] =
@@ -1093,12 +1095,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 }
             val ids = photos.mapTo(HashSet()) { it.id }
             val tripMarks = BestMarks(marks.added.filterTo(HashSet()) { it in ids }, marks.removed.filterTo(HashSet()) { it in ids })
-            val hash = (((photos.hashCode() * 31 + settings) * 31 + signals.hashCode()) * 31 + tripMarks.hashCode()) * 31 + tasteStamp.hashCode()
+            val hash = (((photos.hashCode() * 31 + album.group.onTheWay.hashCode() * 17 + settings) * 31 + signals.hashCode()) * 31 + tripMarks.hashCode()) * 31 + tasteStamp.hashCode()
             val cached = cullCache[album.key]?.takeIf { it.first == hash }?.second
             val cull =
                 cached
                     ?: Culling.trip(photos, signals, strictness, blur, eyes, zone, tripMarks, taste = TasteTeacher.blend(learned, photos, signals))
-                        .let { r -> TripCull.of(r.verdicts, signals, r.stacks, r.moments) }
+                        .let { r -> TripCull.of(r.verdicts, signals, r.stacks, r.moments).copy(way = album.group.onTheWay) }
                         .let(::levelled)
             cullCache[album.key] = hash to cull
             album.key to cull

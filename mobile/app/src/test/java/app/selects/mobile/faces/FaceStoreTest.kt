@@ -437,6 +437,30 @@ class FaceStoreTest {
     }
 
     @Test
+    fun facesOfOneGuessThatLookAlikeAreOneQuestion() {
+        val me = identity()
+        val side = partly(me, 0.55f)
+        // About 0.5 alike: too little on its own, enough when both look like the same person.
+        fun turned() = FaceClustering.unit(FloatArray(128) { i -> side[i] + 0.08f * random.nextGaussian().toFloat() })
+        store.taken = { emptyMap() }
+        store.save((0 until 8).map { PhotoFaces(100L + it, 1, listOf(newFace(like(me)))) })
+        FaceWorker.cluster(store, refine = true)
+        val id = store.people().first().id
+        store.save((300L..305L).map { PhotoFaces(it, 1, listOf(newFace(turned()))) })
+        val asked = store.nameless().filter { it.likely.firstOrNull()?.first == id }
+        assertTrue("fewer questions than faces: ${asked.map { it.faces.size }}", asked.size < asked.sumOf { it.faces.size })
+        assertTrue(asked.all { n -> n.faces.map { it.photoId }.toSet().size == n.faces.size })
+    }
+
+    @Test
+    fun theFacesToReadAgainAreCounted() {
+        store.save(listOf(PhotoFaces(1, 7, listOf(newFace(identity()))), PhotoFaces(2, 7, emptyList())))
+        assertEquals(0, store.waitingAgain())
+        store.readAgain(listOf(1))
+        assertEquals(1, store.waitingAgain())
+    }
+
+    @Test
     fun anotherPhotoLikeItTellsWhoAFaceIs() {
         val me = identity()
         val side = partly(me, 0.42f)

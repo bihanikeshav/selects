@@ -74,6 +74,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
                 store.progress("analysis", "Photos checked", completed, total, "complete")
                 // On-device models read the checked photos next (no-op without models).
                 Work.smarts(applicationContext)
+                app.selects.mobile.faces.Faces.again(applicationContext)
                 if (deep) {
                     Work.setDeepRequested(applicationContext, false)
                     val suggestions = Cleanup.suggestions(store.catalog())

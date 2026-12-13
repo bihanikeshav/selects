@@ -79,7 +79,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     faces.setMeta(CLOSER_KEY, "1")
                 }
                 val done = faces.done()
-                val todo = photos.filter { done[it.id] != it.modified }
+                val todo = photos.filter { done[it.id] != it.modified && (!inputData.getBoolean(AGAIN, false) || done[it.id] == -1L) }
                 if (todo.isEmpty()) {
                     if (stale.isNotEmpty() || outdated(faces)) cluster(faces, refine = true)
                     return@withContext Result.success()
@@ -246,6 +246,9 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     companion object {
+        /** Only the photos marked to be read again. */
+        const val AGAIN = "again"
+
         const val TAG = "SelectsFaces"
         const val PREVIEW = FacePipeline.DETAIL_PREVIEW
 

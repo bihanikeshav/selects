@@ -98,7 +98,12 @@ fun WhoScreen(
     }
     DisposableEffect(Unit) { onDispose(finished) }
     val all = faces
-    val step = all?.let { asking.next(it, people.mapTo(HashSet()) { p -> p.person.id }, first = meId, only = only) }
+    // Single photos that settle little stay folded until asked for.
+    var more by remember { mutableStateOf(false) }
+    val next = all?.let { asking.next(it, people.mapTo(HashSet()) { p -> p.person.id }, first = meId, only = only) }
+    val step = next?.let { if (more && it.minor.isNotEmpty()) it.copy(faces = it.faces + it.minor, left = it.left + it.minor.size, minor = emptyList()) else it }
+    // Going through all unknown faces, the folded ones come next; otherwise they are left alone.
+    fun Asking.leaving(step: Asking.Step) = if (unknown) this else skip(step.minor)
     // The guesses have run out: what was answered may have made the rest clearer.
     LaunchedEffect(step == null || step.person == null) { if (all != null && asking.named > 0 && step?.person == null) round++ }
     fun nameOf(id: Long) = if (id == meId) "you" else people.firstOrNull { it.person.id == id }?.person?.name ?: "them"
@@ -136,6 +141,12 @@ fun WhoScreen(
                     size = ButtonSize.S,
                 )
             }
+            // Who the question is about, to compare with: in sight however far the page is scrolled.
+            step?.person?.let { id ->
+                people.firstOrNull { it.person.id == id }?.let { card ->
+                    Box(Modifier.padding(end = Space.xs).clip(Corners.Pill).clickable(enabled = card.cover != null, onClickLabel = "See the photo") { looking = card.cover }) { FaceAvatar(card.cover, card.face, 48.dp) }
+                }
+            }
         },
         actionBar =
             if (step == null) null
@@ -146,12 +157,12 @@ fun WhoScreen(
                         if (step.person != null) {
                             val yes = step.faces.filter { it.id in ticked }
                             ActionSummary(if (yes.isEmpty()) "None of these" else "%,d ticked".format(yes.size), left)
-                            SelectsButton("Skip", { asking = asking.skip(step.faces) }, kind = ButtonKind.Secondary, size = ButtonSize.L)
+                            SelectsButton("Skip", { asking = asking.leaving(step).skip(step.faces) }, kind = ButtonKind.Secondary, size = ButtonSize.L)
                             SelectsButton(
                                 if (yes.isEmpty()) "No" else "Yes",
                                 {
                                     val no = step.notThem(ticked)
-                                    answer(asking.confirm(step, ticked)) { answers.them(yes, no, step.person) }
+                                    answer(asking.leaving(step).confirm(step, ticked)) { answers.them(yes, no, step.person) }
                                 },
                                 size = ButtonSize.L,
                             )
@@ -179,22 +190,6 @@ fun WhoScreen(
             item(key = "done") { EmptyState(Icons.Outlined.TaskAlt, "All done", if (only != null) "No other faces look like ${nameOf(only)}." else "There are no faces left to check.", action = "Done", onAction = back) }
             return@PushedPage
         }
-        step.person?.let { id ->
-            item(key = "person") {
-                val card = people.firstOrNull { it.person.id == id }
-                Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.m), verticalAlignment = Alignment.CenterVertically) {
-                    FaceAvatar(card?.cover, card?.face, 72.dp)
-                    Text(
-                        if (id == meId) "You" else card?.person?.name.orEmpty(),
-                        style = Selects.type.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = Space.m),
-                    )
-                }
-            }
-        }
         // The likely ones first; below them the ones that need a look.
         val (likely, unsure) = if (step.person == null) step.faces to emptyList() else step.faces.partition { it.id in step.ticked }
         if (likely.isNotEmpty()) faceRows(likely, ticked, step.person != null, tap = { n -> if (step.person == null) who = n else flips = flips + ((n.id to step.person) to (n.id !in ticked)) }, hold = { who = it })
@@ -202,6 +197,12 @@ fun WhoScreen(
             item(key = "unsure") { SectionHeader("Less likely", count = unsure.size, top = if (likely.isEmpty()) Space.s else Space.l) }
             faceRows(unsure, ticked, true, tap = { n -> step.person?.let { p -> flips = flips + ((n.id to p) to (n.id !in ticked)) } }, hold = { who = it })
         }
+        if (step.minor.isNotEmpty())
+            item(key = "minor") {
+                Box(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.m), contentAlignment = Alignment.Center) {
+                    SelectsButton(if (step.minor.size == 1) "Show 1 single photo" else "Show %,d single photos".format(step.minor.size), { more = true }, kind = ButtonKind.Secondary, size = ButtonSize.M)
+                }
+            }
     }
     looking?.let { photo ->
         androidx.compose.ui.window.Dialog(

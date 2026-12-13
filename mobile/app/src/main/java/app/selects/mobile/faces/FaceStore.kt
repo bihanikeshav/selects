@@ -349,6 +349,8 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         photoIds.chunked(900).forEach { execSQL("UPDATE done SET modified=-1 WHERE photo_id IN (${it.joinToString(",")})") }
     }
 
+    fun waitingAgain(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM done WHERE modified=-1", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
     /** Forgets photos that left the library. What the owner said about their faces is kept for a copy. */
     fun forget(photoIds: Collection<Long>) = tx {
         photoIds.chunked(900).forEach { chunk ->
@@ -729,10 +731,37 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
         }
     }
 
+    /**
+     * Faces taken for the same person that also look like each other become one question, the one that
+     * settles the most photos first. Looking like the same person and like each other is far surer than
+     * either: of 98,000 such pairs of hard faces, 1 in 2,000 was two people.
+     */
+    private fun sameGuess(list: List<Nameless>, looks: Map<Long, FloatArray>): List<Nameless> {
+        fun guess(n: Nameless) = n.likely.firstOrNull()?.takeIf { it.second >= Everywhere.GUESS }?.first
+        val out = list.filterTo(ArrayList()) { it.stack != null || guess(it) == null }
+        list.filter { it.stack == null && guess(it) != null }.groupBy(::guess).values.forEach { same ->
+            val look = same.map { looks.getValue(it.faces.first().id) }
+            val near = same.indices.map { i -> same.indices.filter { j -> i == j || look[i].size == look[j].size && FaceClustering.dot(look[i], look[j]) >= ALIKE }.sortedByDescending { j -> if (i == j) 2f else FaceClustering.dot(look[i], look[j]) } }
+            val left = same.indices.toHashSet()
+            while (left.isNotEmpty()) {
+                val lead = left.maxWith(compareBy<Int> { i -> near[i].count { it in left } }.thenByDescending { it })
+                // One person is in a photo once.
+                val photos = HashSet<Long>()
+                val group = near[lead].filter { j -> j in left && same[j].faces.none { it.photoId in photos }.also { if (it) photos += same[j].faces.map { f -> f.photoId } } }
+                left -= group.toSet()
+                val likely = same[lead].likely.filter { (p, _) -> group.all { j -> same[j].likely.any { it.first == p } } }
+                // The clearest face stands for them all.
+                out += Nameless(group.flatMap { same[it].faces }.sortedWith(compareBy<Face> { it.yaw >= 0.35f }.thenByDescending { it.px * it.score }), likely)
+            }
+        }
+        // Those with a guess first: they do not lose it to one without.
+        return out.sortedByDescending { it.likely.firstOrNull()?.second ?: -1f }
+    }
+
     /** Faces so alike that one answer is true of them all become one question. */
     private fun together(list: List<Nameless>, looks: Map<Long, FloatArray>): List<Nameless> {
         val out = ArrayList<Nameless>()
-        for (n in list) {
+        for (n in sameGuess(list, looks)) {
             val look = looks[n.faces.first().id]
             val at =
                 if (n.stack != null || look == null) -1
@@ -1219,6 +1248,9 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
 
         /** Two faces this alike are the same picture of one person: a copy, or the next frame. */
         const val SAME_PICTURE = 0.90f
+
+        /** Two faces taken for the same person and this alike are asked about once. */
+        private const val ALIKE = 0.40f
 
         /** A face at least this big (px in a 1024 preview) is someone in the photo, not a passer-by. */
         const val CLEAR_FACE_PX = 40

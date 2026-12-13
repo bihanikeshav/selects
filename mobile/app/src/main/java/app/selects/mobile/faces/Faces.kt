@@ -81,6 +81,17 @@ object Faces {
             )
     }
 
+    /**
+     * Reads only the photos whose faces have to be found again ([FaceStore.readAgain]), at once: until
+     * then their faces are shown in the wrong place. They are few, so the charger is not waited for.
+     */
+    fun again(context: Context) {
+        if (Work.paused(context) || !FaceModels.ready(context)) return
+        if (FaceStore(context).use { it.waitingAgain() } == 0) return
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<FaceWorker>().setInputData(androidx.work.workDataOf(FaceWorker.AGAIN to true)).build())
+    }
+
     fun stop(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
     }

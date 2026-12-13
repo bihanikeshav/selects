@@ -28,16 +28,23 @@ class AskingTest {
     }
 
     @Test
-    fun allOfOnePersonAreOnOnePageAndTheUntouchedAreNotRefused() {
-        val all = (0L until 80).map { card(100 + it, 1L to if (it < 60) 0.5f else 0.36f) }
+    fun whatSettlesMostIsAskedFirstAndTheUntouchedAreNotRefused() {
+        // Fifteen groups of several photos, and eighty single ones.
+        val all = (0L until 15).map { card(100 + it, 1L to 0.5f, photo = 10_000 + it, photos = 2 + it.toInt()) } + (0L until 80).map { card(500 + it, 1L to 0.36f) }
         val step = Asking().next(all, people)!!
-        assertEquals(80, step.faces.size)
-        assertEquals(60, step.ticked.size)
-        // Two wrong ones unticked, one of the less likely ticked.
-        val next = Asking().confirm(step, step.ticked - 100L - 101L + 170L)
+        assertEquals("all groups, the largest first", (114L downTo 100L).toList(), step.faces.map { it.id })
+        assertEquals(80, step.minor.size)
+        assertEquals(15, step.left)
+        // Two wrong ones unticked.
+        val next = Asking().confirm(step, step.ticked - 100L - 101L)
         assertEquals(setOf(100L to 1L, 101L to 1L), next.declined)
-        assertEquals(59, next.named)
-        assertEquals("the others are left for another time", setOf(100L, 101L), next.next(all, people)!!.faces.map { it.id }.toSet())
+        assertEquals(13, next.named)
+        // Without groups, a short page of single photos: none of them ticked, one is now.
+        val singles = next.next(all.drop(15), people)!!
+        assertEquals(Asking.FEW to 68, singles.faces.size to singles.minor.size)
+        val one = next.confirm(singles, setOf(singles.faces[0].id))
+        assertEquals("the others are left for another time", next.declined, one.declined)
+        assertEquals(singles.minor.map { it.id }.toSet(), one.next(all.drop(15), people)!!.let { it.faces + it.minor }.map { it.id }.toSet())
     }
 
     @Test

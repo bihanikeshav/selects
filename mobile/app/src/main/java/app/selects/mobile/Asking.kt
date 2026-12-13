@@ -32,7 +32,7 @@ data class Asking(
     val ask: Float = ASK,
 ) {
     /** A page of questions: "is this [person]?", or (null) "do you know anyone here?". */
-    data class Step(val person: Long?, val faces: List<NamelessCard>, val ticked: Set<Long>, val left: Int) {
+    data class Step(val person: Long?, val faces: List<NamelessCard>, val ticked: Set<Long>, val left: Int, /** Single photos that settle little: only asked about when the owner wants to. */ val minor: List<NamelessCard> = emptyList()) {
         /** The ones said not to be them: those the owner unticked, or all when none is ticked. */
         fun notThem(now: Set<Long>): List<NamelessCard> = if (now.isEmpty()) faces else faces.filter { it.id in ticked && it.id !in now }
     }
@@ -54,7 +54,11 @@ data class Asking(
         // One person is in a photo once: of two faces in it, only the likelier is asked about.
         val seen = HashSet<Long>()
         val page = some.sortedByDescending { it.second }.filter { (n, _) -> n.photoIds.none { it in seen }.also { if (it) seen += n.photoIds } }
-        return Step(person, page.map { it.first }, page.filter { it.second >= TICK }.mapTo(HashSet()) { it.first.id }, left)
+        // What settles the most photos comes first. Single photos only fill up a short page.
+        val (many, single) = page.partition { it.first.photos > 1 || it.first.stack != null }
+        val asked = many.sortedByDescending { it.first.photos } + single.take((FEW - many.size).coerceAtLeast(0))
+        val minor = page.map { it.first } - asked.mapTo(HashSet()) { it.first }
+        return Step(person, asked.map { it.first }, asked.filter { it.second >= TICK }.mapTo(HashSet()) { it.first.id }, left - minor.size, minor)
     }
 
     fun confirm(step: Step, ticked: Set<Long>): Asking {
@@ -75,6 +79,9 @@ data class Asking(
     fun skip(faces: List<NamelessCard>) = copy(skipped = skipped + faces.flatMap { it.ids })
 
     companion object {
+        /** A page has this many questions, unless more of them settle several photos each. */
+        const val FEW = 12
+
         /** This alike, a name is offered as a guess. */
         const val ASK = 0.35f
 
