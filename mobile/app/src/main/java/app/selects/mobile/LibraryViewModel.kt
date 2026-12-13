@@ -479,7 +479,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         homeKnown = homeKnown,
                     )
                 }
-                viewModelScope.launch { loadPeople() }
+                viewModelScope.launch {
+                    loadPeople()
+                    regroupAfterUpdate()
+                }
                 val culls = withContext(Dispatchers.Default) { culls(albums) }
                 withContext(Dispatchers.IO) {
                     runCatching {
@@ -1514,6 +1517,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     .getOrDefault(emptyList())
             }
         }
+
+    private var regrouped = false
+
+    /** A better grouping is used at once. Reading photos may wait for the charger; this takes seconds. */
+    private suspend fun regroupAfterUpdate() {
+        if (regrouped) return
+        regrouped = true
+        if (withContext(Dispatchers.IO) { runCatching { Faces.outdated(app) }.getOrDefault(false) }) people { kotlinx.coroutines.runBlocking { naming.withLock { Faces.regroup(app) } } }
+    }
 
     /** Done naming for now: people and trips follow from the new names. */
     fun doneNaming() {

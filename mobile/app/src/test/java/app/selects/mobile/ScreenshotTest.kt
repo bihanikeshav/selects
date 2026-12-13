@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
@@ -149,6 +150,17 @@ class ScreenshotTest {
         val state = fixture()
         val egypt = state.albums.first { it.title == "Egypt" }
         shot("trip") { TripScreen(egypt, state.culls[egypt.key], insets, { "Luxor" }, {}, { _, _ -> }, {}, {}, {}, {}) }
+    }
+
+    /** A trip of several days with photos taken on the way there. */
+    @Test
+    fun tripWithPhotosOnTheWay() {
+        val state = fixture()
+        val egypt = state.albums.first { it.title == "Egypt" }
+        val album = egypt.copy(group = egypt.group.copy(onTheWay = state.albums.first { it.title != "Egypt" }.photos.take(2)))
+        compose.setContent { SelectsTheme { TripScreen(album, state.culls[egypt.key], insets, { "Luxor" }, {}, { _, _ -> }, {}, {}, {}, {}) } }
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction())[0].performScrollToNode(androidx.compose.ui.test.hasText("On the way"))
+        compose.onNodeWithText("On the way").assertExists()
     }
 
     @Test

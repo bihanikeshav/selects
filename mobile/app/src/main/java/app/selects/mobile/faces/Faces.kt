@@ -193,6 +193,9 @@ object Faces {
     /** Says [faceIds] are not [personId], or ([not] false) takes that back. */
     fun refuse(context: Context, faceIds: Collection<Long>, personId: Long, not: Boolean = true) = FaceStore(context).use { it.refuse(faceIds, personId, not) }
 
+    /** Faces were grouped by an older version of the app. */
+    fun outdated(context: Context): Boolean = FaceStore(context).use { FaceWorker.outdated(it) && it.people(all = true).isNotEmpty() }
+
     /** Groups every face again, with what the owner said since. */
     fun regroup(context: Context) = FaceStore(context).use { FaceWorker.cluster(it, refine = true) }
 
