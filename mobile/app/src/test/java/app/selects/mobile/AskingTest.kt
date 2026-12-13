@@ -41,4 +41,31 @@ class AskingTest {
     @Test
     fun theUnknownInMostPhotosComesFirst() =
         assertEquals(listOf(11L, 10L), Asking().next(listOf(card(10), card(11, photos = 2)), people)!!.faces.map { it.id })
+
+    private fun stack(id: Long, person: Long, vararg likely: Pair<Long, Float>) = card(id, *likely).copy(stack = person)
+
+    @Test
+    fun stacksAndFacesOfOnePersonAreAskedAboutAtOnceTheOwnerFirst() {
+        val all = (0L until 10).map { stack(100 + it, 50 + it, 1L to 0.5f) } + card(10, 1L to 0.5f) + (0L until 15).map { card(200 + it, 2L to 0.5f) }
+        val everyone = people + (50L until 60)
+        val step = Asking().next(all, everyone, first = 1)!!
+        assertEquals(1L to 11, step.person to step.faces.size)
+        assertEquals("without the owner, whoever has most", 2L, Asking().next(all, everyone)!!.person)
+        assertEquals(2L, Asking().next(all, everyone, first = 1, only = 2)!!.person)
+        val done = Asking().confirm(step, step.ticked)
+        assertNull(done.next(all, everyone, only = 1))
+        // Held and given to somebody else, the others stay on the page.
+        assertEquals(10, Asking().answer(listOf(all[0]), named = true, person = 2).next(all, everyone, first = 1)!!.faces.size)
+    }
+
+    @Test
+    fun aStackThatIsPartOfSomeoneNowIsNobodysGuess() {
+        val all = listOf(stack(100, 50, 1L to 0.5f), card(10, 50L to 0.6f, 1L to 0.4f))
+        val everyone = people + 50L
+        val step = Asking().next(all, everyone, first = 1)!!
+        assertEquals(listOf(100L), step.faces.map { it.id })
+        assertEquals(1L, Asking().confirm(step, setOf(100L)).next(all, everyone)!!.person)
+        // A stack that is not them, and like nobody else, is a person of their own: not "unknown".
+        assertNull(Asking().confirm(step, emptySet()).next(all.take(1), everyone))
+    }
 }

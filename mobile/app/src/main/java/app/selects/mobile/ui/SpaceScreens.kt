@@ -2,6 +2,7 @@ package app.selects.mobile.ui
 
 import app.selects.mobile.ui.design.GlassActionBar
 import app.selects.mobile.ui.design.ActionSummary
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -140,6 +141,10 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
                 space.replaced.sumOf { it.saved },
             ) { open(SPACE_REPLACED) }
         }
+    if (space.late.isNotEmpty())
+        item(key = "space-late") {
+            SpaceRow(Icons.Outlined.History, "Fix dates for Instagram", "%,d smaller cop%s shown as new".format(space.late.size, if (space.late.size == 1) "y" else "ies"), null) { open(SPACE_DATES) }
+        }
     if (!space.videoAccess)
         item(key = "space-access") {
             SpaceRow(Icons.Outlined.VideoLibrary, "Videos", "Allow access to find the big ones", null) { askVideos() }
@@ -163,6 +168,9 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
 }
 
 const val SPACE_VIDEOS = "space:videos"
+
+/** Not a page: fixes the dates at once. */
+const val SPACE_DATES = "space:dates"
 const val SPACE_LONG = "space:long"
 const val SPACE_RAW_COPIES = "space:rawcopies"
 const val SPACE_REPLACED = "space:replaced"

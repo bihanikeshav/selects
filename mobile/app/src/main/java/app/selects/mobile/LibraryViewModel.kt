@@ -103,13 +103,10 @@ data class PersonCard(val person: app.selects.mobile.faces.Person, val cover: Ph
 /** A face seen once or twice that matched nobody well enough: [likely] are people it resembles, most alike first. */
 data class StrayCard(val card: PersonCard, val photos: List<Photo>, val likely: List<Pair<Long, Float>>)
 
-/** Two people who are probably one: the owner says "same" (merge) or "different". */
-data class MergeHint(val a: PersonCard, val b: PersonCard, val similarity: Float)
 
 private data class LoadedPeople(
     val people: List<PersonCard>,
     val hidden: List<PersonCard>,
-    val hints: List<MergeHint>,
     val art: List<PersonCard>,
     val me: Long?,
     val confirmed: Boolean,
@@ -131,6 +128,8 @@ data class Space(
     val rawCopies: List<Photo> = emptyList(),
     val oldRaws: List<Photo> = emptyList(),
     val replaced: List<Replacements.Done> = emptyList(),
+    /** Smaller copies that other apps list as new, see [GalleryDates]. */
+    val late: List<GalleryDates.Late> = emptyList(),
     /** Videos the owner kept as they are over a smaller copy: not suggested for shrinking again. */
     val keptOriginals: Set<Long> = emptySet(),
     /** What Selects moved to the phone's trash, restorable for up to 30 days. */
@@ -196,7 +195,6 @@ data class UiState(
     /** False until the face list has been read once; the People tab shows placeholders. */
     val peopleLoaded: Boolean = false,
     val hiddenPeople: List<PersonCard> = emptyList(),
-    val mergeHints: List<MergeHint> = emptyList(),
     /** People who look like statues, idols or paintings, suggested for moving out of People. */
     val artHints: List<PersonCard> = emptyList(),
     /** Saved card details per trip, shown until this session's sort is ready. */
@@ -237,8 +235,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val state = mutable.asStateFlow()
     private val lock = Mutex()
     private val peopleLock = Mutex()
-    /** The person merged last: people who look like them are suggested first. */
-    private var lastMerged: Long? = null
     private var catalog: List<Photo> = emptyList()
     private var groups: List<SmartGroup> = emptyList()
     private var groupsKey = 0
@@ -670,6 +666,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     val access = MediaAccess.videos(app)
                     val videos = if (access) FrameRates.on(app, Videos.list(app)) else emptyList()
                     runCatching { VideoPlace.repair(app) }
+                    if (!fixingDates) runCatching { GalleryDates.recover(app) }
                     val replaced = Replacements.all(app)
                     // Originals already gone (trashed here or elsewhere) are forgotten. Video ids are
                     // MediaStore's, RAW ids are Selects' own photo rows: each is checked against its own list.
@@ -706,6 +703,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         oldRaws = (saved?.oldRaws ?: raws.alone).filter { it.id !in donePhotos },
                         replaced = waiting,
                         keptOriginals = keptOriginals,
+                        late = GalleryDates.late(app),
                         cleared = Cleared.list(app),
                         protectedPhotos = CleanupSpared.protectedIn(spared, saved?.protectedPhotos ?: gallery),
                     )
@@ -886,6 +884,22 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         } catch (_: Exception) {
             message("Android could not prepare the trash request. Try again.")
             null
+        }
+    }
+
+    @Volatile private var fixingDates = false
+
+    /** Gives the smaller copies the dates of their photos. Stops at the first one Android refuses. */
+    fun fixDates() {
+        val late = state.value.space.late
+        if (fixingDates || late.isEmpty()) return
+        fixingDates = true
+        viewModelScope.launch {
+            message("Fixing the dates of %,d file%s".format(late.size, if (late.size == 1) "" else "s"))
+            val done = withContext(Dispatchers.IO) { late.takeWhile { GalleryDates.fix(app, it) }.size }
+            fixingDates = false
+            message(if (done == late.size) "Fixed the dates of %,d file%s".format(done, if (done == 1) "" else "s") else "Fixed %,d of %,d. This phone refused the next one.".format(done, late.size))
+            loadSpace()
         }
     }
 
@@ -1202,26 +1216,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         }
                         val people = persons.map(::card)
                         val hidden = hiddenPersons.map(::card)
-                        val cards = people.associateBy { it.person.id }
-                        val pairs = Faces.mergeSuggestions(app)
-                        // One of a pair may be a stray, which People does not list.
-                        val strays = pairs.flatMap { listOf(it.first, it.second) }.filter { it !in cards }.distinct()
-                        val strayCards = if (strays.isEmpty()) emptyMap() else Faces.people(app, all = true).filter { it.id in strays }.associate { p -> p.id to Faces.cover(app, p.id).let { f -> PersonCard(p, f?.let { byId[it.photoId] }, f) } }
-                        val usual =
-                            pairs.mapNotNull { (a, b, s) ->
-                                val ca = cards[a] ?: strayCards[a] ?: return@mapNotNull null
-                                val cb = cards[b] ?: strayCards[b] ?: return@mapNotNull null
-                                MergeHint(ca, cb, s)
-                            }
-                        val follow =
-                            lastMerged?.let { id ->
-                                val target = cards[id] ?: return@let emptyList()
-                                Faces.similarTo(app, id).mapNotNull { (other, s) -> cards[other]?.let { MergeHint(target, it, s) } }
-                            }.orEmpty()
-                        fun pair(h: MergeHint) = minOf(h.a.person.id, h.b.person.id) to maxOf(h.a.person.id, h.b.person.id)
-                        val hints = (follow + usual).distinctBy(::pair)
                         val me = Faces.me(app)
-                        LoadedPeople(people, hidden, hints, emptyList(), me?.person?.id, me?.confirmed == true)
+                        LoadedPeople(people, hidden, emptyList(), me?.person?.id, me?.confirmed == true)
                     }
                     .getOrNull()
             }
@@ -1233,7 +1229,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 people = result.people,
                 hiddenPeople = result.hidden,
-                mergeHints = result.hints,
                 meId = result.me,
                 meConfirmed = result.confirmed,
                 peopleLoaded = true,
@@ -1344,41 +1339,75 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val naming = Mutex()
     private var namedSome = false
 
-    /** Who the last answer added, so that undoing it takes them away. Only touched while [naming] is held. */
-    private var added: Long? = null
+    /** Takes the last answer back. Only touched while [naming] is held. */
+    private var takeBack: (() -> Unit)? = null
 
-    private fun answer(write: () -> Unit) {
+    /** [write] returns how to take the answer back. [people]: it changed who is on the People page. */
+    private fun answer(people: Boolean = false, write: () -> (() -> Unit)) {
         namedSome = true
-        viewModelScope.launch { naming.withLock { withContext(Dispatchers.IO) { runCatching(write).onFailure { message("That could not be saved. Try again.") } } } }
+        viewModelScope.launch {
+            naming.withLock {
+                takeBack = null
+                withContext(Dispatchers.IO) { runCatching(write) }.onSuccess { takeBack = it }.onFailure { message("Not saved. Try again.") }
+                if (people) loadPeople(art = false)
+            }
+        }
     }
+
+    private fun undoing(back: () -> Unit) = back
+
+    private fun List<NamelessCard>.stacks() = mapNotNull { it.stack }
+
+    private fun List<NamelessCard>.faces() = filter { it.stack == null }.flatMap { it.ids }
 
     val whoAnswers =
         WhoAnswers(
             them = { yes, no, id ->
-                answer {
-                    added = null
-                    if (no.isNotEmpty()) Faces.refuse(app, no.flatMap { it.ids }, id)
-                    if (yes.isNotEmpty()) Faces.place(app, yes.flatMap { it.ids }, id)
+                answer(people = yes.stacks().isNotEmpty()) {
+                    // Stacks first: when one is gone by now, nothing is written.
+                    val joined = yes.stacks().takeIf { it.isNotEmpty() }?.let { Faces.join(app, it, id) }
+                    if (yes.faces().isNotEmpty()) Faces.place(app, yes.faces(), id)
+                    if (no.faces().isNotEmpty()) Faces.refuse(app, no.faces(), id)
+                    no.stacks().forEach { Faces.notSame(app, it, id) }
+                    undoing {
+                        Faces.unplace(app, yes.faces())
+                        joined?.let { Faces.unjoin(app, it) }
+                        Faces.refuse(app, no.faces(), id, not = false)
+                        no.stacks().forEach { Faces.maybeSame(app, it, id) }
+                    }
                 }
             },
-            someoneNew = { faces, name ->
-                answer { added = Faces.placeNew(app, faces.flatMap { it.ids }, name) }
-                // They can be picked for the next face.
-                viewModelScope.launch { naming.withLock { loadPeople(art = false) } }
-            },
-            strangers = { faces ->
-                answer {
-                    added = null
-                    Faces.placeStrangers(app, faces.flatMap { it.ids })
+            someoneNew = { some, name ->
+                answer(people = true) {
+                    val stack = some.stacks().singleOrNull()
+                    if (stack != null) {
+                        Faces.rename(app, stack, name)
+                        undoing { Faces.rename(app, stack, null) }
+                    } else {
+                        val added = Faces.placeNew(app, some.faces(), name)
+                        undoing { Faces.unplace(app, some.faces(), added) }
+                    }
                 }
             },
-            undo = { yes, no, id ->
-                answer {
-                    Faces.unplace(app, yes.flatMap { it.ids }, added)
-                    if (id != null && no.isNotEmpty()) Faces.refuse(app, no.flatMap { it.ids }, id, not = false)
-                    added = null
+            strangers = { some ->
+                answer(people = some.stacks().isNotEmpty()) {
+                    some.stacks().forEach { Faces.setKind(app, it, FacePerson.STRANGER) }
+                    Faces.placeStrangers(app, some.faces())
+                    undoing {
+                        some.stacks().forEach { Faces.setKind(app, it, null) }
+                        Faces.unplace(app, some.faces())
+                    }
                 }
-                viewModelScope.launch { naming.withLock { loadPeople(art = false) } }
+            },
+            undo = {
+                viewModelScope.launch {
+                    naming.withLock {
+                        val back = takeBack
+                        takeBack = null
+                        withContext(Dispatchers.IO) { runCatching { back?.invoke() } }.onFailure { message("Not undone. Try again.") }
+                        loadPeople(art = false)
+                    }
+                }
             },
         )
 
@@ -1396,7 +1425,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         Faces.nameless(app).mapNotNull { n ->
                             val here = n.faces.filter { it.photoId in byId }
                             val face = here.firstOrNull() ?: return@mapNotNull null
-                            NamelessCard(n.faces.map { it.id }, face, byId.getValue(face.photoId), n.faces.mapTo(HashSet()) { it.photoId }, n.likely)
+                            NamelessCard(n.faces.map { it.id }, face, byId.getValue(face.photoId), n.faces.mapTo(HashSet()) { it.photoId }, n.likely, n.stack)
                         }
                     }
                     .getOrDefault(emptyList())
@@ -1581,33 +1610,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         mutable.update { s -> s.copy(people = s.people.filterNot { it.person.id in ids }) }
         people { ids.forEach { Faces.hide(app, it, true) } }
     }
-
-    /**
-     * Merges a suggested pair, naming them when [name] is given. The one kept is "me", else the
-     * named one, else the bigger one, so a name and P-number follow the person.
-     */
-    fun acceptHint(hint: MergeHint, name: String?) {
-        val now = state.value
-        fun weight(c: PersonCard) = (if (c.person.id == now.meId && now.meConfirmed) 4 else 0) + (if (c.person.named) 2 else 0)
-        val a = hint.a
-        val b = hint.b
-        val keep = if (weight(b) > weight(a) || (weight(b) == weight(a) && b.person.faces > a.person.faces)) b else a
-        val drop = if (keep === a) b else a
-        dropHint(hint)
-        lastMerged = keep.person.id
-        people {
-            Faces.merge(app, keep.person.id, drop.person.id)
-            name?.trim()?.takeIf { it.isNotEmpty() }?.let { Faces.rename(app, keep.person.id, it) }
-        }
-    }
-
-    fun rejectHint(hint: MergeHint) {
-        dropHint(hint)
-        people { Faces.notSame(app, hint.a.person.id, hint.b.person.id) }
-    }
-
-    private fun dropHint(hint: MergeHint) =
-        mutable.update { s -> s.copy(mergeHints = s.mergeHints.filterNot { it.a.person.id == hint.a.person.id && it.b.person.id == hint.b.person.id }) }
 
     fun message(text: String?) = mutable.update { it.copy(message = text) }
 

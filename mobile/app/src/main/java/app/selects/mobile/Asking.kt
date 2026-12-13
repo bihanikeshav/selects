@@ -4,9 +4,10 @@ import app.selects.mobile.faces.Face
 
 /**
  * A face nobody matched, or the two of someone seen twice: [face] is the clearest, [ids] are all of
- * them. [likely] are the people it resembles, most alike first.
+ * them. [likely] are the people it resembles, most alike first. [stack]: the id of a whole person on
+ * the People page who has no name yet and may be somebody already there.
  */
-data class NamelessCard(val ids: List<Long>, val face: Face, val photo: Photo, val photoIds: Set<Long>, val likely: List<Pair<Long, Float>>) {
+data class NamelessCard(val ids: List<Long>, val face: Face, val photo: Photo, val photoIds: Set<Long>, val likely: List<Pair<Long, Float>>, val stack: Long? = null) {
     val id: Long
         get() = ids.first()
 
@@ -31,16 +32,24 @@ data class Asking(
     /** A page of questions: "is this [person]?", or (null) "do you know anyone here?". */
     data class Step(val person: Long?, val faces: List<NamelessCard>, val ticked: Set<Long>, val left: Int)
 
-    fun next(all: List<NamelessCard>, people: Set<Long>): Step? {
+    /** [first] is asked about before anyone else (the owner); with [only], nobody else is. */
+    fun next(all: List<NamelessCard>, people: Set<Long>, first: Long? = null, only: Long? = null): Step? {
+        // Stacks that were answered are part of someone else by now.
+        val gone = all.filter { n -> n.stack != null && n.ids.any { it in answered } }.mapTo(HashSet()) { it.stack!! }
         val open = all.filter { n -> n.ids.none { it in answered || it in skipped } }
         if (open.isEmpty()) return null
-        fun guess(n: NamelessCard) = n.likely.firstOrNull { (p, s) -> s >= ASK && p in people && n.ids.none { (it to p) in declined } && n.photoIds.none { (it to p) in placed } }
+        fun guess(n: NamelessCard) = n.likely.firstOrNull { (p, s) -> (only == null || p == only) && s >= ASK && p in people && p !in gone && n.ids.none { (it to p) in declined } && n.photoIds.none { (it to p) in placed } }
         val by = open.mapNotNull { n -> guess(n)?.let { n to it } }.groupBy({ it.second.first }, { it.first to it.second.second })
-        val (person, some) = by.entries.maxByOrNull { it.value.size } ?: return Step(null, open.sortedWith(CLEAREST).take(PAGE), emptySet(), open.size)
+        // A stack that resembles nobody is a person of their own: only single faces are asked about without a guess.
+        val rest = if (only != null) emptyList() else open.filter { it.stack == null && guess(it) == null }
+        val left = by.values.sumOf { it.size } + rest.size
+        val (person, some) =
+            by.entries.firstOrNull { it.key == first } ?: by.entries.maxByOrNull { it.value.size }
+                ?: return if (rest.isEmpty()) null else Step(null, rest.sortedWith(CLEAREST).take(PAGE), emptySet(), left)
         // One person is in a photo once: of two faces in it, only the likelier is asked about.
         val seen = HashSet<Long>()
-        val page = some.sortedByDescending { it.second }.filter { (n, _) -> n.photoIds.none { it in seen }.also { if (it) seen += n.photoIds } }.take(PAGE)
-        return Step(person, page.map { it.first }, page.filter { it.second >= TICK }.mapTo(HashSet()) { it.first.id }, open.size)
+        val page = some.sortedByDescending { it.second }.filter { (n, _) -> n.photoIds.none { it in seen }.also { if (it) seen += n.photoIds } }.take(MATCHES)
+        return Step(person, page.map { it.first }, page.filter { it.second >= TICK }.mapTo(HashSet()) { it.first.id }, left)
     }
 
     fun confirm(step: Step, ticked: Set<Long>): Asking {
@@ -61,6 +70,9 @@ data class Asking(
     companion object {
         const val PAGE = 12
 
+        /** How many that look like one person are shown at once. */
+        const val MATCHES = 24
+
         /** This alike, a name is offered as a guess. */
         const val ASK = 0.35f
 
@@ -79,5 +91,5 @@ class WhoAnswers(
     val someoneNew: (List<NamelessCard>, String) -> Unit,
     val strangers: (List<NamelessCard>) -> Unit,
     /** Takes the last answer back. */
-    val undo: (yes: List<NamelessCard>, no: List<NamelessCard>, person: Long?) -> Unit,
+    val undo: () -> Unit,
 )

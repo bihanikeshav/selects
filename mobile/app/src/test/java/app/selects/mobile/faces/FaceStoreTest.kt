@@ -491,4 +491,47 @@ class FaceStoreTest {
         assertTrue(300L in mine.sure)
         assertEquals(listOf(301L, 302L, 303L), mine.unsure.sorted())
     }
+
+    @Test
+    fun manyStacksJoinAtOnceAndComeApartAgain() {
+        val me = identity()
+        val ids = library(listOf(me), listOf(me), listOf(me), listOf(me))
+        val meId = store.peopleIn(ids).getValue(ids[0]).single().id
+        store.rename(meId, "Me")
+        // The same person years earlier, twice, and somebody else.
+        val young = partly(me, 0.5f)
+        val bearded = partly(me, 0.5f)
+        var at = 400L
+        for (look in listOf(young, bearded, identity())) store.save(List(3) { PhotoFaces(at++, 1, listOf(newFace(like(look)))) })
+        FaceWorker.cluster(store, refine = true)
+        assertEquals(4, store.people().size)
+        val mine = store.nameless().filter { n -> n.stack != null && n.likely.any { it.first == meId } }.map { it.stack!! }
+        assertEquals("both, and not the stranger", 2, mine.size)
+        val before = store.people()
+        val joined = store.join(mine, meId)
+        assertEquals(10, store.photosOf(meId).size)
+        assertEquals(2, store.people().size)
+        store.unjoin(joined)
+        assertEquals(before, store.people())
+        assertEquals(4, store.photosOf(meId).size)
+        store.join(mine, meId)
+        repeat(2) { FaceWorker.cluster(store, refine = true) }
+        assertEquals("they stay together", 10, store.photosOf(meId).size)
+        assertTrue(store.nameless().none { n -> n.stack != null && n.likely.any { it.first == meId } })
+    }
+
+    @Test
+    fun aStackThatIsNotThemIsNotAskedAgain() {
+        val me = identity()
+        val ids = library(listOf(me), listOf(me), listOf(me), listOf(me))
+        val meId = store.peopleIn(ids).getValue(ids[0]).single().id
+        val sister = partly(me, 0.5f)
+        store.save(List(3) { PhotoFaces(400L + it, 1, listOf(newFace(like(sister)))) })
+        FaceWorker.cluster(store, refine = true)
+        val stack = store.nameless().single { it.stack != null }.stack!!
+        store.notSame(stack, meId)
+        assertTrue(store.nameless().none { it.stack != null })
+        store.maybeSame(stack, meId)
+        assertEquals(stack, store.nameless().single { it.stack != null }.stack)
+    }
 }

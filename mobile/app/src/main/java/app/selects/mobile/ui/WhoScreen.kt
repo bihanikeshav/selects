@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material.icons.Icons
@@ -54,14 +55,15 @@ import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassActionBar
 import app.selects.mobile.ui.design.GlassSheet
 import app.selects.mobile.ui.design.PushedPage
+import app.selects.mobile.ui.design.SectionHeader
 import app.selects.mobile.ui.design.SelectionMark
 import app.selects.mobile.ui.design.SelectsButton
 import app.selects.mobile.ui.design.intro
 
 /**
- * Puts names to the faces nobody matched, a dozen at a time. First the ones that look like someone:
- * "Is this Palak?", the likely ones already ticked. Then the rest: tap the ones you know, and call
- * the others strangers in one go.
+ * Puts names to faces, many at a time. First everyone who looks like someone known, single faces and
+ * whole stacks together: "Is this Palak?", the likely ones ticked; held, one can be given to somebody
+ * else. Then the rest: tap the ones you know, and mark the others as strangers.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -75,13 +77,15 @@ fun WhoScreen(
     answers: WhoAnswers,
     /** Leaving the page, with something answered or not. */
     finished: () -> Unit = {},
+    /** Only finds more of this person. */
+    only: Long? = null,
 ) {
     var faces by remember { mutableStateOf<List<NamelessCard>?>(null) }
     var asking by remember { mutableStateOf(Asking()) }
     var round by remember { mutableStateOf(0) }
     var who by remember { mutableStateOf<NamelessCard?>(null) }
     var looking by remember { mutableStateOf<Photo?>(null) }
-    var last by remember { mutableStateOf<Answered?>(null) }
+    var last by remember { mutableStateOf<Asking?>(null) }
     LaunchedEffect(round) {
         // Nothing can be answered while the faces are looked at again: the page would change under a tap.
         faces = null
@@ -91,13 +95,15 @@ fun WhoScreen(
     }
     DisposableEffect(Unit) { onDispose(finished) }
     val all = faces
-    val step = all?.let { asking.next(it, people.mapTo(HashSet()) { p -> p.person.id }) }
+    val step = all?.let { asking.next(it, people.mapTo(HashSet()) { p -> p.person.id }, first = meId, only = only) }
     // The guesses have run out: what was answered may have made the rest clearer.
     LaunchedEffect(step == null || step.person == null) { if (all != null && asking.named > 0 && step?.person == null) round++ }
     fun nameOf(id: Long) = if (id == meId) "you" else people.firstOrNull { it.person.id == id }?.person?.name ?: "them"
-    var ticked by remember(step) { mutableStateOf(step?.ticked.orEmpty()) }
-    fun answer(yes: List<NamelessCard>, next: Asking, no: List<NamelessCard> = emptyList(), person: Long? = null, tell: () -> Unit) {
-        last = Answered(asking, yes, no, person)
+    // What the owner ticked or unticked stays so when the page fills up again.
+    var flips by remember { mutableStateOf(emptyMap<Pair<Long, Long>, Boolean>()) }
+    val ticked: Set<Long> = step?.person?.let { p -> step.faces.filter { flips[it.id to p] ?: (it.id in step.ticked) }.mapTo(HashSet()) { it.id } }.orEmpty()
+    fun answer(next: Asking, tell: () -> Unit) {
+        last = asking
         asking = next
         tell()
     }
@@ -108,13 +114,13 @@ fun WhoScreen(
         contentPadding,
         back,
         actions = {
-            last?.let { (before, yes, no, person) ->
+            last?.let { before ->
                 SelectsButton(
                     "Undo",
                     {
                         asking = before
                         last = null
-                        answers.undo(yes, no, person)
+                        answers.undo()
                     },
                     kind = ButtonKind.Tertiary,
                     size = ButtonSize.S,
@@ -135,14 +141,14 @@ fun WhoScreen(
                                 if (yes.isEmpty()) "No" else "Yes",
                                 {
                                     val no = step.faces - yes.toSet()
-                                    answer(yes, asking.confirm(step, ticked), no, step.person) { answers.them(yes, no, step.person) }
+                                    answer(asking.confirm(step, ticked)) { answers.them(yes, no, step.person) }
                                 },
                                 size = ButtonSize.L,
                             )
                         } else {
-                            ActionSummary("Know anyone?", left)
+                            ActionSummary("%,d faces".format(step.faces.size), left)
                             SelectsButton("Skip", { asking = asking.skip(step.faces) }, kind = ButtonKind.Secondary, size = ButtonSize.L)
-                            SelectsButton("Strangers", { answer(step.faces, asking.answer(step.faces)) { answers.strangers(step.faces) } }, size = ButtonSize.L)
+                            SelectsButton("Strangers", { answer(asking.answer(step.faces)) { answers.strangers(step.faces) } }, size = ButtonSize.L)
                         }
                     }
                 }
@@ -150,15 +156,15 @@ fun WhoScreen(
     ) {
         intro(
             when {
-                all == null -> if (round > 0) "Looking again, with the names you gave." else "Gathering the faces nobody matched."
+                all == null -> "Loading faces"
                 step == null -> ""
-                step.person != null -> "Untick any that are not ${nameOf(step.person)}. Hold one to see its photo."
-                else -> "Tap the ones you know. Hold one to see its photo. Then call the rest strangers."
+                step.person != null -> "Untick wrong matches. Hold a face to choose another person."
+                else -> "Tap a face to name it. Strangers marks all the others."
             }
         )
         if (all == null) return@PushedPage
         if (step == null) {
-            item(key = "done") { EmptyState(Icons.Outlined.TaskAlt, "All done", "Every clear face has a name, or is a stranger. Skipped ones come back next time.") }
+            item(key = "done") { EmptyState(Icons.Outlined.TaskAlt, "All done", if (only != null) "No more similar faces." else "No more faces to name.") }
             return@PushedPage
         }
         step.person?.let { id ->
@@ -177,30 +183,12 @@ fun WhoScreen(
                 }
             }
         }
-        step.faces.chunked(COLUMNS).forEach { row ->
-            item(key = "row" + row.first().id) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    row.forEach { n ->
-                        val on = step.person != null && n.id in ticked
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Box(
-                                Modifier.clip(Corners.Pill)
-                                    .combinedClickable(
-                                        role = if (step.person != null) Role.Checkbox else Role.Button,
-                                        onClick = { if (step.person == null) who = n else ticked = if (on) ticked - n.id else ticked + n.id },
-                                        onLongClickLabel = "See the photo",
-                                        onLongClick = { looking = n.photo },
-                                    )
-                                    .semantics { selected = on }
-                            ) {
-                                FaceAvatar(n.photo, n.face, 96.dp, Modifier.alpha(if (step.person == null || on) 1f else 0.4f))
-                            }
-                            if (on) SelectionMark(Modifier.align(Alignment.TopEnd))
-                        }
-                    }
-                    repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
+        // The likely ones first; below them the ones that need a look.
+        val (likely, unsure) = if (step.person == null) step.faces to emptyList() else step.faces.partition { it.id in step.ticked }
+        if (likely.isNotEmpty()) faceRows(likely, ticked, step.person != null, tap = { n -> if (step.person == null) who = n else flips = flips + ((n.id to step.person) to (n.id !in ticked)) }, hold = { who = it })
+        if (unsure.isNotEmpty()) {
+            item(key = "unsure") { SectionHeader("Less likely", count = unsure.size, top = if (likely.isEmpty()) Space.s else Space.l) }
+            faceRows(unsure, ticked, true, tap = { n -> step.person?.let { p -> flips = flips + ((n.id to p) to (n.id !in ticked)) } }, hold = { who = it })
         }
     }
     looking?.let { photo ->
@@ -216,23 +204,64 @@ fun WhoScreen(
     who?.let { n ->
         fun done(next: Asking, tell: () -> Unit) {
             who = null
-            answer(listOf(n), next, tell = tell)
+            answer(next, tell)
         }
         WhoSheet(
             n.photo,
             n.face,
-            people,
+            people.filter { it.person.id != n.stack },
             meId,
             n.likely.map { it.first },
             dismiss = { who = null },
             nobody = { done(asking.answer(listOf(n))) { answers.strangers(listOf(n)) } },
+            look = {
+                who = null
+                looking = n.photo
+            },
             someoneNew = { name -> done(asking.answer(listOf(n), named = true)) { answers.someoneNew(listOf(n), name) } },
         ) { id -> done(asking.answer(listOf(n), named = true, person = id)) { answers.them(listOf(n), emptyList(), id) } }
     }
 }
 
-/** The last answer, and what was asked [before] it. */
-private data class Answered(val before: Asking, val yes: List<NamelessCard>, val no: List<NamelessCard>, val person: Long?)
+/** Faces in rows of [COLUMNS]. [matching]: they are ticked or not, and say how many photos come along. */
+@OptIn(ExperimentalFoundationApi::class)
+private fun LazyListScope.faceRows(faces: List<NamelessCard>, ticked: Set<Long>, matching: Boolean, tap: (NamelessCard) -> Unit, hold: (NamelessCard) -> Unit) {
+    faces.chunked(COLUMNS).forEach { row ->
+        item(key = "row" + row.first().id) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                row.forEach { n ->
+                    val on = matching && n.id in ticked
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box {
+                            Box(
+                                Modifier.clip(Corners.Pill)
+                                    .combinedClickable(
+                                        role = if (matching) Role.Checkbox else Role.Button,
+                                        onClick = { tap(n) },
+                                        onLongClickLabel = "Choose a person",
+                                        onLongClick = { hold(n) },
+                                    )
+                                    .semantics { selected = on }
+                            ) {
+                                FaceAvatar(n.photo, n.face, 96.dp, Modifier.alpha(if (!matching || on) 1f else 0.4f))
+                            }
+                            if (on) SelectionMark(Modifier.align(Alignment.TopEnd))
+                        }
+                        if (matching)
+                            Text(
+                                if (n.photos == 1) "1 photo" else "%,d photos".format(n.photos),
+                                style = Selects.type.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(top = Space.xxs),
+                            )
+                    }
+                }
+                repeat(COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
 
 /** One face, large, and everyone it could be, the likeliest first. */
 @Composable
@@ -246,17 +275,26 @@ internal fun WhoSheet(
     nobody: () -> Unit,
     /** Null where a new person cannot be added. */
     someoneNew: ((String) -> Unit)? = null,
+    /** Shows the whole photo. */
+    look: (() -> Unit)? = null,
     them: (Long) -> Unit,
 ) {
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(TextFieldValue("")) }
     GlassSheet(onDismiss = dismiss, title = "Who is this?") {
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-            FaceAvatar(photo, face, 72.dp)
+            FaceAvatar(photo, face, 72.dp, if (look == null) Modifier else Modifier.clip(Corners.Pill).clickable(onClickLabel = "See the photo", onClick = look))
             Spacer(Modifier.weight(1f))
             if (someoneNew != null && !naming) SelectsButton("Someone new", { naming = true }, kind = ButtonKind.Secondary, size = ButtonSize.S)
             SelectsButton("A stranger", nobody, kind = ButtonKind.Secondary, size = ButtonSize.S)
         }
+        if (look != null)
+            Text(
+                "Tap the face to see the photo.",
+                style = Selects.type.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Space.Gutter, vertical = Space.xs),
+            )
         if (naming && someoneNew != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 OutlinedTextField(

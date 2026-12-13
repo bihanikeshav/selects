@@ -259,7 +259,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                 val copied =
                     runCatching {
                             resolver.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o) } } ?: error("no stream")
-                            GallerySave.finish(context, uri)
+                            GallerySave.finish(context, uri, GalleryDates.of(context, video.uri.toUri()))
                         }
                         .isSuccess
                 if (copied) return uri

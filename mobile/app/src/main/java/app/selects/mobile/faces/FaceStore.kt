@@ -107,7 +107,7 @@ data class Person(
 }
 
 /** Faces that belong to nobody yet, the clearest first, and who they may be, most alike first. */
-class Nameless(val faces: List<Face>, val likely: List<Pair<Long, Float>>)
+class Nameless(val faces: List<Face>, val likely: List<Pair<Long, Float>>, val stack: Long? = null)
 
 /** Photo ids without the chosen people: certainly, and perhaps. */
 class Without(val sure: List<Long>, val unsure: List<Long>)
@@ -500,7 +500,8 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
 
     /**
      * Clear faces that belong to nobody on the People page: alone, or the few of someone seen once
-     * or twice. Those that look like someone known come first.
+     * or twice. Also people on that page without a name who look like somebody there with a name, or
+     * with more photos ([Nameless.stack]). Those that look like someone known come first.
      */
     fun nameless(): List<Nameless> {
         val all = people(all = true).associateBy { it.id }
@@ -520,7 +521,24 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
                 // Clearer than most, or a blur, the back of a head or a shoe that no name would help.
                 readable[i].usable && faces[i].px >= CLEAR_FACE_PX && (p == null || (p.id !in shown && !p.hidden && p.kind == null))
             }.map { faces[it] }
-        return unplaced
+        val settled = all.values.filter { it.named || it.isMe }.mapTo(HashSet()) { it.id }
+        // Of two that look alike, the named one stays, else the one with more faces.
+        val rank = compareBy<Person>({ it.id in settled }, { it.faces }, { -it.id })
+        val stacks =
+            faces.filter { it.personId != null && it.personId in shown && it.personId !in settled }.groupBy { it.personId!! }.mapNotNull { (id, list) ->
+                val look = known[id] ?: return@mapNotNull null
+                val mine = all.getValue(id)
+                val others = list.flatMapTo(HashSet()) { beside[it.photoId].orEmpty() }
+                val likely =
+                    known.filter { (p, c) -> c.size == look.size && p !in others && (minOf(p, id) to maxOf(p, id)) !in rejected && rank.compare(all.getValue(p), mine) > 0 }
+                        .map { (p, c) -> p to FaceClustering.dot(look, c) }
+                        .filter { it.second >= MERGE_HINT - 0.1f }
+                        .sortedByDescending { it.second }
+                        .take(8)
+                if (likely.isEmpty()) null
+                else Nameless(list.sortedWith(compareBy<Face> { it.yaw >= 0.35f }.thenByDescending { it.px * it.score }).map { it.copy(embedding = null) }, likely, id)
+            }
+        val single = unplaced
             .groupBy { it.personId ?: -it.id }
             .map { (key, list) ->
                 val sum = FloatArray(list.first().embedding!!.size)
@@ -534,12 +552,50 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
                         .take(8)
                 Nameless(list.sortedByDescending { it.px * it.score }.map { it.copy(embedding = null) }, likely)
             }
-            .sortedByDescending { it.likely.firstOrNull()?.second ?: -1f }
+        return (stacks + single).sortedByDescending { it.likely.firstOrNull()?.second ?: -1f }
     }
 
     /** The owner says these faces are [personId]. Clustering leaves them there, and learns from them. */
     fun place(faceIds: Collection<Long>, personId: Long) {
         if (faceIds.isNotEmpty()) tx { placeIn(this, faceIds, personId) }
+    }
+
+    /** What [join] changed, to put it back. */
+    class Joined internal constructor(internal val people: List<ContentValues>, internal val faces: List<Triple<Long, Long, Int>>)
+
+    /** The owner says these [stacks] are all [into], see [merge]. */
+    fun join(stacks: Collection<Long>, into: Long): Joined = tx {
+        val ids = (stacks + into).distinct()
+        val list = ids.joinToString(",")
+        val rows = ArrayList<ContentValues>()
+        rawQuery("SELECT * FROM people WHERE id IN ($list)", null).use { c -> while (c.moveToNext()) rows += row(c) }
+        check(rows.size == ids.size) { "Some of them are gone" }
+        val before = ArrayList<Triple<Long, Long, Int>>()
+        rawQuery("SELECT id,person_id,locked FROM faces WHERE person_id IN ($list)", null).use { c ->
+            while (c.moveToNext()) before += Triple(c.getLong(0), c.getLong(1), c.getInt(2))
+        }
+        (ids - into).forEach { mergeIn(this, into, it, byOwner = true) }
+        Joined(rows, before)
+    }
+
+    private fun row(c: Cursor) = ContentValues().apply {
+        for (i in 0 until c.columnCount) {
+            val name = c.getColumnName(i)
+            when (c.getType(i)) {
+                Cursor.FIELD_TYPE_NULL -> putNull(name)
+                Cursor.FIELD_TYPE_INTEGER -> put(name, c.getLong(i))
+                Cursor.FIELD_TYPE_FLOAT -> put(name, c.getDouble(i))
+                Cursor.FIELD_TYPE_BLOB -> put(name, c.getBlob(i))
+                else -> put(name, c.getString(i))
+            }
+        }
+    }
+
+    /** Takes a [join] back: everyone is who they were. */
+    fun unjoin(joined: Joined) = tx {
+        joined.people.forEach { insertWithOnConflict("people", null, it, SQLiteDatabase.CONFLICT_REPLACE) }
+        joined.faces.forEach { (id, person, locked) -> execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any>(person, locked, id)) }
+        refreshCountsIn(this)
     }
 
     /** The owner says these faces are someone new called [name]. */
@@ -810,6 +866,11 @@ class FaceStore(context: Context, name: String = DB_NAME) : app.selects.mobile.S
     /** The owner says these two are different people: never suggest them again. */
     fun notSame(a: Long, b: Long) {
         writableDatabase.execSQL("INSERT OR IGNORE INTO not_same(a,b) VALUES(?,?)", arrayOf<Any>(minOf(a, b), maxOf(a, b)))
+    }
+
+    /** Takes a [notSame] back. */
+    fun maybeSame(a: Long, b: Long) {
+        writableDatabase.execSQL("DELETE FROM not_same WHERE a=? AND b=?", arrayOf<Any>(minOf(a, b), maxOf(a, b)))
     }
 
     // ---- Clustering support ---------------------------------------------------------------

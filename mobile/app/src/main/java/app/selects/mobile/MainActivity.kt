@@ -135,8 +135,8 @@ private sealed interface Route {
     /** Photos without the people who matter. */
     data object Without : Route
 
-    /** Putting names to faces nobody matched. */
-    data object Who : Route
+    /** Putting names to faces; with [only], finding more of one person. */
+    data class Who(val only: Long? = null) : Route
 
     data class Flipbook(val id: Long) : Route
 
@@ -180,7 +180,7 @@ private fun encode(route: Route) =
         Route.People -> "people"
         is Route.Person -> "person|${route.id}"
         Route.Without -> "without"
-        Route.Who -> "who"
+        is Route.Who -> "who|${route.only ?: ""}"
         is Route.Flipbook -> "flipbook|${route.id}"
         is Route.OnlyThem -> "only|${route.id}"
         is Route.CleanKind -> "clean|${if (route.deep) 1 else 0}|${route.kind}"
@@ -210,7 +210,7 @@ private fun decode(value: String): Route? {
         "people" -> Route.People
         "person" -> parts[1].toLongOrNull()?.let { Route.Person(it) }
         "without" -> Route.Without
-        "who" -> Route.Who
+        "who" -> Route.Who(parts.getOrNull(1)?.toLongOrNull())
         "flipbook" -> parts[1].toLongOrNull()?.let { Route.Flipbook(it) }
         "only" -> parts[1].toLongOrNull()?.let { Route.OnlyThem(it) }
         "clean" -> Route.CleanKind(parts[2], parts[1] == "1")
@@ -611,15 +611,13 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             ::pop,
                             open = { push(Route.Person(it.person.id)) },
                             setMe = { model.setMe(it) },
-                            same = model::acceptHint,
-                            different = model::rejectHint,
                             markArt = model::markArt,
                             keepPeople = model::keepAsPeople,
                             strangers = { model.markPeople(it, app.selects.mobile.faces.Person.STRANGER) },
                             hide = model::hidePeople,
                             openStrangerPhotos = { push(Route.CleanKind(app.selects.mobile.Cleanup.STRANGERS, false)) },
                                 openWithout = { push(Route.Without) },
-                                openWho = { push(Route.Who) },
+                                openWho = { push(Route.Who()) },
                         )
                     is Route.Person -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
@@ -651,6 +649,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 },
                                 only = only,
                                 openOnly = { push(Route.OnlyThem(card.person.id)) },
+                                findMore = { push(Route.Who(card.person.id)) },
                                 together = remember(card, state.meId, state.albums) { state.meId?.takeIf { it != card.person.id && state.meConfirmed }?.let { me -> model.photosOf(me).mapTo(HashSet()) { it.id }.apply { retainAll(photos.mapTo(HashSet()) { it.id }) } }.orEmpty() },
                                 best = { list, both -> model.bestOf(list, setOfNotNull(card.person.id, state.meId.takeIf { both })) },
                                 setCover = { model.setCover(card.person.id, it) },
@@ -668,9 +667,9 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             open = { list, index -> openPhotos(list, index) },
                             trash = { list -> scope.launch { model.trashPhotosRequest(list, suggested = true)?.let { trash.launch(it) } } },
                             version = state.galleryCount to state.people,
-                            openWho = { push(Route.Who) },
+                            openWho = { push(Route.Who()) },
                         )
-                    Route.Who -> app.selects.mobile.ui.WhoScreen(state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, load = model::nameless, answers = model.whoAnswers, finished = model::doneNaming)
+                    is Route.Who -> app.selects.mobile.ui.WhoScreen(state.people, state.meId.takeIf { state.meConfirmed }, insets, ::pop, load = model::nameless, answers = model.whoAnswers, finished = model::doneNaming, only = current.only)
                     is Route.Flipbook -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
                         if (card == null) LaunchedEffect(Unit) { pop() }
@@ -768,15 +767,13 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 null,
                                 open = { push(Route.Person(it.person.id)) },
                                 setMe = { model.setMe(it) },
-                                same = model::acceptHint,
-                                different = model::rejectHint,
                                 markArt = model::markArt,
                                 keepPeople = model::keepAsPeople,
                                 strangers = { model.markPeople(it, app.selects.mobile.faces.Person.STRANGER) },
                                 hide = model::hidePeople,
                                 openStrangerPhotos = { push(Route.CleanKind(app.selects.mobile.Cleanup.STRANGERS, false)) },
                                 openWithout = { push(Route.Without) },
-                                openWho = { push(Route.Who) },
+                                openWho = { push(Route.Who()) },
                             )
                         else if (target == "tab2")
                             CleanupScreen(
@@ -790,7 +787,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 pause = model::pause,
                                 resume = model::resume,
                                 openKind = { kind, cleanupScope -> push(Route.CleanKind(kind, cleanupScope == CleanupScope.DEEP)) },
-                                openSpace = { push(Route.Space(it)) },
+                                openSpace = { if (it == SPACE_DATES) model.fixDates() else push(Route.Space(it)) },
                                 askVideos = { videoAccess.launch(MediaAccess.videoPermissions()) },
                                 google = googleUi,
                                 openGoogle = { push(Route.Google) },

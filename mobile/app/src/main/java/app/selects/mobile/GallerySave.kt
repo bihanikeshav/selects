@@ -25,10 +25,21 @@ object GallerySave {
         }
     }
 
-    /** Once the bytes are in: shows the file to every gallery app. */
-    fun finish(context: Context, uri: Uri) {
+    /** Once the bytes are in: shows the file to every gallery app. A copy gets its original's [dates]. */
+    fun finish(context: Context, uri: Uri, dates: GalleryDates.Dates? = null) {
         val resolver = context.contentResolver
-        if (Build.VERSION.SDK_INT >= 29) resolver.update(uri, ContentValues().apply { put(MediaColumns.IS_PENDING, 0) }, null, null)
+        if (dates != null) GalleryDates.setModified(context, uri, dates.modified)
+        if (Build.VERSION.SDK_INT >= 29) 
+            resolver.update(
+                uri,
+                ContentValues().apply {
+                    // Only now does Android take this one.
+                    if (dates != null && dates.added > 0) put(MediaColumns.DATE_ADDED, dates.added)
+                    put(MediaColumns.IS_PENDING, 0)
+                },
+                null,
+                null,
+            )
         else {
             val file = resolver.query(uri, arrayOf(MediaColumns.DATA), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }?.let(::File) ?: return
             resolver.update(uri, ContentValues().apply { put(MediaColumns.SIZE, file.length()) }, null, null)

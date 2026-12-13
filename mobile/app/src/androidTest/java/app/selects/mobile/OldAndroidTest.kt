@@ -90,6 +90,45 @@ class OldAndroidTest {
     private fun shown(e: MediaEntry) =
         Photo(id = 1, uri = e.uri, name = e.name, status = "ready", preview = null, score = null, reason = null, decision = "unreviewed", error = null, taken = e.taken, source = "gallery")
 
+    /** Copies go where their originals were in apps that order by the day a file was added. */
+    @Test
+    fun copiesKeepTheDatesOfTheirOriginals() {
+        val resolver = context.contentResolver
+        val first = photo(1)
+        val bytes = resolver.openInputStream(first)!!.use { it.readBytes() }
+        val values =
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "dated-${System.nanoTime()}.jpg")
+                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                put("datetaken", 1_741_600_000_000)
+                GallerySave.place(this, "DCIM/Camera/")
+            }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        resolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        GallerySave.finish(context, uri, GalleryDates.Dates(1_741_700_000, 1_741_600_000))
+        val saved = GalleryDates.of(context, uri)!!
+        android.util.Log.i("SelectsDates", "saved on ${Build.VERSION.SDK_INT}: $saved")
+        if (Build.VERSION.SDK_INT >= 29) assertEquals(1_741_700_000, saved.added)
+        if (Build.VERSION.SDK_INT >= 30) assertEquals(1_741_600_000, saved.modified)
+
+        // One made before, which still says it is new.
+        if (Build.VERSION.SDK_INT < 30) return
+        val name = MediaAccess.selected(context, first).name
+        val late = GalleryDates.late(context).first { it.uri.toUri().lastPathSegment == first.lastPathSegment }
+        assertTrue(GalleryDates.fix(context, late))
+        assertEquals(GalleryDates.Dates(late.taken, late.taken), GalleryDates.of(context, first))
+        assertEquals(name, MediaAccess.selected(context, first).name)
+        assertTrue("the picture is the same", bytes.contentEquals(resolver.openInputStream(first)!!.use { it.readBytes() }))
+        assertTrue(GalleryDates.late(context).none { it.uri == late.uri })
+        // Stopped half way: the next start shows it again.
+        context.getSharedPreferences("gallery_dates", 0).edit().putStringSet("open", setOf("${late.uri}|${late.taken}")).commit()
+        assertEquals(1, resolver.update(first, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }, null, null))
+        GalleryDates.recover(context)
+        assertEquals(name, MediaAccess.selected(context, first).name)
+        assertTrue(context.getSharedPreferences("gallery_dates", 0).getStringSet("open", null).isNullOrEmpty())
+        assertTrue(MediaAccess.images(context).any { it.uri.toUri().lastPathSegment == first.lastPathSegment })
+    }
+
     @Test
     fun savesAStoryToTheGallery() {
         val frame = Bitmap.createBitmap(400, 500, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }

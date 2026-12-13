@@ -159,7 +159,7 @@ class ScreenshotTest {
     @Test
     fun people() {
         val state = fixture()
-        shot("people") { PeopleScreen(state, insets, null, {}, {}, { _, _ -> }, {}) }
+        shot("people") { PeopleScreen(state, insets, null, {}, {}) }
     }
     private fun cleanupState(): UiState {
         val state = fixture()
@@ -1018,10 +1018,10 @@ class ScreenshotTest {
         val state = fixture()
         val cards = state.people.filter { it.face != null && it.cover != null }
         val person = cards.first()
-        val unknown = (0 until 9).map { i -> cards[(i + 1) % cards.size].let { c -> NamelessCard(listOf(1000L + i), c.face!!.copy(id = 1000L + i, photoId = 1000L + i), c.cover!!, setOf(1000L + i), if (guess) listOf(person.person.id to 0.55f - i * 0.02f) else emptyList()) } }
+        val unknown = (0 until 9).map { i -> cards[(i + 1) % cards.size].let { c -> NamelessCard(listOf(1000L + i), c.face!!.copy(id = 1000L + i, photoId = 1000L + i), c.cover!!, (0L..(if (guess && i < 3) 20L * (3 - i) else 0L)).mapTo(HashSet()) { 1000L + i + it * 1000 }, if (guess) listOf(person.person.id to 0.55f - i * 0.02f) else emptyList(), if (guess && i < 3) 5000L + i else null) } }
         reprime(cards.mapNotNull { it.cover })
         pushedShot(name) { pad ->
-            app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { unknown }, WhoAnswers({ _, _, _ -> }, { _, _ -> }, {}, { _, _, _ -> }))
+            app.selects.mobile.ui.WhoScreen(state.people, null, pad, {}, { unknown }, WhoAnswers({ _, _, _ -> }, { _, _ -> }, {}, {}))
         }
     }
 
@@ -1107,7 +1107,7 @@ class ScreenshotTest {
     private fun glassPeople(name: String, scrollDp: Float = 0f) {
         val state = fixture().copy(peopleLoaded = true)
         reprime(state.people.mapNotNull { it.cover })
-        shellShot(name, 1, scrollDp) { pad -> PeopleScreen(state, pad, null, {}, {}, { _, _ -> }, {}) }
+        shellShot(name, 1, scrollDp) { pad -> PeopleScreen(state, pad, null, {}, {}) }
     }
 
     @Test fun glassPeopleLight() = glassPeople("people-light")

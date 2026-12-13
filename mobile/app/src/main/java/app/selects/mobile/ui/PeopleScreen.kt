@@ -80,7 +80,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.MergeHint
 import app.selects.mobile.PersonCard
 import app.selects.mobile.Photo
 import app.selects.mobile.UiState
@@ -167,8 +166,6 @@ fun PeopleScreen(
     back: (() -> Unit)?,
     open: (PersonCard) -> Unit,
     setMe: (Long) -> Unit,
-    same: (MergeHint, String?) -> Unit,
-    different: (MergeHint) -> Unit,
     markArt: (List<Long>) -> Unit = {},
     keepPeople: (List<Long>) -> Unit = {},
     strangers: (List<Long>) -> Unit = {},
@@ -177,7 +174,6 @@ fun PeopleScreen(
     openWithout: () -> Unit = {},
     openWho: () -> Unit = {},
 ) {
-    var merging by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val me = state.people.firstOrNull { it.person.id == state.meId }
     var showHidden by remember { mutableStateOf(false) }
@@ -216,10 +212,10 @@ fun PeopleScreen(
                             TopBarAction(Icons.Outlined.MoreVert, "More") { menu = true }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text(if (state.mergeHints.isEmpty()) "Merge people" else "Merge people (%,d)".format(state.mergeHints.size)) },
+                                    text = { Text("Merge people") },
                                     onClick = {
                                         menu = false
-                                        merging = true
+                                        openWho()
                                     },
                                 )
                                 DropdownMenuItem(
@@ -289,9 +285,9 @@ fun PeopleScreen(
             if (state.people.isNotEmpty() && !selecting)
                 item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
                     ListRow(
-                        "Name unknown faces",
+                        "Match faces",
                         Modifier.bleed().animateItem(),
-                        subtitle = "A dozen at a time",
+                        subtitle = "Merge and name people",
                         leading = { RowIcon(Icons.Outlined.Face) },
                         onClick = openWho,
                     )
@@ -365,26 +361,6 @@ fun PeopleScreen(
             }
         }
     }
-    if (merging)
-        GlassSheet(onDismiss = { merging = false }, title = "Merge people") {
-            Text(
-                "After each yes, more like them come next.",
-                style = Selects.type.bodyMedium,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = Space.Gutter),
-            )
-            val hint = state.mergeHints.firstOrNull()
-            if (hint != null) SamePersonCard(hint, state.mergeHints.size, state.meId, same, different)
-            else
-                Text(
-                    "No likely matches right now.",
-                    style = Selects.type.bodyLarge,
-                    color = scheme.onSurface,
-                    modifier = Modifier.padding(horizontal = Space.Gutter, vertical = Space.l),
-                )
-        }
     if (noStrangers)
         AlertDialog(
             onDismissRequest = { noStrangers = false },
@@ -418,51 +394,6 @@ private fun PersonCell(card: PersonCard, name: String, detail: String, picked: B
             modifier = Modifier.fillMaxWidth().padding(top = Space.xs),
         )
         Text(detail, style = Selects.type.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-    }
-}
-
-/**
- * "Same person?" One suggested pair at a time: the two faces side by side, an optional name, and
- * two answers. The next pair fades in after each answer.
- */
-@Composable
-private fun SamePersonCard(hint: MergeHint, remaining: Int, meId: Long?, same: (MergeHint, String?) -> Unit, different: (MergeHint) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    AnimatedContent(
-        targetState = hint,
-        transitionSpec = { fadeIn(tween(Motion.StandardMs, easing = Motion.Standard)) togetherWith fadeOut(tween(Motion.StandardMs, easing = Motion.Standard)) },
-        contentKey = { it.a.person.id to it.b.person.id },
-        label = "same-person",
-    ) { h ->
-        var name by remember(h.a.person.id, h.b.person.id) { mutableStateOf("") }
-        val needsName = !h.a.person.named && !h.b.person.named && h.a.person.id != meId && h.b.person.id != meId
-        Column(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter)) {
-            Row(Modifier.padding(top = Space.l), verticalAlignment = Alignment.CenterVertically) {
-                Text("Same person?", style = Selects.type.titleMedium, color = scheme.onSurface, maxLines = 1, modifier = Modifier.weight(1f))
-                Text(if (remaining == 1) "Last one" else "%,d to check".format(remaining), style = Selects.type.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1)
-            }
-            Row(
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(vertical = Space.l),
-            ) {
-                HintFace(h.a, meId)
-                HintFace(h.b, meId)
-            }
-            if (needsName)
-                OutlinedTextField(
-                    name,
-                    { name = it },
-                    singleLine = true,
-                    placeholder = { Text("Their name (optional)") },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = Space.m),
-                )
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), modifier = Modifier.fillMaxWidth()) {
-                SelectsButton("Different", { different(h) }, Modifier.weight(1f), kind = ButtonKind.Secondary, size = ButtonSize.L)
-                SelectsButton("Same person", { same(h, name.takeIf { needsName }) }, Modifier.weight(1f), size = ButtonSize.L)
-            }
-        }
     }
 }
 
@@ -502,23 +433,6 @@ private fun ArtSection(cards: List<PersonCard>, open: (PersonCard) -> Unit, mark
     }
 }
 
-@Composable
-private fun HintFace(card: PersonCard, meId: Long?) {
-    val scheme = MaterialTheme.colorScheme
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(AvatarSize.Grid + Space.xl)) {
-        FaceAvatar(card.cover, card.face, AvatarSize.Grid)
-        Text(
-            if (card.person.id == meId) "You" else card.person.name,
-            style = Selects.type.titleMedium,
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = Space.xs),
-        )
-        Text("%,d photos".format(card.person.photos), style = Selects.type.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1)
-    }
-}
-
 /** One person: their photos, and the few things the owner can say about them. */
 @Composable
 fun PersonScreen(
@@ -542,6 +456,8 @@ fun PersonScreen(
     best: suspend (List<Photo>, Boolean) -> List<Photo> = { list, _ -> list },
     setCover: (Photo) -> Unit = {},
     openFlipbook: () -> Unit = {},
+    /** Everyone who looks like them, to say which are. */
+    findMore: (() -> Unit)? = null,
 ) {
     var sort by rememberSaveable(card.person.id) { mutableIntStateOf(0) }
     var withMe by rememberSaveable(card.person.id) { mutableStateOf(false) }
@@ -637,6 +553,14 @@ fun PersonScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = Space.s),
+                        )
+                    if (findMore != null && (isMe || card.person.named) && card.person.kind == null && !card.person.hidden)
+                        ListRow(
+                            if (isMe) "Find more of you" else "Find more of ${card.person.name}",
+                            Modifier.bleed().padding(top = Space.xs),
+                            subtitle = "Shows all similar faces",
+                            leading = { RowIcon(Icons.Outlined.Face) },
+                            onClick = findMore,
                         )
                     if (!isMe && only > 0)
                         ListRow(

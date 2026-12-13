@@ -243,7 +243,7 @@ internal object PhotoCopies {
             val ok =
                 runCatching {
                         resolver.openOutputStream(uri)?.use { o -> file.inputStream().use { it.copyTo(o) } } ?: error("no stream")
-                        GallerySave.finish(context, uri)
+                        GallerySave.finish(context, uri, GalleryDates.of(context, original.uri.toUri()))
                     }
                     .isSuccess
             if (ok) return uri

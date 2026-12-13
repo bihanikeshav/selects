@@ -145,11 +145,7 @@ object Faces {
     fun hidden(context: Context): List<Person> = FaceStore(context).use { it.hiddenPeople() }
 
     /** Pairs of people who are probably one person: (a, b, how alike). */
-    fun mergeSuggestions(context: Context): List<Triple<Long, Long, Float>> = FaceStore(context).use { it.mergeSuggestions() }
-
     fun strangerPhotos(context: Context): List<Long> = FaceStore(context).use { it.strangerPhotos() }
-
-    fun similarTo(context: Context, personId: Long): List<Pair<Long, Float>> = FaceStore(context).use { it.similarTo(personId) }
 
     fun setCover(context: Context, personId: Long, photoId: Long) = FaceStore(context).use { it.setCover(personId, photoId) }
 
@@ -174,6 +170,12 @@ object Faces {
 
     /** Groups every face again, with what the owner said since. */
     fun regroup(context: Context) = FaceStore(context).use { FaceWorker.cluster(it, refine = true) }
+
+    fun join(context: Context, stacks: Collection<Long>, into: Long) = FaceStore(context).use { it.join(stacks, into) }
+
+    fun unjoin(context: Context, joined: FaceStore.Joined) = FaceStore(context).use { it.unjoin(joined) }
+
+    fun maybeSame(context: Context, a: Long, b: Long) = FaceStore(context).use { it.maybeSame(a, b) }
 
     fun notSame(context: Context, a: Long, b: Long) = FaceStore(context).use { it.notSame(a, b) }
 
