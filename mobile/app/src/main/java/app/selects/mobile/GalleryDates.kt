@@ -46,8 +46,11 @@ object GalleryDates {
         }
     }
 
-    /** Smaller copies Selects saved that still carry the day they were made. */
-    fun late(context: Context): List<Late> {
+    /**
+     * Smaller copies Selects saved that still carry the day they were made. [taken]: photo ids and when
+     * they were taken (ms), read from the photo itself; Android leaves it out when no time zone is given.
+     */
+    fun late(context: Context, taken: Map<Long, Long>): List<Late> {
         if (Build.VERSION.SDK_INT < 30) return emptyList()
         val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val videos = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -61,8 +64,9 @@ object GalleryDates {
                 null,
             )?.use { c ->
                 while (c.moveToNext()) {
-                    val taken = c.getLong(1) / 1000
-                    if (isLate(taken, c.getLong(2), c.getString(3).orEmpty())) out += Late(Uri.withAppendedPath(collection, c.getLong(0).toString()).toString(), taken)
+                    val id = c.getLong(0)
+                    val at = (c.getLong(1).takeIf { it > 0 } ?: taken[id].takeIf { collection == images } ?: 0) / 1000
+                    if (isLate(at, c.getLong(2), c.getString(3).orEmpty())) out += Late(Uri.withAppendedPath(collection, id.toString()).toString(), at)
                 }
             }
         }.onFailure { Log.w(TAG, "Copies not listed", it) }

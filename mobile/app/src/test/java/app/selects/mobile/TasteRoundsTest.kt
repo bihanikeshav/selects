@@ -174,8 +174,8 @@ class TasteRoundsTest {
     @Test
     fun theReportSaysOnlyWhatIsKnown() {
         val few = TasteOutcome(emptyList(), 5, 0.0, LearnedTaste.Proof(0, 0))
-        assertTrue(app.selects.mobile.ui.tasteLine(few).startsWith("About 8 more likes"))
-        assertTrue("left alone" in app.selects.mobile.ui.tasteLine(few.copy(answers = 40, proof = LearnedTaste.Proof(20, 40))))
+        assertTrue(app.selects.mobile.ui.tasteLine(few).startsWith("Needs about 8 more likes"))
+        assertTrue("not changed" in app.selects.mobile.ui.tasteLine(few.copy(answers = 40, proof = LearnedTaste.Proof(20, 40))))
         assertTrue("8 in 10" in app.selects.mobile.ui.tasteLine(few.copy(answers = 40, weight = 0.1, proof = LearnedTaste.Proof(32, 40))))
         assertEquals(null, TasteRounds.change("t", cull, cull))
     }

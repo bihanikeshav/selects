@@ -703,7 +703,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         oldRaws = (saved?.oldRaws ?: raws.alone).filter { it.id !in donePhotos },
                         replaced = waiting,
                         keptOriginals = keptOriginals,
-                        late = GalleryDates.late(app),
+                        late = GalleryDates.late(app, gallery.mapNotNull { p -> p.uri.substringAfterLast('/').toLongOrNull()?.let { it to p.taken } }.toMap()),
                         cleared = Cleared.list(app),
                         protectedPhotos = CleanupSpared.protectedIn(spared, saved?.protectedPhotos ?: gallery),
                     )

@@ -180,9 +180,9 @@ class CullingTest {
     fun strictnessShiftsTechnicalThresholds() {
         val soft = photo(1, start + 1 * MIN, detail = 0.0002, clipped = 0.7)
         val photos = listOf(soft) + background()
-        assertTrue(cull(photos, strictness = Strictness.RUTHLESS).getValue(1).reason.endsWith("your call"))
-        assertFalse(cull(photos, strictness = Strictness.BALANCED).getValue(1).reason.endsWith("your call"))
-        assertFalse(cull(photos, strictness = Strictness.GENTLE).getValue(1).reason.endsWith("your call"))
+        assertTrue(cull(photos, strictness = Strictness.RUTHLESS).getValue(1).reason in setOf("Very dark or bright", "Blurred. May be motion blur."))
+        assertFalse(cull(photos, strictness = Strictness.BALANCED).getValue(1).reason in setOf("Very dark or bright", "Blurred. May be motion blur."))
+        assertFalse(cull(photos, strictness = Strictness.GENTLE).getValue(1).reason in setOf("Very dark or bright", "Blurred. May be motion blur."))
     }
 
     @Test

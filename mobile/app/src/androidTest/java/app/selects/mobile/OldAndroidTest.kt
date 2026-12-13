@@ -114,16 +114,14 @@ class OldAndroidTest {
         // One made before, which still says it is new.
         if (Build.VERSION.SDK_INT < 30) return
         val name = MediaAccess.selected(context, first).name
-        resolver.query(first, null, null, null, null)!!.use { c ->
-            c.moveToFirst()
-            for (name in listOf("owner_package_name", "datetaken", "date_added", "date_modified", "relative_path", "volume_name")) android.util.Log.i("SelectsDates", "$name = ${c.getColumnIndex(name).takeIf { it >= 0 }?.let(c::getString)}")
-        }
-        val late = GalleryDates.late(context).first { it.uri.toUri().lastPathSegment == first.lastPathSegment }
+        // The photo says when it was taken; Android may not.
+        val taken = mapOf(first.lastPathSegment!!.toLong() to 1_741_600_000_000)
+        val late = GalleryDates.late(context, taken).first { it.uri.toUri().lastPathSegment == first.lastPathSegment }
         assertTrue(GalleryDates.fix(context, late))
         assertEquals(GalleryDates.Dates(late.taken, late.taken), GalleryDates.of(context, first))
         assertEquals(name, MediaAccess.selected(context, first).name)
         assertTrue("the picture is the same", bytes.contentEquals(resolver.openInputStream(first)!!.use { it.readBytes() }))
-        assertTrue(GalleryDates.late(context).none { it.uri == late.uri })
+        assertTrue(GalleryDates.late(context, taken).none { it.uri == late.uri })
         // Stopped half way: the next start shows it again.
         context.getSharedPreferences("gallery_dates", 0).edit().putStringSet("open", setOf("${late.uri}|${late.taken}")).commit()
         assertEquals(1, resolver.update(first, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }, null, null))
