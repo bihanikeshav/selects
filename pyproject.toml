@@ -8,7 +8,8 @@ version = "0.1.22"
 description = "Local AI-assisted travel photo and video culling"
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "NOTICE.md"]
 dependencies = [
   "fastapi>=0.110",
   "uvicorn[standard]>=0.27",
@@ -71,6 +72,10 @@ artifacts = ["selects/server/static/**/*"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["selects"]
+
+[tool.hatch.build.targets.sdist]
+# The Android app is not part of the Python package.
+exclude = ["/mobile", "/.github"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

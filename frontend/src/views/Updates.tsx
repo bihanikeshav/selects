@@ -89,6 +89,7 @@ export default function Updates() {
           <div className="updates-footer">
             <a href={info?.release_url ?? "https://github.com/bihanikeshav/selects/releases/latest"} target="_blank" rel="noopener noreferrer">View releases on GitHub ↗</a>
             <p>Checking contacts GitHub for release information. Your photos are never sent.</p>
+            <p><a href="https://github.com/bihanikeshav/selects" target="_blank" rel="noopener noreferrer">Selects by bihanikeshav</a> · Open source, AGPL v3</p>
           </div>
         </div>
       </div>

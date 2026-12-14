@@ -49,6 +49,7 @@ data class UpdateState(
  */
 object Updates {
     private const val BASE = "https://github.com/bihanikeshav/selects/releases/download/"
+    const val SOURCE = "https://github.com/bihanikeshav/selects"
     const val LATEST = BASE + "android/latest.json"
     private const val EVERY_MS = 12 * 3_600_000L
     private const val PREFS = "updates"

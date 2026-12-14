@@ -1,5 +1,7 @@
 package app.selects.mobile.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,5 +86,12 @@ fun UpdateSettings(state: UpdateState, update: () -> Unit = updater()) {
             },
         )
         if (release != null) Bar(state)
+        // The credit that NOTICE.md asks every version to keep.
+        ListRow(
+            "Selects by bihanikeshav",
+            subtitle = "Open source, AGPL v3",
+            link = true,
+            onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updates.SOURCE))) } },
+        )
     }
 }
