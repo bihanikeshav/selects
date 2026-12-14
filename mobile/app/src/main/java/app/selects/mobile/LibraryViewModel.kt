@@ -1783,6 +1783,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun resume() {
         Work.clearPause(app)
         if (mutable.value.queued > 0) Work.analyze(app) else Work.scan(app, Work.deepRequested(app))
+        TextWorker.start(app)
         mutable.update { it.copy(paused = false) }
     }
 

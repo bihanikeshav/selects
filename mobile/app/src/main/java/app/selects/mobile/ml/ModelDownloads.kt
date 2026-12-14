@@ -7,6 +7,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import app.selects.mobile.begin
+import app.selects.mobile.report
 import app.selects.mobile.Work
 import app.selects.mobile.tryForeground
 import java.io.File
@@ -74,7 +76,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
             val target = store.dir(spec.id, spec.version).apply { mkdirs() }
             val total = spec.bytes
             var finished = 0L
-            tryForeground(Work.progress(applicationContext, "Downloading ${spec.name}", 0, 100))
+            begin("Downloading ${spec.name}", 0, 100)
             try {
                 for (file in spec.files) {
                     val out = File(target, file.name)
@@ -86,8 +88,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
                     Fetch.download(file, part) { bytes ->
                         val done = finished + bytes
                         setProgress(workDataOf("done" to done, "total" to total, "file" to file.name))
-                        Work.progress(applicationContext, "Downloading ${spec.name}", (done * 100 / total).toInt(), 100)
-                            .let { runCatching { setForeground(it) } }
+                        runCatching { report(true, "Downloading ${spec.name}", (done * 100 / total).toInt(), 100) }
                     }
                     setProgress(workDataOf("done" to finished + file.bytes, "total" to total, "file" to "Checking ${file.name}"))
                     if (!verified(part, file.sha256)) {

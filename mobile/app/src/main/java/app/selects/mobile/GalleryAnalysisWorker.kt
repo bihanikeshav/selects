@@ -29,14 +29,14 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         withContext(Dispatchers.IO) {
             val deep = Work.deepRequested(applicationContext)
             val title = if (deep) "Deep cleanup: checking photos" else "Checking photos"
-            val foreground = tryForeground(Work.progress(applicationContext, title, 0, 0))
+            val foreground = begin(title, 0, 0)
             val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
             val tracked = Folders.tracked(applicationContext).orEmpty()
             val decode = Dispatchers.IO.limitedParallelism(4)
             PhotoStore(applicationContext).use { store ->
                 val shapes = if (Build.VERSION.SDK_INT >= 29) runCatching { SmallCopy.shapes(applicationContext) }.getOrDefault(emptyMap()) else emptyMap()
                 rightShapes(store, shapes)
-                if (!readTinyAgain(store, shapes, deadline)) return@withContext Result.retry()
+                if (!readTinyAgain(store, shapes, deadline, foreground)) return@withContext Result.retry()
                 val previous = store.jobs().firstOrNull { it.key == "analysis" }
                 val base =
                     if (previous != null && previous.status == "running" && previous.stage == title)
@@ -67,13 +67,12 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
                     completed += batch.size
                     if (System.currentTimeMillis() - lastUpdate > 700) {
                         store.progress("analysis", title, completed, total)
-                        if (foreground)
-                            setForeground(Work.progress(applicationContext, title, completed, total))
+                        report(foreground, title, completed, total)
                         lastUpdate = System.currentTimeMillis()
                     }
-                    Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(applicationContext, if (hot) Heat.WAITING else title, completed, total)) }
+                    Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else title, completed, total) }
                 }
-                hashSameSizePhotos(store, deadline)?.let { return@withContext it }
+                hashSameSizePhotos(store, deadline, foreground)?.let { return@withContext it }
                 store.progress("analysis", "Photos checked", completed, total, "complete")
                 // On-device models read the checked photos next (no-op without models).
                 Work.smarts(applicationContext)
@@ -112,7 +111,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
      * inside the file: 250 px wide, at times mirrored. Those photos are read again, once. Names stay.
      * Photos that could not be looked at are tried [TRIES] times. False when the time ran out.
      */
-    private suspend fun readTinyAgain(store: PhotoStore, shapes: Map<String, Double>, deadline: Long): Boolean {
+    private suspend fun readTinyAgain(store: PhotoStore, shapes: Map<String, Double>, deadline: Long, foreground: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < 29) return true
         val prefs = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
         val tries = prefs.getInt(TINY_TRIES, 0)
@@ -124,7 +123,8 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         val tiny =
             SmallCopy.tiny(applicationContext, photos.map { it.first to it.second }) { done ->
                 store.progress("analysis", label, done, photos.size)
-                Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline)
+                report(foreground, label, done, photos.size)
+                Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else label, done, photos.size) }
                 began = System.currentTimeMillis()
                 began <= deadline
             } ?: return false
@@ -156,7 +156,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
      * Exact duplicates need byte-identical originals. Only photos sharing a file size are
      * hashed, and hashes are kept until the file changes.
      */
-    private suspend fun hashSameSizePhotos(store: PhotoStore, deadline: Long): Result? {
+    private suspend fun hashSameSizePhotos(store: PhotoStore, deadline: Long, foreground: Boolean): Result? {
         // Unredacted originals need photo-location access; redacted copies are not identical.
         if (Build.VERSION.SDK_INT >= 29 && !MediaAccess.location(applicationContext)) return null
         val candidates = store.hashCandidates()
@@ -187,6 +187,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
             }
             if (System.currentTimeMillis() - lastUpdate > 700 || index == candidates.lastIndex) {
                 store.progress("analysis", "Finding exact copies", index + 1, candidates.size)
+                report(foreground, "Finding exact copies", index + 1, candidates.size)
                 lastUpdate = System.currentTimeMillis()
             }
         }

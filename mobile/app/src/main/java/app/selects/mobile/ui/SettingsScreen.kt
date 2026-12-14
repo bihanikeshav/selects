@@ -75,6 +75,8 @@ fun SettingsScreen(
     liked: () -> Unit = {},
     clearTaste: () -> Unit = {},
     openTotals: () -> Unit = {},
+    openJobs: () -> Unit = {},
+    working: String? = null,
 ) {
     var clearing by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -215,6 +217,7 @@ fun SettingsScreen(
                         charging = it
                         AppSettings.setChargingOnly(context, it)
                     }
+                    ListRow("Background work", trailing = { working?.let { RowValue(it) }; RowChevron() }, onClick = openJobs)
                 }
             }
             item(key = "app-head") { SectionHeader("App") }

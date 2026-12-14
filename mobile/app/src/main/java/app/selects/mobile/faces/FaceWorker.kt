@@ -10,6 +10,8 @@ import android.util.Size
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import app.selects.mobile.begin
+import app.selects.mobile.report
 import app.selects.mobile.Folders
 import app.selects.mobile.Heat
 import app.selects.mobile.MediaAccess
@@ -87,7 +89,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
 
                 val title = "Finding people"
-                val foreground = tryForeground(Work.progress(context, title, 0, todo.size, Faces.NOTIFICATION))
+                val foreground = begin(title, 0, todo.size, Faces.NOTIFICATION)
                 val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
                 val pipeline = FacePipeline.open(context, installed) ?: return@withContext Result.success()
                 val inferExecutor = Executors.newSingleThreadExecutor(app.selects.mobile.Gentle.threads("faces-infer"))
@@ -115,11 +117,11 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             cluster(faces, refine = false)
                             sinceCluster = 0
                         }
-                        if (foreground && System.currentTimeMillis() - lastUpdate > 700) {
-                            setForeground(Work.progress(context, title, processed, todo.size, Faces.NOTIFICATION))
+                        if (System.currentTimeMillis() - lastUpdate > 700) {
+                            report(foreground, title, processed, todo.size, Faces.NOTIFICATION)
                             lastUpdate = System.currentTimeMillis()
                         }
-                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(context, if (hot) Heat.WAITING else title, processed, todo.size, Faces.NOTIFICATION)) }
+                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else title, processed, todo.size, Faces.NOTIFICATION) }
                     }
                     val t = System.nanoTime()
                     cluster(faces, refine = true)

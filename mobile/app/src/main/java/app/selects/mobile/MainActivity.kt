@@ -513,7 +513,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                     is Route.GoogleList ->
                         app.selects.mobile.ui.GoogleListScreen(current.kind, googleUi, google, insets, ::pop, loose = model::sortLoose, state = state) { photos, index -> openPhotos(photos, index) }
                     Route.Everyday -> EverydayScreen(state, insets, ::pop) { push(Route.Album(it.key)) }
-                    Route.Settings ->
+                    Route.Settings -> {
+                        val jobs by remember { Jobs.watch(context) }.collectAsStateWithLifecycle(null)
                         SettingsScreen(
                             state,
                             insets,
@@ -522,6 +523,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openHomeTowns = { push(Route.HomeTowns) },
                             openAdvanced = { push(Route.Models) },
                             openTotals = { push(Route.Space(SPACE_TOTALS)) },
+                            openJobs = { push(Route.Space(app.selects.mobile.ui.SPACE_JOBS)) },
+                            working = jobs?.word,
                             changed = model::settingsChanged,
                             teach = { push(Route.Taste("")) },
                             liked = { push(Route.Liked) },
@@ -531,6 +534,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 }
                             },
                         )
+                    }
                     is Route.Taste ->
                         TasteSession(
                             insets,
@@ -739,6 +743,10 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                     restore = { items -> model.restoreRequest(items)?.let { restore.launch(it) } },
                                     trips = trips,
                                 )
+                            app.selects.mobile.ui.SPACE_JOBS -> {
+                                val jobs by remember { Jobs.watch(context) }.collectAsStateWithLifecycle(null)
+                                app.selects.mobile.ui.JobsScreen(jobs, insets, ::pop, model::pause, model::resume)
+                            }
                             SPACE_TOTALS -> {
                                 LaunchedEffect(Unit) { model.readTotals() }
                                 TotalsScreen(state, insets, ::pop)

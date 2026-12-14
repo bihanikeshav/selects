@@ -37,13 +37,7 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     val todo = looks.missing(Folders.tracked(context) ?: Folders.defaults(store.catalog())) { faces.readVersions(it) }
                     if (todo.isEmpty()) return@withContext Result.success()
                     val title = "Checking focus and light"
-                    val foreground =
-                        try {
-                            setForeground(Work.progress(context, title, 0, todo.size, Work.LOOK_NOTIFICATION))
-                            true
-                        } catch (_: IllegalStateException) {
-                            false
-                        }
+                    val foreground = begin(title, 0, todo.size, Work.LOOK_NOTIFICATION)
                     val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
                     val pool = Executors.newFixedThreadPool(THREADS, Gentle.threads("looks"))
                     var done = 0
@@ -66,8 +60,8 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                     }
                                  }.awaitAll() })
                                 done += some.size
-                                if (foreground && (done / 20 != (done - some.size) / 20 || done == todo.size)) setForeground(Work.progress(context, title, done, todo.size, Work.LOOK_NOTIFICATION))
-                                Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(context, if (hot) Heat.WAITING else title, done, todo.size, Work.LOOK_NOTIFICATION)) }
+                                if (done / 20 != (done - some.size) / 20 || done == todo.size) report(foreground, title, done, todo.size, Work.LOOK_NOTIFICATION)
+                                Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else title, done, todo.size, Work.LOOK_NOTIFICATION) }
                             }
                         }
                     } finally {
