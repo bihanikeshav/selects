@@ -361,4 +361,4 @@ Bug reports are welcome as issues. Code contributions are not accepted at the mo
 ## License
 
 All rights reserved. The published apps are free to use; the source code may not be copied, changed or
-distributed. Versions published before this change stay under MIT. See [LICENSE](LICENSE).
+distributed. Versions published before this change, and parts by other contributors, stay under MIT. See [LICENSE](LICENSE).
