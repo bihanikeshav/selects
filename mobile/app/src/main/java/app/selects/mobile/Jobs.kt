@@ -16,6 +16,7 @@ import androidx.work.WorkQuery
 import app.selects.mobile.faces.FaceWorker
 import app.selects.mobile.ml.ModelDownloadWorker
 import app.selects.mobile.ml.SmartsWorker
+import java.util.UUID
 import kotlin.reflect.KClass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -47,6 +48,9 @@ object Jobs {
 
     enum class State { RUNNING, COOLING, WAITING, IDLE }
 
+    /** One piece of work as WorkManager holds it; several models can be fetched at once. */
+    class Info(val key: String, val id: UUID, val state: WorkInfo.State, val needs: Constraints = Constraints.NONE)
+
     data class Step(val done: Int, val total: Int, val cooling: Boolean)
 
     /** [detail] is what the page says under the name; [last] when it last did something, 0 for never. */
@@ -63,8 +67,8 @@ object Jobs {
             get() =
                 when {
                     running.any { it.state == State.RUNNING } -> "Working"
-                    running.isNotEmpty() || waiting.isNotEmpty() -> "Waiting"
                     paused -> "Paused"
+                    running.isNotEmpty() || waiting.isNotEmpty() -> "Waiting"
                     else -> "Done"
                 }
     }
@@ -76,13 +80,13 @@ object Jobs {
     private const val SAVE_MS = 10_000L
     private const val LOOK_MS = 3_000L
     private const val LOW = 15
-    private val steps = MutableStateFlow<Map<String, Step>>(emptyMap())
+    private val steps = MutableStateFlow<Map<UUID, Step>>(emptyMap())
     private val saved = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** A job says how far it is. [title] is the one in its notification. */
     fun note(worker: CoroutineWorker, title: String, done: Int, total: Int) {
         val key = KINDS.firstOrNull { it.worker.isInstance(worker) }?.key ?: return
-        steps.update { it + (key to Step(done, total, title == Heat.WAITING)) }
+        steps.update { it + (worker.id to Step(done, total, title == Heat.WAITING)) }
         val now = System.currentTimeMillis()
         if (now - (saved[key] ?: 0) < SAVE_MS && (total <= 0 || done < total)) return
         saved[key] = now
@@ -95,26 +99,27 @@ object Jobs {
         // WorkManager marks each job with the name of its class.
         return combine(WorkManager.getInstance(context).getWorkInfosFlow(WorkQuery.fromTags(names)), steps, phone) { infos, steps, phone ->
                 val times = context.getSharedPreferences(PREFS, 0)
-                now(infos.flatMap { i -> KINDS.filter { it.worker.java.name in i.tags }.map { it.key to (i.state to i.constraints) } }, steps, phone, Work.paused(context)) { times.getLong(it, 0) }
+                now(infos.flatMap { i -> KINDS.filter { it.worker.java.name in i.tags }.map { Info(it.key, i.id, i.state, i.constraints) } }, steps, phone, Work.paused(context)) { times.getLong(it, 0) }
             }
             .flowOn(Dispatchers.Default)
     }
 
-    internal fun now(infos: List<Pair<String, Pair<WorkInfo.State, Constraints>>>, steps: Map<String, Step>, phone: Phone, paused: Boolean, last: (String) -> Long): Now {
+    internal fun now(infos: List<Info>, steps: Map<UUID, Step>, phone: Phone, paused: Boolean, last: (String) -> Long): Now {
         val rows =
             KINDS.map { kind ->
-                val mine = infos.filter { it.first == kind.key }.map { it.second }
-                val step = steps[kind.key]
-                val queued = mine.firstOrNull { it.first == WorkInfo.State.ENQUEUED } ?: mine.firstOrNull { it.first == WorkInfo.State.BLOCKED }
+                val mine = infos.filter { it.key == kind.key }
+                val active = mine.filter { it.state == WorkInfo.State.RUNNING }
+                val step = active.mapNotNull { steps[it.id] }.takeIf { it.isNotEmpty() }?.let { s -> Step(s.sumOf { it.done }, s.sumOf { it.total }, s.all { it.cooling }) }
+                val queued = mine.firstOrNull { it.state == WorkInfo.State.ENQUEUED } ?: mine.firstOrNull { it.state == WorkInfo.State.BLOCKED }
                 fun row(state: State, detail: String?, fraction: Float? = null) = Row(kind.key, kind.name, state, detail, fraction, last(kind.key), kind.pausable)
                 when {
-                    mine.any { it.first == WorkInfo.State.RUNNING } -> {
+                    active.isNotEmpty() -> {
                         val far = step?.takeIf { it.total > 0 }
-                        val count = far?.let { if (kind.key == "models") "${it.done}%" else "%,d of %,d".format(it.done, it.total) }
+                        val count = far?.let { if (kind.key == "models") "${it.done * 100 / it.total}%" else "%,d of %,d".format(it.done, it.total) }
                         val cooling = step?.cooling == true
                         row(if (cooling) State.COOLING else State.RUNNING, if (cooling) listOfNotNull(count, Heat.WAITING).joinToString(". ") else count, far?.let { (it.done.toFloat() / it.total).coerceIn(0f, 1f) })
                     }
-                    queued != null -> row(State.WAITING, reason(queued.second, phone))
+                    queued != null -> row(State.WAITING, if (paused && kind.pausable) "Paused" else reason(queued.needs, phone))
                     else -> row(State.IDLE, null)
                 }
             }

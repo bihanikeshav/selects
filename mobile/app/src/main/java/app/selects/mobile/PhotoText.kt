@@ -90,7 +90,7 @@ class TextWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             try {
                 TextStore(applicationContext).use { texts ->
                     todo.forEachIndexed { i, p ->
-                        if (isStopped) return@withContext Result.success()
+                        if (isStopped || Work.paused(applicationContext)) return@withContext Result.success()
                         val began = System.currentTimeMillis()
                         val text =
                             runCatching {
@@ -106,8 +106,8 @@ class TextWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                 .onFailure { Log.w("SelectsText", "${p.name}: ${it.message}") }
                                 .getOrDefault("")
                         texts.save(p.id, text)
-                        if (i % 20 == 0) report(foreground, title, i, todo.size, Work.TEXT_NOTIFICATION)
-                        if (i < todo.lastIndex) Heat.rest(applicationContext, System.currentTimeMillis() - began) { hot -> report(foreground, if (hot) Heat.WAITING else title, i, todo.size, Work.TEXT_NOTIFICATION) }
+                        if (i % 20 == 0 || i == todo.lastIndex) report(foreground, title, i + 1, todo.size, Work.TEXT_NOTIFICATION)
+                        if (i < todo.lastIndex) Heat.rest(applicationContext, System.currentTimeMillis() - began) { hot -> report(foreground, if (hot) Heat.WAITING else title, i + 1, todo.size, Work.TEXT_NOTIFICATION) }
                     }
                 }
             } finally {
@@ -122,6 +122,7 @@ class TextWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val TEXTY = listOf("screen", "chatshot", "document", "receipt", "ticket", "menu", "qr", "payment", "idcard", "whiteboard", "sign", "map")
 
         fun start(context: Context) {
+            if (Work.paused(context)) return
             val request = OneTimeWorkRequestBuilder<TextWorker>().setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build()
             WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP, request)
         }
