@@ -28,5 +28,5 @@ those libraries. The rest of the app stays under the AGPL.
 - AI models are separate downloads under their own licenses. The photo quality model (TOPIQ) and the
   part of `mobile/models/build.py` that converts it come from
   [IQA-PyTorch](https://github.com/chaofengc/IQA-PyTorch), which is for noncommercial use only.
-- Place data, map outlines, typefaces and the focus code from Pelli Instant: see
+- Place data, map outlines and typefaces: see
   [mobile/THIRD_PARTY_NOTICES.md](mobile/THIRD_PARTY_NOTICES.md).

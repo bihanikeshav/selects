@@ -112,7 +112,7 @@ internal object Selection {
     private const val BLURRED = 0.35
 
     /** Face focus from which takes count as equally sharp. */
-    private const val FACE_SHARP = 0.6
+    private const val FACE_SHARP = 0.55
 
     /** NaN or infinite (a broken model output) reads as missing. */
     private fun Float?.finite(): Double = this?.toDouble()?.takeIf { it.isFinite() } ?: Double.NaN
