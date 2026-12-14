@@ -27,7 +27,7 @@ const val SMARTS_WORK = "selects-smarts"
 object Work {
     private const val PROGRESS_CHANNEL = "progress"
     private const val DONE_CHANNEL = "done"
-    private const val PROGRESS_ID = 1
+    internal const val PROGRESS_ID = 1
     private const val DONE_ID = 2
 
     /** The model pass may run beside a scan, so it has its own progress notification. */

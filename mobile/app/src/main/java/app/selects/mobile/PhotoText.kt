@@ -85,7 +85,7 @@ class TextWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
             if (todo.isEmpty()) return@withContext Result.success()
             val title = "Reading text in screenshots"
-            val foreground = tryForeground(Work.progress(applicationContext, title, 0, todo.size, Work.TEXT_NOTIFICATION))
+            val foreground = begin(title, 0, todo.size, Work.TEXT_NOTIFICATION)
             val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             try {
                 TextStore(applicationContext).use { texts ->
@@ -106,8 +106,8 @@ class TextWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                 .onFailure { Log.w("SelectsText", "${p.name}: ${it.message}") }
                                 .getOrDefault("")
                         texts.save(p.id, text)
-                        if (foreground && i % 20 == 0) setForeground(Work.progress(applicationContext, title, i, todo.size, Work.TEXT_NOTIFICATION))
-                        if (i < todo.lastIndex) Heat.rest(applicationContext, System.currentTimeMillis() - began) { hot -> if (foreground) setForeground(Work.progress(applicationContext, if (hot) Heat.WAITING else title, i, todo.size, Work.TEXT_NOTIFICATION)) }
+                        if (i % 20 == 0) report(foreground, title, i, todo.size, Work.TEXT_NOTIFICATION)
+                        if (i < todo.lastIndex) Heat.rest(applicationContext, System.currentTimeMillis() - began) { hot -> report(foreground, if (hot) Heat.WAITING else title, i, todo.size, Work.TEXT_NOTIFICATION) }
                     }
                 }
             } finally {

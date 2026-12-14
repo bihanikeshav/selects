@@ -23,7 +23,7 @@ class GalleryScanWorker(context: Context, params: WorkerParameters) :
         withContext(Dispatchers.IO) {
             val deep = inputData.getBoolean("deep", false)
             val title = if (deep) "Deep cleanup: reading photos" else "Reading new photos"
-            val foreground = tryForeground(Work.progress(applicationContext, title, 0, 0))
+            val foreground = begin(title, 0, 0)
             PhotoStore(applicationContext).use { store ->
                 try {
                     if (!MediaAccess.any(applicationContext)) {
@@ -90,8 +90,7 @@ class GalleryScanWorker(context: Context, params: WorkerParameters) :
                             }
                         if (System.currentTimeMillis() - lastUpdate > 700) {
                             store.progress("scan", title, opened, changed)
-                            if (foreground)
-                                setForeground(Work.progress(applicationContext, title, opened, changed))
+                            report(foreground, title, opened, changed)
                             lastUpdate = System.currentTimeMillis()
                         }
                     }

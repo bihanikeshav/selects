@@ -259,7 +259,7 @@ class PhotoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         val ids = inputData.getLongArray(IDS)?.toList().orEmpty()
         if (ids.isEmpty()) return Result.success()
         val title = "Shrinking photos"
-        val foreground = tryForeground(Work.progress(applicationContext, title, 0, ids.size, Work.VIDEO_NOTIFICATION))
+        val foreground = begin(title, 0, ids.size, Work.VIDEO_NOTIFICATION)
         val photos = withContext(Dispatchers.IO) { PhotoStore(applicationContext).use { it.photosById(ids) } }
         val log =
             withContext(Dispatchers.IO) {
@@ -291,10 +291,10 @@ class PhotoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                 }
             }
             done++
-            if (foreground) setForeground(Work.progress(applicationContext, title, done, ids.size, Work.VIDEO_NOTIFICATION))
+            report(foreground, title, done, ids.size, Work.VIDEO_NOTIFICATION)
             setProgress(workDataOf(VideoShrinkWorker.DONE to done, VideoShrinkWorker.TOTAL to ids.size))
             // The owner waits for this: it stops only when the phone is hot.
-            if (done < photos.size) Heat.rest(applicationContext, 0, stop = { isStopped }) { hot -> if (foreground) setForeground(Work.progress(applicationContext, if (hot) Heat.WAITING else title, done, ids.size, Work.VIDEO_NOTIFICATION)) }
+            if (done < photos.size) Heat.rest(applicationContext, 0, stop = { isStopped }) { hot -> report(foreground, if (hot) Heat.WAITING else title, done, ids.size, Work.VIDEO_NOTIFICATION) }
         }
         val left = log.count(LEFT)
         log.close()

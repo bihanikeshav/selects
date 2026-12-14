@@ -1666,6 +1666,17 @@ class ScreenshotTest {
 
     @Test fun glassSettingsLightScrolled() = settingsShot("settings-light-scrolled", 500f)
 
+    private fun jobsShot(name: String, now: Jobs.Now) = pushedShot(name) { pad -> app.selects.mobile.ui.JobsScreen(now, pad, {}, {}, {}) }
+
+    private fun jobs(vararg infos: Pair<String, androidx.work.WorkInfo.State>, steps: Map<String, Jobs.Step> = emptyMap(), paused: Boolean = false): Jobs.Now {
+        val charger = androidx.work.Constraints.Builder().setRequiresCharging(true).build()
+        return Jobs.now(infos.map { it.first to (it.second to charger) }, steps, Jobs.Phone(false, false, true, 34.6f), paused) { key -> if (key in setOf("scan", "analysis", "text", "videos")) System.currentTimeMillis() - key.length * 9_000_000L else 0 }
+    }
+
+    @Test fun jobsWorking() = jobsShot("jobs", jobs("faces" to androidx.work.WorkInfo.State.RUNNING, "looks" to androidx.work.WorkInfo.State.ENQUEUED, steps = mapOf("faces" to Jobs.Step(1240, 2786, false))))
+
+    @Test @Config(qualifiers = "+night") fun jobsPausedDark() = jobsShot("jobs-paused-dark", jobs(paused = true))
+
     private fun homeTownsShot(name: String) {
         val state = fixture().copy(homeTowns = listOf(HomeTown("Mumbai", 19.07, 72.87), HomeTown("Pune", 18.52, 73.85)), detectedHome = "Bengaluru")
         pushedShot(name) { pad -> HomeTownsScreen(state, pad, {}, { emptyList() }, { it.toString() }, {}, {}) }

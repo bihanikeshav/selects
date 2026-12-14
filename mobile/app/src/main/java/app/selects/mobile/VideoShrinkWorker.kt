@@ -50,7 +50,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         val to = ShrinkTo(inputData.getInt(SHORT, 720), inputData.getInt(BITRATE, ShrinkTo.P720.bitrate), inputData.getBoolean(FPS30, false))
         if (ids.isEmpty()) return Result.success()
         val title = if (cuts != null) "Cutting video" else "Shrinking videos"
-        var foreground = tryForeground(Work.progress(applicationContext, title, 0, ids.size, Work.VIDEO_NOTIFICATION))
+        var foreground = begin(title, 0, ids.size, Work.VIDEO_NOTIFICATION)
         val log = withContext(Dispatchers.IO) {
             // Half-made copies of a job that was cut short.
             applicationContext.cacheDir.listFiles { f -> f.name.startsWith("video-") && f.name.endsWith(".mp4") }?.forEach { it.delete() }
@@ -59,7 +59,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         val all = withContext(Dispatchers.IO) { Videos.list(applicationContext) }.associateBy { it.id }
         var done = 0
         suspend fun progress() {
-            if (foreground) setForeground(Work.progress(applicationContext, title, done, ids.size, Work.VIDEO_NOTIFICATION))
+            report(foreground, title, done, ids.size, Work.VIDEO_NOTIFICATION)
             setProgress(workDataOf(DONE to done, TOTAL to ids.size))
         }
         try {
@@ -72,7 +72,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                     continue
                 }
                 // The owner waits for this: it stops only when the phone is hot.
-                Heat.rest(applicationContext, 0, stop = { isStopped }) { hot -> if (foreground) setForeground(Work.progress(applicationContext, if (hot) Heat.WAITING else title, done, ids.size, Work.VIDEO_NOTIFICATION)) }
+                Heat.rest(applicationContext, 0, stop = { isStopped }) { hot -> report(foreground, if (hot) Heat.WAITING else title, done, ids.size, Work.VIDEO_NOTIFICATION) }
                 if (!log.begin(id)) {
                     Log.w(TAG, "Gave up on ${video.name}: it stopped the app ${JobLog.TRIES} times")
                     log.end(id, FAILED)
@@ -80,7 +80,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                     continue
                 }
                 // Started again in the background, Android may refuse this at first; without it the time is short.
-                if (!foreground) foreground = tryForeground(Work.progress(applicationContext, title, done, ids.size, Work.VIDEO_NOTIFICATION))
+                if (!foreground) foreground = begin(title, done, ids.size, Work.VIDEO_NOTIFICATION)
                 progress()
                 val out = File(applicationContext.cacheDir, "video-$id.mp4")
                 out.delete()

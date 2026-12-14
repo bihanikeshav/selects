@@ -29,7 +29,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         withContext(Dispatchers.IO) {
             val deep = Work.deepRequested(applicationContext)
             val title = if (deep) "Deep cleanup: checking photos" else "Checking photos"
-            val foreground = tryForeground(Work.progress(applicationContext, title, 0, 0))
+            val foreground = begin(title, 0, 0)
             val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
             val tracked = Folders.tracked(applicationContext).orEmpty()
             val decode = Dispatchers.IO.limitedParallelism(4)
@@ -67,11 +67,10 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
                     completed += batch.size
                     if (System.currentTimeMillis() - lastUpdate > 700) {
                         store.progress("analysis", title, completed, total)
-                        if (foreground)
-                            setForeground(Work.progress(applicationContext, title, completed, total))
+                        report(foreground, title, completed, total)
                         lastUpdate = System.currentTimeMillis()
                     }
-                    Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(applicationContext, if (hot) Heat.WAITING else title, completed, total)) }
+                    Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else title, completed, total) }
                 }
                 hashSameSizePhotos(store, deadline)?.let { return@withContext it }
                 store.progress("analysis", "Photos checked", completed, total, "complete")

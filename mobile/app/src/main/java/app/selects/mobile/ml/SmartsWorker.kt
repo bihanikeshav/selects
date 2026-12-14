@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import app.selects.mobile.begin
+import app.selects.mobile.report
 import app.selects.mobile.Folders
 import app.selects.mobile.Heat
 import app.selects.mobile.PhotoStore
@@ -80,7 +82,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 }
 
                 val title = "Reading photos"
-                val foreground = tryForeground(Work.progress(context, title, 0, 0, Work.SMARTS_NOTIFICATION))
+                val foreground = begin(title, 0, 0, Work.SMARTS_NOTIFICATION)
                 val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
 
                 // Prompt embeddings first, then the text model is closed again to free memory.
@@ -144,10 +146,10 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         }
                         if (System.currentTimeMillis() - lastUpdate > 700) {
                             photos.progress(KEY, title, done, maxOf(total, done))
-                            if (foreground) setForeground(Work.progress(context, title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION))
+                            report(foreground, title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION)
                             lastUpdate = System.currentTimeMillis()
                         }
-                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(context, if (hot) Heat.WAITING else title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION)) }
+                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION) }
                     }
                     stats[4] = System.nanoTime() - started
                     photos.progress(KEY, "Photos read", done, maxOf(total, done), "complete")
@@ -173,13 +175,10 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                             receivedDone += batch.size
                             if (System.currentTimeMillis() - lastUpdate > 700) {
                                 photos.progress(RECEIVED_KEY, "Checking received images", receivedDone, maxOf(receivedTotal, receivedDone))
-                                if (foreground)
-                                    setForeground(
-                                        Work.progress(context, "Checking received images", receivedDone, maxOf(receivedTotal, receivedDone), Work.SMARTS_NOTIFICATION)
-                                    )
+                                report(foreground, "Checking received images", receivedDone, maxOf(receivedTotal, receivedDone), Work.SMARTS_NOTIFICATION)
                                 lastUpdate = System.currentTimeMillis()
                             }
-                            Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> if (foreground) setForeground(Work.progress(context, if (hot) Heat.WAITING else "Checking received images", receivedDone, maxOf(receivedTotal, receivedDone), Work.SMARTS_NOTIFICATION)) }
+                            Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else "Checking received images", receivedDone, maxOf(receivedTotal, receivedDone), Work.SMARTS_NOTIFICATION) }
                         }
                         if (receivedTotal > 0) photos.progress(RECEIVED_KEY, "Received images checked", receivedDone, maxOf(receivedTotal, receivedDone), "complete")
                     }

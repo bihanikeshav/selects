@@ -97,7 +97,7 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val ids = inputData.getLongArray(IDS)?.toList().orEmpty()
         if (ids.isEmpty()) return Result.success()
         val title = "Saving RAW photos as JPEG"
-        val foreground = tryForeground(Work.progress(applicationContext, title, 0, ids.size, Work.VIDEO_NOTIFICATION))
+        val foreground = begin(title, 0, ids.size, Work.VIDEO_NOTIFICATION)
         val photos = withContext(Dispatchers.IO) { PhotoStore(applicationContext).use { it.photosById(ids) } }
         val log = withContext(Dispatchers.IO) { JobLog(applicationContext, WORK, id.toString()) }
         var done = 0
@@ -117,7 +117,7 @@ class RawConvertWorker(context: Context, params: WorkerParameters) : CoroutineWo
             withContext(Dispatchers.IO) { runCatching { convert(applicationContext, p, log::saving) }.onFailure { Log.w("SelectsRaw", "${p.name}: ${it.message}") } }
             log.end(p.id)
             done++
-            if (foreground) setForeground(Work.progress(applicationContext, title, done, ids.size, Work.VIDEO_NOTIFICATION))
+            report(foreground, title, done, ids.size, Work.VIDEO_NOTIFICATION)
         }
         log.close()
         return Result.success()
