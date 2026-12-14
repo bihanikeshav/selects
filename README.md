@@ -16,7 +16,7 @@ geocoding of GPS coordinates into place names is optional and can be disabled.)
 [![PyPI](https://img.shields.io/pypi/v/selects?color=1f6feb)](https://pypi.org/project/selects/)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![CI](https://github.com/bihanikeshav/selects/actions/workflows/ci.yml/badge.svg)](https://github.com/bihanikeshav/selects/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License: all rights reserved](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)](LICENSE)
 
 </div>
 
@@ -351,12 +351,7 @@ builds the frontend into `selects/server/static/` (same-origin UI) and runs PyIn
 
 ## Contributing
 
-1. Fork, branch, `pip install -e ".[dev]"`, add tests under `tests/`.
-2. `pytest` and `ruff check .` must be green.
-3. Open a PR — the [architecture](#architecture) and [roadmap](#roadmap) are the best places to find direction.
-
-**Good first areas:** GPU execution providers, the mobile client (the API already exists), export
-formats, and tuning aesthetic/burst defaults for different shooting styles.
+Bug reports are welcome as issues. Code contributions are not accepted at the moment.
 
 ## Known limitations
 
@@ -365,4 +360,5 @@ formats, and tuning aesthetic/burst defaults for different shooting styles.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+All rights reserved. The published apps are free to use; the source code may not be copied, changed or
+distributed. Versions published before this change, and parts by other contributors, stay under MIT. See [LICENSE](LICENSE).
