@@ -88,6 +88,19 @@ class LookTest {
     }
 
     @Test
+    fun anEdgeBesideAFaceDoesNotMakeItSharp() {
+        val g = Gray(200, 200, FloatArray(200 * 200) { if (it / 200 < 142) 80f else 180f })
+        assertEquals(0f, Looks.of(g, listOf(FaceBoxOf(.25f, .25f, .495f, .495f))).face!!, .001f)
+    }
+
+    @Test
+    fun aStillCornerMeansNoShake() {
+        val sharp = scene()
+        val moved = blurred(sharp, 3.0, 0.0)
+        assertTrue(Looks.of(joined(sharp, moved, FaceBoxOf(0f, 0f, .4f, .4f)), emptyList()).motion < Look.MOVED)
+    }
+
+    @Test
     fun stopsAreReadFromTheLight() {
         fun exposed(stops: Double) = scene().let { g -> Gray(g.w, g.h, FloatArray(g.px.size) { i -> (((g.px[i] / 255.0).pow(2.2) * 2.0.pow(stops)).coerceAtMost(1.0).pow(1 / 2.2) * 255).toFloat() }) }
         val normal = Looks.light(exposed(0.0))

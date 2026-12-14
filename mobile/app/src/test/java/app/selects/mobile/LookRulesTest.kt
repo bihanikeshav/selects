@@ -118,6 +118,8 @@ class LookRulesTest {
             assertTrue(todo().isEmpty())
             assertEquals("its faces were found since", listOf(5L), todo(mapOf(5L to 10L)))
             assertTrue("faces of an older file", todo(mapOf(5L to 9L)).isEmpty())
+            looks.save(listOf(LookRow(5, 10, null, null, false)))
+            assertEquals("could not be read this time", look, looks.load(listOf(5))[5]?.look)
             LookStore.forget(store.writableDatabase, 5)
             assertEquals("forgotten", listOf(5L), todo())
             looks.save(listOf(LookRow(5, 10, look, 1.5, false)))

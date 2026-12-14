@@ -59,6 +59,8 @@ object Focus {
     private const val BEST_TILES = 3
     /** Fewer parts than this with edges both ways do not prove shake. */
     private const val SHAKE_TILES = 6
+    private const val STILL_TILES = 2
+    private const val STILL = 0.65f
     /** Changes smaller than this, out of 255, are not edges. */
     private const val EDGE = 6f
     /** How far above the noise an edge must be. */
@@ -166,14 +168,17 @@ object Focus {
         if (g.w < 4 * TILES || g.h < 4 * TILES) return Frame(null, 0f)
         val smooth = average(g)
         val noise = noise(g)
-        val ways = Array(4) { steps(g, smooth, noise, it) }
         val steep = Array(TILES * TILES) { arrayOfNulls<Float>(4) }
         val at = IntArray((g.w / TILES + 1) * (g.h / TILES + 1))
-        for (t in steep.indices) {
-            var n = 0
-            for (y in t / TILES * g.h / TILES until (t / TILES + 1) * g.h / TILES)
-                for (x in t % TILES * g.w / TILES until (t % TILES + 1) * g.w / TILES) at[n++] = y * g.w + x
-            for (d in 0 until 4) steep[t][d] = steepness(ways[d], at, n, TILE_EDGES, TILE_SHARE, strongest = true)
+        // One direction after the other: each needs two arrays as large as the picture.
+        for (d in 0 until 4) {
+            val way = steps(g, smooth, noise, d)
+            for (t in steep.indices) {
+                var n = 0
+                for (y in t / TILES * g.h / TILES until (t / TILES + 1) * g.h / TILES)
+                    for (x in t % TILES * g.w / TILES until (t % TILES + 1) * g.w / TILES) at[n++] = y * g.w + x
+                steep[t][d] = steepness(way, at, n, TILE_EDGES, TILE_SHARE, strongest = true)
+            }
         }
         val best = steep.mapNotNull { t -> t.filterNotNull().maxOrNull() }.sortedDescending().take(BEST_TILES)
         if (best.isEmpty()) return Frame(null, 0f)
@@ -188,7 +193,10 @@ object Focus {
             if (both.size < SHAKE_TILES) continue
             val lean = both.map { (p, q) -> ln(max(p, 0.1f) / max(q, 0.1f).toDouble()) }.sorted()
             val middle = if (lean.size % 2 == 1) lean[lean.size / 2] else (lean[lean.size / 2 - 1] + lean[lean.size / 2]) / 2
-            most = max(most, abs(middle) * (1 - both.count { (p, q) -> min(p, q) > 0.38f } / both.size.toDouble()))
+            // A few parts clearly sharp both ways: the camera was still.
+            if (both.count { (p, q) -> min(p, q) > STILL } >= STILL_TILES) continue
+            val sharp = both.count { (p, q) -> min(p, q) > 0.38f }
+            most = max(most, abs(middle) * (1 - sharp / both.size.toDouble()))
         }
         return (most / 0.35).toFloat().coerceIn(0f, 1f)
     }
@@ -200,18 +208,22 @@ object Focus {
      */
     fun face(g: Gray): Float? {
         if (g.w < 8 || g.h < 8) return null
-        val inside = IntArray(g.w * g.h)
-        var n = 0
-        for (y in 0 until g.h) for (x in 0 until g.w) {
+        fun inside(x: Int, y: Int): Boolean {
             val u = ((x + 0.5f) / g.w - 0.5f) / 0.40f
             val v = ((y + 0.5f) / g.h - 0.5f) / 0.42f
-            if (u * u + v * v <= 1) inside[n++] = y * g.w + x
+            return u * u + v * v <= 1
         }
+        val at = IntArray(g.w * g.h)
         val smooth = average(g)
         val noise = noise(g)
-        val steep = (0 until 4).mapNotNull { steepness(steps(g, smooth, noise, it), inside, n, FACE_EDGES, FACE_SHARE, strongest = false) }.sortedDescending()
+        val steep = (0 until 4).mapNotNull { way ->
+            var n = 0
+            // Both ends of the edge lie inside.
+            for (y in 0 until g.h) for (x in 0 until g.w) if (inside(x, y) && inside(x + 4 * ACROSS[way], y + 4 * DOWN[way])) at[n++] = y * g.w + x
+            steepness(steps(g, smooth, noise, way), at, n, FACE_EDGES, FACE_SHARE, strongest = false)
+        }
         // A face this large has eyes and a mouth: with no edge at all it is a blur.
         if (steep.isEmpty()) return if (min(g.w, g.h) >= FACE_PLAIN) 0f else null
-        return ((steep.last() - 0.32f) / 0.16f).coerceIn(0f, 1f)
+        return ((steep.min() - 0.32f) / 0.16f).coerceIn(0f, 1f)
     }
 }

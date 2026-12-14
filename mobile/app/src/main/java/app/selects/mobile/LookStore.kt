@@ -55,7 +55,12 @@ class LookStore(private val photos: PhotoStore) {
         val db = photos.writableDatabase
         db.beginTransaction()
         try {
-            for (r in rows)
+            for (r in rows) {
+                // It could be read before and not now: what was measured then still holds.
+                if (r.look == null) {
+                    val seen = ContentValues().apply { put("version", Look.VERSION) }
+                    if (db.update("looks", seen, "photo_id=? AND modified=? AND focus IS NOT NULL", arrayOf(r.id.toString(), r.modified.toString())) > 0) continue
+                }
                 db.insertWithOnConflict(
                     "looks",
                     null,
@@ -76,6 +81,7 @@ class LookStore(private val photos: PhotoStore) {
                     },
                     SQLiteDatabase.CONFLICT_REPLACE,
                 )
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
