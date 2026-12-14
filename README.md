@@ -257,30 +257,39 @@ UI same-origin — no `npm run dev` needed. With **no folder argument** it opens
 onboarding if none exists. Drive stages directly with `selects index <folder> [--pass <stage>]` and
 check hardware with `selects doctor`.
 
-### macOS (Apple Silicon)
+### Apple Silicon Macs
 
-No Docker or other services are needed; the models run in-process on ONNX Runtime. Use a native
-arm64 Python. An Intel Homebrew install (`/usr/local`) runs as x86_64 under Rosetta, and there
-`umap-learn`'s `llvmlite` dependency has no wheel, so it tries to build from source and fails.
-[uv](https://docs.astral.sh/uv/) can fetch a native interpreter:
+Install with an arm64 build of Python 3.11 or later. With an Intel build, `llvmlite` has to be
+compiled and the install usually stops there. To check which one you have:
 
 ```bash
-uv venv --managed-python --python cpython-3.11-macos-aarch64 .venv
-uv pip install --python .venv/bin/python -e ".[ml,dev]"
-.venv/bin/python -c "import platform; print(platform.machine())"   # expect: arm64
-.venv/bin/selects serve /path/to/photos
+python3 -c "import platform; print(platform.machine())"   # arm64 is right, x86_64 is not
 ```
 
-The first ML run (or the **Models** page) downloads weights into `~/.cache/selects/models/`
-(`SELECTS_MODELS_DIR` to override): `siglip2/` (~2.3 GB), `ram-plus/` (~1.6 GB), `hyperiqa/`
-(~105 MB), `buffalo_l/` (~330 MB), and `whisper-small/` (~490 MB). Older InsightFace installs
-under `~/.insightface/models/` still count as present. Downloads use plain HTTP because Selects
-sets `HF_HUB_DISABLE_XET=1` by default;
-the Hub's Xet downloader can hang mid-file. Set `HF_HUB_DISABLE_XET=0` to opt back in, and
-`HF_TOKEN` for faster, less rate-limited downloads.
+If it is the wrong one, let [uv](https://docs.astral.sh/uv/) install a separate Python:
 
-Video-only folders show up under **Videos** in the sidebar. The photo views (Cull, Curated, People,
-Map) stay empty for them.
+```bash
+uv python install cpython-3.11-macos-aarch64
+uv venv --python cpython-3.11-macos-aarch64 && source .venv/bin/activate
+uv pip install -e ".[ml,dev]"
+```
+
+### Model files
+
+Models are downloaded the first time they are needed, or from the **Models** page. They are stored in
+`~/.cache/selects/models/`; set `SELECTS_MODELS_DIR` to use another folder.
+
+| Folder | Size |
+|---|---|
+| `siglip2/` | 2.3 GB |
+| `ram-plus/` | 1.6 GB |
+| `whisper-small/` | 490 MB |
+| `buffalo_l/` | 330 MB |
+| `hyperiqa/` | 105 MB |
+
+InsightFace models already in `~/.insightface/models/` are used as they are. If Hugging Face limits
+your downloads, set `HF_TOKEN`. Its Xet transfer is off because it can stall; `HF_HUB_DISABLE_XET=0`
+turns it on.
 
 ## Configuration
 
@@ -318,10 +327,8 @@ cd frontend && npm run lint && npm run e2e   # ESLint + Playwright smoke test
 
 `npm run e2e` needs Chromium once (`npx playwright install chromium`). It builds the SPA into
 `selects/server/static/`, indexes a throwaway six-photo library in the temp directory and drives the
-real server on port 8765. Point `SELECTS_PYTHON` at the interpreter that has `selects` installed if
-it is not the one on `PATH`. Use an absolute path, because the fixture runs it from the repo root
-(e.g. `SELECTS_PYTHON="$PWD/../.venv/bin/python" npm run e2e` from `frontend/` on macOS/Linux, or
-`...\.venv\Scripts\python.exe` on Windows).
+real server on port 8765. If `selects` is installed in another Python, put the full path of that
+Python in `SELECTS_PYTHON`.
 
 For the native desktop window (`pywebview`), install `selects[desktop]` (or `selects[ml,desktop]`
 for AI + the desktop window).
