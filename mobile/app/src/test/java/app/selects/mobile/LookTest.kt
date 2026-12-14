@@ -122,6 +122,7 @@ class LookTest {
     @Test
     fun rejects() {
         val dir = java.io.File(System.getenv("SELECTS_LOOKS") ?: return)
+        assumeTrue(java.io.File(dir, "today.tsv").exists())
         val today = java.io.File(dir, "today.tsv").readLines().associate { l -> l.split('\t').let { it[0] to it } }
         val boxes = java.io.File(dir, "list.tsv").readLines().associate { l -> l.split('\t').let { it[0] to it.getOrElse(3) { "" }.split(';').filter(String::isNotBlank).map { b -> b.split(',').map(String::toFloat) } } }
         val out = StringBuilder()
