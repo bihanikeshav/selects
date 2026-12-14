@@ -9,7 +9,7 @@ description = "Local AI-assisted travel photo and video culling"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "LicenseRef-Selects"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 dependencies = [
   "fastapi>=0.110",
   "uvicorn[standard]>=0.27",

@@ -14,38 +14,9 @@ Copyright (c) 2026 bihanikeshav. All rights reserved.
 
 3. Third-party software, models, data and typefaces stay under their own
    licenses. Nothing here limits the rights those licenses give you. See
-   mobile/THIRD_PARTY_NOTICES.md and the notices shipped with each part.
+   THIRD_PARTY_NOTICES.md, mobile/THIRD_PARTY_NOTICES.md and the notices shipped
+   with each part.
 
-4. Versions published before this license was added were released under the MIT
-   License and stay under it. Parts written by other contributors were also
-   given under the MIT License. Its text follows and applies to those versions
-   and parts only.
-
-5. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+4. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
    IMPLIED. TO THE EXTENT THE LAW ALLOWS, THE COPYRIGHT HOLDER IS NOT LIABLE FOR
    ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
-
--------------------------------------------------------------------------------
-For earlier versions and contributed parts only (see 4):
-
-MIT License
-
-Copyright (c) 2026 selects contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
