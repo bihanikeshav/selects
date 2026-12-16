@@ -138,23 +138,26 @@ class FacePipeline(
         /** The attribute model's crop: the detector box, this much larger. */
         const val ATTRIB_SCALE = 1.0f
 
-        private const val GPU_AGAIN = "gpu_again_kept"
+        private const val CHIPS_AGAIN = "chips_again_kept"
 
         /** Opens the installed face models; null without the detector or the embedding model. */
         fun open(context: Context, installed: Map<String, Pair<ModelSpec, File>>): FacePipeline? {
-            // The graphics chip was turned off for the face models when the phone went down while they
-            // were loaded again and again. They now stay loaded: the chip is tried once more, and the
-            // guard turns it off again if the phone goes down while loading them.
+            // The chips were turned off for the face models when the phone went down while two passes
+            // closed and reopened them within a second. They now stay loaded (see Kept): both chips are
+            // tried once more, and the guard turns one off again if the phone goes down while loading.
             val prefs = context.getSharedPreferences("faces", 0)
-            if (!prefs.getBoolean(GPU_AGAIN, false)) {
-                listOf(FaceModels.DETECT, FaceModels.EMBED, FaceModels.ATTRIB).forEach { app.selects.mobile.ml.NpuGuard.reenable(context, it + app.selects.mobile.ml.NpuGuard.GPU) }
-                prefs.edit().putBoolean(GPU_AGAIN, true).apply()
+            if (!prefs.getBoolean(CHIPS_AGAIN, false)) {
+                listOf(FaceModels.DETECT, FaceModels.EMBED, FaceModels.ATTRIB).forEach {
+                    app.selects.mobile.ml.NpuGuard.reenable(context, it)
+                    app.selects.mobile.ml.NpuGuard.reenable(context, it + app.selects.mobile.ml.NpuGuard.GPU)
+                }
+                prefs.edit().putBoolean(CHIPS_AGAIN, true).apply()
             }
             fun load(id: String): Engine? {
                 val (spec, file) = installed[id] ?: return null
-                // The graphics chip, then the main processor: face finding took 54 ms a photo on the graphics chip
-                // and 220 ms on the main processor. The models stay loaded between passes (see Kept).
-                return runCatching { Engines.open(context, spec, file, listOf(app.selects.mobile.ml.Accelerator.GPU, app.selects.mobile.ml.Accelerator.CPU)) }
+                // The AI chip first, as measured fastest for this chip (recognition about 15 ms a face there, about
+                // 240 ms on the graphics chip). The models stay loaded between passes (see Kept).
+                return runCatching { Engines.open(context, spec, file) }
                     .onSuccess { Log.i(TAG, "$id ${spec.version} on ${it.accelerator} in %.0f ms".format(it.loadMs)) }
                     .onFailure { Log.w(TAG, "$id failed to open: ${it.message}") }
                     .getOrNull()

@@ -130,4 +130,100 @@ class DetectSplitBench {
         pipeline.close()
         File(context.filesDir, "detect-split.txt").writeText(out.toString())
     }
+
+    /**
+     * Screening: a face search on the tiny copy Android hands out (a few ms to load), and the full
+     * read only when it shows a face. At the usual threshold and looser ones. Against reading all.
+     */
+    @Test
+    fun screenOnTheTinyCopy() {
+        val count = InstrumentationRegistry.getArguments().getString("count")?.toInt() ?: 200
+        val tiny = ArrayList<String>()
+        for (e in MediaAccess.images(context).filter { it.album.equals("Camera", true) }.sortedByDescending { it.taken }) {
+            if (tiny.size >= count) break
+            val thumb = runCatching { context.contentResolver.loadThumbnail(e.uri.toUri(), Size(512, 512), null) }.getOrNull() ?: continue
+            if (SmallCopy.onlyTiny(thumb.width, thumb.height)) tiny += e.uri
+            thumb.recycle()
+        }
+        assumeTrue(tiny.isNotEmpty())
+        val pipeline = FacePipeline.open(context, FaceModels.installed(context))!!
+        val (spec, file) = FaceModels.installed(context).getValue(FaceModels.DETECT)
+        val size = spec.input.width.takeIf { it > 0 } ?: 1024
+        val detector = Engines.open(context, spec, file, listOf(Accelerator.GPU, Accelerator.CPU))
+        report("${tiny.size} tiny-copy camera photos; ${pipeline.describe()}")
+        // The full read of every photo: faces per photo, and its time.
+        val full = IntArray(tiny.size)
+        var fullMs = 0.0
+        var screenMs = 0.0
+        val best = FloatArray(tiny.size)
+        tiny.forEachIndexed { i, uri ->
+            var t = System.nanoTime()
+            val thumb = context.contentResolver.loadThumbnail(uri.toUri(), Size(512, 512), null)
+            val (input, scale) = FaceCrops.detectorInput(thumb, size)
+            val raw = detector.run(input)
+            // The strongest face the tiny copy shows, down to a very loose threshold.
+            best[i] = FaceGeometry.decode(raw, size / FaceGeometry.STRIDE, scale, 0.05f).maxOfOrNull { it.score } ?: 0f
+            thumb.recycle()
+            screenMs += (System.nanoTime() - t) / 1e6
+            t = System.nanoTime()
+            val (bitmap, _) = FaceWorker.firstLook(context, uri.toUri(), 0.0)
+            full[i] = pipeline.faces(bitmap, pipeline.detect(bitmap)).size
+            bitmap.recycle()
+            fullMs += (System.nanoTime() - t) / 1e6
+        }
+        val n = tiny.size
+        val allFaces = full.sum()
+        val withFaces = full.count { it > 0 }
+        report("read all: %.0f ms per photo, %d faces in %d photos; screening alone %.0f ms per photo".format(fullMs / n, allFaces, withFaces, screenMs / n))
+        for (threshold in listOf(0.55f, 0.4f, 0.3f, 0.2f, 0.1f)) {
+            val pass = best.indices.filter { best[it] >= threshold }
+            val kept = pass.sumOf { full[it] }
+            val keptPhotos = pass.count { full[it] > 0 }
+            // Screening for every photo; the full read only for those that pass.
+            val ms = screenMs / n + fullMs / n * pass.size / n
+            report("screen at %.2f: %d of %d photos read, %.0f ms per photo (%.1fx), %d of %d faces kept, %d of %d photos with faces".format(threshold, pass.size, n, ms, (fullMs / n) / ms, kept, allFaces, keptPhotos, withFaces))
+        }
+        detector.close()
+        pipeline.close()
+        File(context.filesDir, "detect-split.txt").writeText(out.toString())
+    }
+
+    /** Photos whose phone thumbnail is a real one, read as the worker reads them now and as 0.3.11 read every photo. */
+    @Test
+    fun realThumbnails() {
+        val count = InstrumentationRegistry.getArguments().getString("count")?.toInt() ?: 100
+        val real = ArrayList<String>()
+        for (e in MediaAccess.images(context).sortedByDescending { it.taken }) {
+            if (real.size >= count) break
+            val thumb = runCatching { context.contentResolver.loadThumbnail(e.uri.toUri(), Size(512, 512), null) }.getOrNull() ?: continue
+            if (!SmallCopy.onlyTiny(thumb.width, thumb.height)) real += e.uri
+            thumb.recycle()
+        }
+        assumeTrue(real.isNotEmpty())
+        val pipeline = FacePipeline.open(context, FaceModels.installed(context))!!
+        var faces = 0
+        var read = 0.0
+        var search = 0.0
+        var detectMs = 0.0
+        val sizes = ArrayList<String>()
+        real.take(3).forEach { FaceWorker.firstLook(context, it.toUri(), 0.0).first.let { b -> pipeline.detect(b); b.recycle() } } // Warm up.
+        real.forEach { uri ->
+            var t = System.nanoTime()
+            val (bitmap, _) = FaceWorker.firstLook(context, uri.toUri(), 0.0)
+            read += (System.nanoTime() - t) / 1e6
+            t = System.nanoTime()
+            val found = pipeline.detect(bitmap)
+            detectMs += (System.nanoTime() - t) / 1e6
+            t = System.nanoTime()
+            faces += pipeline.faces(bitmap, found).size
+            search += (System.nanoTime() - t) / 1e6
+            sizes += "${bitmap.width}x${bitmap.height}/${bitmap.config}"
+            bitmap.recycle()
+        }
+        val n = real.size
+        report("${n} photos with a real thumbnail; ${pipeline.describe()}: read %.1f ms, detect %.1f ms, identity+eyes %.1f ms, %.1f ms per photo one at a time, %d faces".format(read / n, detectMs / n, search / n, (read + detectMs + search) / n, faces))
+        report("picture sizes: " + sizes.groupingBy { it }.eachCount())
+        pipeline.close()
+        File(context.filesDir, "detect-split.txt").writeText(out.toString())
+    }
 }
