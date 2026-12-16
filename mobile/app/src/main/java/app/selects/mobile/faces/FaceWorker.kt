@@ -37,7 +37,7 @@ import kotlinx.coroutines.withContext
  * Reads each photo once (again only when its file changes) through [FacePipeline]: the cached
  * 512 px thumbnail, and a 2048 px preview only for photos with small faces (about a third of trip
  * photos). Previews are decoded
- * on four threads ahead of one inference thread; models load once per run. Faces are saved per batch; people are updated every few hundred photos and refined
+ * on two threads ahead of one inference thread; models load once per run. Faces are saved per batch; people are updated every few hundred photos and refined
  * at the end, so the People list fills in while the pass runs. Stops when paused; waits for the
  * charger when the owner asked for that (a constraint set by [Faces.start]).
  */
@@ -58,7 +58,17 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     /** Focus is judged on faces, so it is measured once they are found. */
-    override suspend fun doWork(): Result = find().also { if (it == Result.success()) app.selects.mobile.LookWorker.start(applicationContext) }
+    override suspend fun doWork(): Result =
+        run {
+            Faces.reading.incrementAndGet()
+            try { find() } finally { Faces.reading.decrementAndGet() }
+        }.also {
+            // Focus, light and the photo models waited for this pass: one heavy job at a time.
+            if (it != Result.retry()) {
+                app.selects.mobile.LookWorker.start(applicationContext)
+                app.selects.mobile.Work.smarts(applicationContext)
+            }
+        }
 
     private suspend fun find(): Result =
         withContext(Dispatchers.IO) {
@@ -260,8 +270,8 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         /** Android keeps thumbnails of this size cached: a few ms to load. */
         const val THUMBNAIL = 512
         const val BATCH = 32
-        const val DECODERS = 4
-        const val AHEAD = 8
+        const val DECODERS = 2
+        const val AHEAD = 4
         const val CLUSTER_EVERY = 400
 
         /** Faces at least this big (px in a 1024 preview), confident and frontal shape people. */

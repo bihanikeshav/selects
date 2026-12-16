@@ -50,6 +50,8 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         withContext(Dispatchers.IO) {
             val context = applicationContext
             if (Work.paused(context)) return@withContext Result.success()
+            // One heavy job at a time: the face pass starts this again when it is done.
+            if (app.selects.mobile.faces.Faces.running(context)) return@withContext Result.success()
             PhotoStore(context).use { photos ->
                 val smarts = SmartsStore(photos)
                 val folders = Folders.tracked(context) ?: Folders.defaults(photos.catalog())

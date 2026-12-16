@@ -185,6 +185,9 @@ object Engines {
  *    process (or the phone) died mid-compile: that model is marked NPU-unsafe and runs elsewhere
  *    until the owner re-enables it in Models & health. It cannot crash the phone twice in a row.
  */
+/** Threads a model on the CPU may use: two leave the phone room to stay quick while photos are read. */
+internal const val CPU_THREADS = 2
+
 object NpuGuard {
     private const val PREFS = "npu_guard"
     private const val ATTEMPT = "npu_attempt:"
@@ -287,7 +290,7 @@ private class OrtEngine(
             val started = System.nanoTime()
             fun options(compileTo: File?) =
                 OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(4)
+                    setIntraOpNumThreads(CPU_THREADS)
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                     if (accelerator == Accelerator.NPU) {
                         addConfigEntry("session.disable_cpu_ep_fallback", "1")
@@ -376,7 +379,7 @@ private class LiteRtEngine(
     companion object {
         fun open(context: Context, file: File, accelerator: Accelerator): Engine {
             val started = System.nanoTime()
-            val options = Interpreter.Options().setNumThreads(4)
+            val options = Interpreter.Options().setNumThreads(CPU_THREADS)
             val delegate: AutoCloseable? =
                 when (accelerator) {
                     Accelerator.NPU -> {

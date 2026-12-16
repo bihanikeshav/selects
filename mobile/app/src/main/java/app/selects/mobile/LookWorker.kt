@@ -31,6 +31,8 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         withContext(Dispatchers.IO) {
             val context = applicationContext
             if (Work.paused(context)) return@withContext Result.success()
+            // Faces are measured once found: the face pass starts this again when it is done.
+            if (app.selects.mobile.faces.Faces.running(context)) return@withContext Result.success()
             PhotoStore(context).use { store ->
                 FaceStore(context).use { faces ->
                     val looks = LookStore(store)

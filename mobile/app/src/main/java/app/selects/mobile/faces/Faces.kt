@@ -95,6 +95,13 @@ object Faces {
             .enqueue()
     }
 
+    /** A face pass is reading photos now. The other heavy jobs wait for it, then it starts them. */
+    @Suppress("UNUSED_PARAMETER")
+    fun running(context: Context): Boolean = reading.get() > 0
+
+    /** Face passes reading photos in this process; cleared before a pass starts the jobs that waited. */
+    internal val reading = java.util.concurrent.atomic.AtomicInteger()
+
     fun stop(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
     }
