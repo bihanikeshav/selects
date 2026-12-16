@@ -82,7 +82,7 @@ class NpuGuardTest {
     @Test
     fun markerIsCommittedBeforeTheCompile() {
         NpuGuard.compile(context, "clip") {
-            assertTrue(context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).getBoolean("npu_attempt:clip", false))
+            assertEquals(android.os.Process.myPid(), context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).getInt("npu_attempt:clip", -1))
         }
     }
 
@@ -121,5 +121,36 @@ class NpuGuardTest {
     @Test
     fun theSpeedTestWaitsForPhotoAndFaceReading() {
         assertTrue(BUSY_WORK.containsAll(listOf(app.selects.mobile.SMARTS_WORK, app.selects.mobile.faces.Faces.WORK)))
+    }
+
+    @Test
+    fun closedForMemoryWhileLoadingLeavesTheChipOn() {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        val shadow = org.robolectric.Shadows.shadowOf(am)
+        fun exit(pid: Int, reason: Int) =
+            shadow.addApplicationExitInfo(org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder().setPid(pid).setReason(reason).setTimestamp(pid.toLong()).build())
+        exit(101, android.app.ApplicationExitInfo.REASON_LOW_MEMORY)
+        exit(102, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE)
+        context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).edit()
+            .putInt("npu_attempt:face-detect", 101)
+            .putInt("npu_attempt:face-embed", 102)
+            .putInt("npu_attempt:clip", 103)
+            .commit()
+        NpuGuard.newProcess()
+        // Android closed it for memory: not the chip. A native crash, or no record at all (the phone went down): the chip.
+        assertFalse(NpuGuard.unsafe(context, "face-detect"))
+        assertTrue(NpuGuard.unsafe(context, "face-embed"))
+        assertTrue(NpuGuard.unsafe(context, "clip"))
+    }
+
+    @Test
+    fun chipsTurnedOffBeforeTheMemoryCheckAreTriedOnceMore() {
+        val p = context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE)
+        p.edit().putStringSet("npu_unsafe", setOf("face-detect", "face-detect" + NpuGuard.GPU)).commit()
+        NpuGuard.newProcess()
+        assertFalse(NpuGuard.unsafe(context, "face-detect" + NpuGuard.GPU))
+        p.edit().putStringSet("npu_unsafe", setOf("face-detect")).commit()
+        NpuGuard.newProcess()
+        assertTrue(NpuGuard.unsafe(context, "face-detect"))
     }
 }

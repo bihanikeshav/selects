@@ -192,6 +192,7 @@ object NpuGuard {
     private const val PREFS = "npu_guard"
     private const val ATTEMPT = "npu_attempt:"
     private const val UNSAFE = "npu_unsafe"
+    private const val RETRIED = "retried_after_memory_kills"
     /** Added to a model's id for its tries on the graphics chip, which are counted apart. */
     const val GPU = "@gpu"
 
@@ -205,7 +206,8 @@ object NpuGuard {
     fun <T> compile(context: Context, modelId: String, block: () -> T): T =
         gate.withLock {
             recover(context)
-            prefs(context).edit().putBoolean(ATTEMPT + modelId, true).commit()
+            // The process id, so the next start can ask Android why this process ended.
+            prefs(context).edit().putInt(ATTEMPT + modelId, android.os.Process.myPid()).commit()
             try {
                 block()
             } finally {
@@ -215,22 +217,53 @@ object NpuGuard {
 
     /**
      * Once per process, before any NPU attempt: markers left by a process that died become
-     * NPU-unsafe models. Under the gate, so no attempt of this process is mistaken for one.
+     * NPU-unsafe models, unless Android says why it ended and that was not the chip (closed for
+     * memory, swiped away, updated). Under the gate, so no attempt of this process is mistaken for one.
      */
     fun recover(context: Context) {
         if (recovered) return
         gate.withLock {
             if (recovered) return
             val p = prefs(context)
-            val died = p.all.keys.filter { it.startsWith(ATTEMPT) }
+            // Up to 0.3.24 a process Android closed for memory mid-load turned the chip off for good:
+            // those are tried once more.
+            if (!p.getBoolean(RETRIED, false)) p.edit().remove(UNSAFE).putBoolean(RETRIED, true).commit()
+            val died = p.all.filterKeys { it.startsWith(ATTEMPT) }
             if (died.isNotEmpty()) {
-                Log.w("SelectsEngine", "NPU disabled after a crash: $died")
-                val unsafe = p.getStringSet(UNSAFE, emptySet()).orEmpty() + died.map { it.removePrefix(ATTEMPT) }
-                p.edit().apply { died.forEach(::remove) }.putStringSet(UNSAFE, unsafe).commit()
+                val reasons = if (Build.VERSION.SDK_INT >= 30) exitReasons(context) else emptyMap()
+                val blamed = died.filter { (_, pid) -> blameChip((pid as? Int)?.let(reasons::get)) }.keys
+                Log.w("SelectsEngine", "Died while loading ${died.keys}; chip turned off for $blamed")
+                val unsafe = p.getStringSet(UNSAFE, emptySet()).orEmpty() + blamed.map { it.removePrefix(ATTEMPT) }
+                p.edit().apply { died.keys.forEach(::remove) }.putStringSet(UNSAFE, unsafe).commit()
             }
             recovered = true
         }
     }
+
+    /** Process id to why Android ended it, for this app's recent processes. */
+    @androidx.annotation.RequiresApi(30)
+    private fun exitReasons(context: Context): Map<Int, Int> =
+        runCatching {
+            context.getSystemService(android.app.ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).associate { it.pid to it.reason }
+        }.getOrDefault(emptyMap())
+
+    /**
+     * Whether a process that died while loading a model on a chip ended because of it. Without
+     * Android's word (the phone itself went down, or an older Android) the chip is blamed.
+     */
+    internal fun blameChip(reason: Int?): Boolean =
+        when (reason) {
+            android.app.ApplicationExitInfo.REASON_LOW_MEMORY,
+            android.app.ApplicationExitInfo.REASON_USER_REQUESTED,
+            android.app.ApplicationExitInfo.REASON_USER_STOPPED,
+            android.app.ApplicationExitInfo.REASON_OTHER,
+            android.app.ApplicationExitInfo.REASON_FREEZER,
+            android.app.ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+            android.app.ApplicationExitInfo.REASON_PACKAGE_STATE_CHANGE,
+            android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE,
+            android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED -> false
+            else -> true
+        }
 
     fun unsafe(context: Context, modelId: String): Boolean {
         recover(context)
