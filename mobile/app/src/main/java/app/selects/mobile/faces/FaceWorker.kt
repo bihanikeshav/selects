@@ -185,16 +185,20 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             launch(decode) {
                 permits.acquire()
                 val t = System.nanoTime()
+                // A photo whose small copy is only the tiny one from inside the file is read once, sharp.
+                var sharp = false
                 val bitmap =
                     try {
-                        if (found != null) preview(applicationContext, photo.uri.toUri()) else thumbnail(applicationContext, photo.uri.toUri())
+                        if (found != null) preview(applicationContext, photo.uri.toUri())
+                        else firstLook(applicationContext, photo.uri.toUri(), photo.aspect).also { sharp = it.second }.first
                     } catch (error: kotlinx.coroutines.CancellationException) {
                         throw error
                     } catch (error: Exception) {
                         Log.w(TAG, "Could not read ${photo.uri}: ${error.message}")
                         null
                     }
-                ready.send(Prepared(photo, bitmap, System.nanoTime() - t, found, foundLong))
+                if (sharp) ready.send(Prepared(photo, bitmap, System.nanoTime() - t, emptyList(), 1))
+                else ready.send(Prepared(photo, bitmap, System.nanoTime() - t, found, foundLong))
             }
         batch.forEach { load(it) }
         val rows = ArrayList<PhotoFaces>(batch.size)
@@ -295,6 +299,21 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         /** Android's cached thumbnail (about 512 px), orientation applied. */
         fun thumbnail(context: Context, uri: Uri): Bitmap = SmallCopy.load(context, uri, THUMBNAIL)
+
+        /**
+         * The first picture of a photo, and whether it is already the sharp one. Android's small copy
+         * when it is a real one; when it is only the tiny copy from inside the file (or another shape),
+         * the photo itself read once at [PREVIEW] px, instead of at [THUMBNAIL] and then again at [PREVIEW].
+         */
+        fun firstLook(context: Context, uri: Uri, aspect: Double): Pair<Bitmap, Boolean> {
+            if (Build.VERSION.SDK_INT >= 29 && MediaAccess.direct(uri)) {
+                val quick = runCatching { context.contentResolver.loadThumbnail(uri, Size(THUMBNAIL, THUMBNAIL), null) }.getOrNull()
+                if (quick != null && SmallCopy.usable(quick.width, quick.height, THUMBNAIL, aspect)) return quick to false
+                quick?.recycle()
+                runCatching { SmallCopy.decode(context, uri, PREVIEW) }.getOrNull()?.let { return it to true }
+            }
+            return thumbnail(context, uri) to false
+        }
 
         /** A preview of about [PREVIEW] px on the longer side, orientation applied. */
         fun preview(context: Context, uri: Uri): Bitmap {

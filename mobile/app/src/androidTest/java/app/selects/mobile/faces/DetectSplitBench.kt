@@ -89,4 +89,45 @@ class DetectSplitBench {
         pipeline.close()
         File(context.filesDir, "detect-split.txt").writeText(out.toString())
     }
+
+    /** Tiny-copy photos read as before (512, then 2048 when faces are small) and read once at 2048. */
+    @Test
+    fun onceAgainstTwice() {
+        val count = InstrumentationRegistry.getArguments().getString("count")?.toInt() ?: 40
+        val tiny = ArrayList<Pair<String, Double>>()
+        for (e in MediaAccess.images(context).filter { it.album.equals("Camera", true) }.sortedByDescending { it.taken }) {
+            if (tiny.size >= count) break
+            val thumb = runCatching { context.contentResolver.loadThumbnail(e.uri.toUri(), Size(512, 512), null) }.getOrNull() ?: continue
+            if (SmallCopy.onlyTiny(thumb.width, thumb.height)) tiny += e.uri to 0.0
+            thumb.recycle()
+        }
+        assumeTrue(tiny.isNotEmpty())
+        val pipeline = FacePipeline.open(context, FaceModels.installed(context))!!
+        report("${tiny.size} tiny-copy camera photos; ${pipeline.describe()}")
+        fun before(uri: String): Int {
+            val small = FaceWorker.thumbnail(context, uri.toUri())
+            val found = pipeline.detect(small)
+            if (!pipeline.needsDetail(small, found)) return pipeline.faces(small, found).size.also { small.recycle() }
+            small.recycle()
+            val sharp = FaceWorker.preview(context, uri.toUri())
+            return pipeline.faces(sharp, pipeline.detect(sharp)).size.also { sharp.recycle() }
+        }
+        fun now(uri: String): Int {
+            val (bitmap, sharp) = FaceWorker.firstLook(context, uri.toUri(), 0.0)
+            val found = pipeline.detect(bitmap)
+            if (sharp || !pipeline.needsDetail(bitmap, found)) return pipeline.faces(bitmap, found).size.also { bitmap.recycle() }
+            bitmap.recycle()
+            val again = FaceWorker.preview(context, uri.toUri())
+            return pipeline.faces(again, pipeline.detect(again)).size.also { again.recycle() }
+        }
+        before(tiny.first().first); now(tiny.first().first) // Warm up.
+        for ((name, read) in listOf<Pair<String, (String) -> Int>>("before" to ::before, "now" to ::now, "before again" to ::before, "now again" to ::now)) {
+            var faces = 0
+            val t = System.nanoTime()
+            tiny.forEach { faces += read(it.first) }
+            report("%-12s %.1f ms per photo, %d faces".format(name, (System.nanoTime() - t) / 1e6 / tiny.size, faces))
+        }
+        pipeline.close()
+        File(context.filesDir, "detect-split.txt").writeText(out.toString())
+    }
 }
