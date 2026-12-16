@@ -524,6 +524,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openAdvanced = { push(Route.Models) },
                             openTotals = { push(Route.Space(SPACE_TOTALS)) },
                             openJobs = { push(Route.Space(app.selects.mobile.ui.SPACE_JOBS)) },
+                            openCrashes = { push(Route.Space(app.selects.mobile.ui.SPACE_CRASHES)) },
                             working = jobs?.word,
                             changed = model::settingsChanged,
                             teach = { push(Route.Taste("")) },
@@ -746,6 +747,10 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             app.selects.mobile.ui.SPACE_JOBS -> {
                                 val jobs by remember { Jobs.watch(context) }.collectAsStateWithLifecycle(null)
                                 app.selects.mobile.ui.JobsScreen(jobs, insets, ::pop, model::pause, model::resume)
+                            }
+                            app.selects.mobile.ui.SPACE_CRASHES -> {
+                                val crashes by androidx.compose.runtime.produceState<List<LastCrash.Entry>?>(null) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LastCrash.entries(context) } }
+                                app.selects.mobile.ui.CrashLogScreen(crashes, insets, ::pop)
                             }
                             SPACE_TOTALS -> {
                                 LaunchedEffect(Unit) { model.readTotals() }

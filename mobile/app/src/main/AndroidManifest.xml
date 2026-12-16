@@ -23,7 +23,7 @@
             <data android:mimeType="image/*" />
         </intent>
     </queries>
-    <application android:label="Selects" android:theme="@style/AppTheme"
+    <application android:name=".SelectsApplication" android:label="Selects" android:theme="@style/AppTheme"
         android:icon="@drawable/selects_mark" android:dataExtractionRules="@xml/data_extraction_rules"
         android:allowBackup="false" android:supportsRtl="true"
         android:largeHeap="true"
