@@ -217,6 +217,7 @@ fun SettingsScreen(
                     Toggle("Only work while charging", null, charging) {
                         charging = it
                         AppSettings.setChargingOnly(context, it)
+                        app.selects.mobile.Work.matchCharging(context)
                     }
                     ListRow("Background work", trailing = { working?.let { RowValue(it) }; RowChevron() }, onClick = openJobs)
                 }

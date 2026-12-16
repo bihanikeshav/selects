@@ -16,6 +16,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 
@@ -75,6 +76,33 @@ object Work {
                     )
                     .build(),
             )
+    }
+
+    /**
+     * A queued job keeps the charger rule it was queued with. When "Only work while charging" changes,
+     * and when the app opens, jobs waiting under the other rule are queued again with this one.
+     * A job that is running is left alone: it does all there is to do.
+     */
+    fun matchCharging(context: Context) {
+        val appContext = context.applicationContext
+        Thread {
+            runCatching {
+                val manager = WorkManager.getInstance(appContext)
+                val charging = AppSettings.chargingOnly(appContext)
+                val jobs = listOf<Pair<String, () -> Unit>>(
+                    SMARTS_WORK to { smarts(appContext) },
+                    LookWorker.WORK to { LookWorker.start(appContext) },
+                    app.selects.mobile.faces.Faces.WORK to { app.selects.mobile.faces.Faces.start(appContext) },
+                )
+                for ((name, start) in jobs) {
+                    val infos = manager.getWorkInfosForUniqueWork(name).get()
+                    val waiting = infos.filter { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
+                    if (infos.any { it.state == WorkInfo.State.RUNNING } || waiting.none { it.constraints.requiresCharging() != charging }) continue
+                    manager.cancelUniqueWork(name).result.get()
+                    start()
+                }
+            }
+        }.start()
     }
 
     fun pause(context: Context) {

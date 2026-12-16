@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
         Appearance.load(this)
         Updates.start(this)
         LastCrash.watch(this)
+        Work.matchCharging(this)
         openTab.value = intent?.getStringExtra("tab")
         setContent {
             SelectsTheme {
