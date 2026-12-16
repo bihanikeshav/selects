@@ -53,6 +53,12 @@ object Engines {
     fun chip(): String = if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
 
     fun open(context: Context, spec: ModelSpec, file: File, prefer: List<Accelerator> = spec.processors): Engine {
+        val key = "${spec.id}|${spec.version}|${file.absolutePath}|$prefer"
+        Kept.take(key)?.let { return it }
+        return Kept.keep(key, load(context, spec, file, prefer))
+    }
+
+    private fun load(context: Context, spec: ModelSpec, file: File, prefer: List<Accelerator>): Engine {
         val errors = mutableListOf<String>()
         for (accelerator in allowed(prefer, NpuGuard.unsafe(context, spec.id), NpuGuard.unsafe(context, spec.id + NpuGuard.GPU))) {
             if (accelerator != Accelerator.CPU && !qualcomm() && spec.runtime == "onnx") continue
@@ -185,6 +191,75 @@ object Engines {
  *    process (or the phone) died mid-compile: that model is marked NPU-unsafe and runs elsewhere
  *    until the owner re-enables it in Models & health. It cannot crash the phone twice in a row.
  */
+/**
+ * Models loaded on the AI or graphics chip stay loaded while they are in use and for [IDLE_MS] after.
+ * Closing the last one shuts the chip's session down, and the next pass started it up again within a
+ * second: on a Snapdragon 8 Gen 3 the phone went down just after that, five times in a day. Users
+ * share one loaded model; runs on it take turns. Models on the main processor close as before.
+ */
+internal object Kept {
+    const val IDLE_MS = 5 * 60_000L
+
+    private class Entry(val engine: Engine) {
+        var users = 0
+        var lastUsed = 0L
+    }
+
+    private val entries = HashMap<String, Entry>()
+    private val sweeper =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "kept-models").apply { isDaemon = true } }
+
+    @Synchronized
+    fun take(key: String): Engine? = entries[key]?.let { it.users++; Handle(key, it.engine) }
+
+    /** [engine] for its first user; on the main processor it is handed over as it is. */
+    @Synchronized
+    fun keep(key: String, engine: Engine): Engine {
+        if (engine.accelerator == Accelerator.CPU) return engine
+        entries[key]?.let { // Loaded meanwhile by another user: that one is kept.
+            runCatching { engine.close() }
+            it.users++
+            return Handle(key, it.engine)
+        }
+        entries[key] = Entry(engine).also { it.users = 1 }
+        return Handle(key, engine)
+    }
+
+    @Synchronized
+    private fun release(key: String) {
+        val entry = entries[key] ?: return
+        entry.users--
+        entry.lastUsed = System.currentTimeMillis()
+        if (entry.users == 0) sweeper.schedule({ sweep() }, IDLE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    @Synchronized
+    internal fun sweep(now: Long = System.currentTimeMillis()) {
+        val idle = entries.filterValues { it.users == 0 && now - it.lastUsed >= IDLE_MS }
+        idle.forEach { (key, entry) ->
+            entries.remove(key)
+            runCatching { entry.engine.close() }
+        }
+    }
+
+    @Synchronized
+    internal fun loaded(): Int = entries.size
+
+    private class Handle(private val key: String, private val engine: Engine) : Engine {
+        private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+        override val accelerator get() = engine.accelerator
+        override val loadMs get() = engine.loadMs
+
+        override fun run(input: FloatArray): FloatArray = synchronized(engine) { engine.run(input) }
+
+        override fun runTokens(ids: IntArray): FloatArray = synchronized(engine) { engine.runTokens(ids) }
+
+        override fun close() {
+            if (closed.compareAndSet(false, true)) release(key)
+        }
+    }
+}
+
 /** Threads a model on the CPU may use: two leave the phone room to stay quick while photos are read. */
 internal const val CPU_THREADS = 2
 

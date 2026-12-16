@@ -138,14 +138,23 @@ class FacePipeline(
         /** The attribute model's crop: the detector box, this much larger. */
         const val ATTRIB_SCALE = 1.0f
 
+        private const val GPU_AGAIN = "gpu_again_kept"
+
         /** Opens the installed face models; null without the detector or the embedding model. */
         fun open(context: Context, installed: Map<String, Pair<ModelSpec, File>>): FacePipeline? {
+            // The graphics chip was turned off for the face models when the phone went down while they
+            // were loaded again and again. They now stay loaded: the chip is tried once more, and the
+            // guard turns it off again if the phone goes down while loading them.
+            val prefs = context.getSharedPreferences("faces", 0)
+            if (!prefs.getBoolean(GPU_AGAIN, false)) {
+                listOf(FaceModels.DETECT, FaceModels.EMBED, FaceModels.ATTRIB).forEach { app.selects.mobile.ml.NpuGuard.reenable(context, it + app.selects.mobile.ml.NpuGuard.GPU) }
+                prefs.edit().putBoolean(GPU_AGAIN, true).apply()
+            }
             fun load(id: String): Engine? {
                 val (spec, file) = installed[id] ?: return null
-                // The main processor only. On a Snapdragon 8 Gen 3 the phone went down five times in a day just after
-                // a face model was loaded onto the AI or graphics chip, and reading a photo there was no faster
-                // (269 ms against 273 ms: the time is in preparing the picture, not the model).
-                return runCatching { Engines.open(context, spec, file, listOf(app.selects.mobile.ml.Accelerator.CPU)) }
+                // The graphics chip, then the main processor: face finding took 54 ms a photo on the graphics chip
+                // and 220 ms on the main processor. The models stay loaded between passes (see Kept).
+                return runCatching { Engines.open(context, spec, file, listOf(app.selects.mobile.ml.Accelerator.GPU, app.selects.mobile.ml.Accelerator.CPU)) }
                     .onSuccess { Log.i(TAG, "$id ${spec.version} on ${it.accelerator} in %.0f ms".format(it.loadMs)) }
                     .onFailure { Log.w(TAG, "$id failed to open: ${it.message}") }
                     .getOrNull()
