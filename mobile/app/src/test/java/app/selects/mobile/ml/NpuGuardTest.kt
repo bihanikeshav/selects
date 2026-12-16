@@ -144,13 +144,9 @@ class NpuGuardTest {
     }
 
     @Test
-    fun chipsTurnedOffBeforeTheMemoryCheckAreTriedOnceMore() {
-        val p = context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE)
-        p.edit().putStringSet("npu_unsafe", setOf("face-detect", "face-detect" + NpuGuard.GPU)).commit()
+    fun chipsTurnedOffStayOff() {
+        context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).edit().putStringSet("npu_unsafe", setOf("face-detect" + NpuGuard.GPU)).commit()
         NpuGuard.newProcess()
-        assertFalse(NpuGuard.unsafe(context, "face-detect" + NpuGuard.GPU))
-        p.edit().putStringSet("npu_unsafe", setOf("face-detect")).commit()
-        NpuGuard.newProcess()
-        assertTrue(NpuGuard.unsafe(context, "face-detect"))
+        assertTrue(NpuGuard.unsafe(context, "face-detect" + NpuGuard.GPU))
     }
 }

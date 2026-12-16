@@ -142,7 +142,10 @@ class FacePipeline(
         fun open(context: Context, installed: Map<String, Pair<ModelSpec, File>>): FacePipeline? {
             fun load(id: String): Engine? {
                 val (spec, file) = installed[id] ?: return null
-                return runCatching { Engines.open(context, spec, file) }
+                // The main processor only. On a Snapdragon 8 Gen 3 the phone went down five times in a day just after
+                // a face model was loaded onto the AI or graphics chip, and reading a photo there was no faster
+                // (269 ms against 273 ms: the time is in preparing the picture, not the model).
+                return runCatching { Engines.open(context, spec, file, listOf(app.selects.mobile.ml.Accelerator.CPU)) }
                     .onSuccess { Log.i(TAG, "$id ${spec.version} on ${it.accelerator} in %.0f ms".format(it.loadMs)) }
                     .onFailure { Log.w(TAG, "$id failed to open: ${it.message}") }
                     .getOrNull()

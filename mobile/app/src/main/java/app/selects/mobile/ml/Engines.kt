@@ -192,7 +192,6 @@ object NpuGuard {
     private const val PREFS = "npu_guard"
     private const val ATTEMPT = "npu_attempt:"
     private const val UNSAFE = "npu_unsafe"
-    private const val RETRIED = "retried_after_memory_kills"
     /** Added to a model's id for its tries on the graphics chip, which are counted apart. */
     const val GPU = "@gpu"
 
@@ -225,9 +224,6 @@ object NpuGuard {
         gate.withLock {
             if (recovered) return
             val p = prefs(context)
-            // Up to 0.3.24 a process Android closed for memory mid-load turned the chip off for good:
-            // those are tried once more.
-            if (!p.getBoolean(RETRIED, false)) p.edit().remove(UNSAFE).putBoolean(RETRIED, true).commit()
             val died = p.all.filterKeys { it.startsWith(ATTEMPT) }
             if (died.isNotEmpty()) {
                 val reasons = if (Build.VERSION.SDK_INT >= 30) exitReasons(context) else emptyMap()
