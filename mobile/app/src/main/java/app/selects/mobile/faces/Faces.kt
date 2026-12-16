@@ -102,6 +102,12 @@ object Faces {
     /** Face passes reading photos in this process; cleared before a pass starts the jobs that waited. */
     internal val reading = java.util.concurrent.atomic.AtomicInteger()
 
+    /**
+     * The photo models stood aside for a face pass, which starts them again when it ends. Only then:
+     * the photo models start a face pass when they end, and the two would start each other for ever.
+     */
+    internal val smartsWaiting = java.util.concurrent.atomic.AtomicBoolean()
+
     fun stop(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
     }
