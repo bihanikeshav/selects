@@ -1,7 +1,6 @@
 package app.selects.mobile
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.os.Build
 import android.util.Size
 import androidx.core.net.toUri
@@ -44,7 +43,7 @@ object Levels {
     private fun read(context: Context, photo: Photo): Double? {
         if (Build.VERSION.SDK_INT < 29) return null
         val thumb = context.contentResolver.loadThumbnail(photo.uri.toUri(), Size(SIDE, SIDE), null)
-        val bitmap = if (thumb.config == Bitmap.Config.HARDWARE) thumb.copy(Bitmap.Config.ARGB_8888, false) else thumb
+        val bitmap = SmallCopy.software(thumb)
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         return Horizon.degrees(bitmap.width, bitmap.height, pixels)

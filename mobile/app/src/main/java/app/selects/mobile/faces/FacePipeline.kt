@@ -93,7 +93,7 @@ class FacePipeline(
         }
 
     private inline fun <T> withSoftware(bitmap: Bitmap, block: (Bitmap) -> T): T {
-        val software = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
+        val software = app.selects.mobile.SmallCopy.software(bitmap)
         try {
             return block(software)
         } finally {

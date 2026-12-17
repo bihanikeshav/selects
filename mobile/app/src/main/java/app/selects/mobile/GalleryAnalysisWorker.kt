@@ -206,9 +206,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
 /** Reads pixels from a bounded preview. Never writes to the original. */
 internal object PhotoAnalysis {
     fun analyze(bitmap: Bitmap): Pair<Quality, VisualSignature> {
-        val software =
-            if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false)
-            else bitmap
+        val software = SmallCopy.software(bitmap)
         try {
             val pixels = IntArray(software.width * software.height)
             software.getPixels(pixels, 0, software.width, 0, 0, software.width, software.height)
