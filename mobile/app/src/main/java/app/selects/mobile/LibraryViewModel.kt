@@ -176,19 +176,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     val saved = withContext(Dispatchers.IO) { TripsCache.read(app, trackedPhotos) }
                     if (saved != null) {
                         val albums = withContext(Dispatchers.Default) { saved.map { album(it, names) } }
-                        mutable.update { state ->
-                            state.copy(
-                                loaded = true,
-                                stage = null,
-                                hasAccess = MediaAccess.any(app),
-                                fullAccess = MediaAccess.full(app),
-                                locationAccess = MediaAccess.location(app),
-                                albums = albums,
-                                trackedCount = trackedPhotos.size,
-                                galleryCount = gallery.size,
-                                paused = Work.paused(app),
-                            )
-                        }
+                        mutable.update { state -> state.opened(albums).copy(trackedCount = trackedPhotos.size, galleryCount = gallery.size) }
                     }
                 }
                 val quiet = mutable.value.loaded
@@ -202,54 +190,20 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val byCity = AppSettings.tripsAbroadByCity(app)
                 val key = ((trackedPhotos.hashCode() * 31 + (index != null).hashCode()) * 31 + towns.hashCode()) * 31 + byCity.hashCode()
                 if (key != groupsKey) {
-                    groups =
-                        withContext(Dispatchers.Default) {
-                            val plan =
-                                SmartGrouping.plan(
-                                    trackedPhotos,
-                                    zone,
-                                    { lat, lon -> index?.lookup(lat, lon)?.place?.country },
-                                    towns.map { it.latitude to it.longitude },
-                                    { lat, lon -> index?.lookup(lat, lon)?.place?.name },
-                                    byCity,
-                                )
-                            homeKnown = plan.homeKnown
-                            val home = plan.homeCountries.firstOrNull() ?: index?.homeCountry(trackedPhotos)
-                            val named =
-                                plan.groups.map { group ->
-                                    if (index == null) group
-                                    else AlbumNaming.name(group) { index.labelFor(it, home) }
-                                }
-                            // A journey is named from its trips: their state, part of India, or part of the world.
-                            val byKey = named.associateBy { it.key }
-                            named.map { group ->
-                                if (group.kind != GroupKind.JOURNEY) group
-                                else {
-                                    val stops = group.chapters.mapNotNull(byKey::get).map { trip -> JourneyNaming.stop(trip) { lat, lon -> index?.lookup(lat, lon)?.place } }
-                                    group.copy(place = JourneyNaming.title(stops, plan.homeCountries))
-                                }
-                            }
-                        }
+                    groups = withContext(Dispatchers.Default) { groupTrips(trackedPhotos, zone, index, towns, byCity).also { homeKnown = it.second }.first }
                     groupsKey = key
                     withContext(Dispatchers.IO) { runCatching { TripsCache.write(app, groups) } }
                 }
                 val albums = withContext(Dispatchers.Default) { groups.map { album(it, names) } }
                 // Trips show now; sorting and cleanup follow without holding the screen.
                 mutable.update { state ->
-                    state.copy(
-                        loaded = true,
-                        stage = null,
-                        hasAccess = MediaAccess.any(app),
-                        fullAccess = MediaAccess.full(app),
-                        locationAccess = MediaAccess.location(app),
+                    state.opened(albums).copy(
                         folders = Folders.list(gallery, tracked),
-                        albums = albums,
                         trackedCount = trackedPhotos.size,
                         galleryCount = gallery.size,
                         scan = loaded.second.firstOrNull { it.key == "scan" },
                         analysis = activeJob(loaded.second),
                         received = loaded.second.firstOrNull { it.key == SmartsWorker.RECEIVED_KEY },
-                        paused = Work.paused(app),
                         queued = catalog.count { it.status == "queued" },
                         deepRequested = Work.deepRequested(app),
                         deepAvailable = gallery.any { it.albumId !in tracked && it.status == "ready" },
@@ -268,17 +222,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
                 val detected = withContext(Dispatchers.Default) { index?.let { places.detectedHome(it, trackedPhotos, groups) } }
-                val story =
-                    withContext(Dispatchers.Default) {
-                        StoryBudget.piles(
-                            albums.filter { it.group.kind == GroupKind.TRIP }.mapNotNull { a ->
-                                val c = culls[a.key] ?: return@mapNotNull null
-                                StoryBudget.Trip(a.key, a.title, a.photos, c.best.map { it.photo.id }.toSet(), c.review.map { it.photo.id }.toSet())
-                            },
-                            embedding = { id -> culls.values.firstNotNullOfOrNull { it.signals[id]?.embedding } },
-                            people = { id -> culls.signalsOf(id)?.let { sig -> sig.people?.toSet() ?: if (sig.faces == 0) emptySet() else null } },
-                        )
-                    }
+                val story = withContext(Dispatchers.Default) { storyPiles(albums, culls) }
                 mutable.update { it.copy(culls = culls, detectedHome = detected, stage = null, storyPiles = story) }
                 cleanup.cleanupLater(trackedPhotos, gallery)
             }
@@ -306,18 +250,21 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     .getOrNull()
             } ?: return
         if (shown.first.isEmpty() || mutable.value.loaded) return
-        mutable.update {
-            it.copy(
-                loaded = true,
-                stage = null,
-                hasAccess = MediaAccess.any(app),
-                locationAccess = MediaAccess.location(app),
-                albums = shown.first,
-                glances = shown.second,
-                paused = Work.paused(app),
-            )
-        }
+        // Full access is left to the full read.
+        mutable.update { it.opened(shown.first, full = false).copy(glances = shown.second) }
     }
+
+    /** Trips on screen, with access and the pause as they are now. */
+    private fun UiState.opened(albums: List<Album>, full: Boolean = true) =
+        copy(
+            loaded = true,
+            stage = null,
+            hasAccess = MediaAccess.any(app),
+            fullAccess = if (full) MediaAccess.full(app) else fullAccess,
+            locationAccess = MediaAccess.location(app),
+            albums = albums,
+            paused = Work.paused(app),
+        )
 
 
     // Free up space: see [SpaceController].
