@@ -220,7 +220,6 @@ object Culling {
     fun stacks(
         photos: List<Photo>,
         signals: Map<Long, PhotoSignals>,
-        @Suppress("UNUSED_PARAMETER") zone: ZoneId = ZoneId.systemDefault(),
     ): List<Stack> = if (photos.isEmpty()) emptyList() else analyse(photos, signals).stacks
 
     fun cull(

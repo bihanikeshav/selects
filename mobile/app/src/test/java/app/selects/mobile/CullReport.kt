@@ -79,7 +79,7 @@ class CullReport {
                     )
                 }
             }
-            val stacks = Culling.stacks(trip.photos, signals, zone)
+            val stacks = Culling.stacks(trip.photos, signals)
             out.appendLine(
                 "  STACKS: ${stacks.size} holding ${stacks.sumOf { it.photos.size }} photos; sizes " +
                     stacks.groupingBy { it.photos.size }.eachCount().toSortedMap() +

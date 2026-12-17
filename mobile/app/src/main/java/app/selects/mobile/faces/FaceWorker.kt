@@ -177,7 +177,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val ready = Channel<Prepared>(Channel.UNLIMITED)
         // Bounds decoded previews held in memory (up to 12 MB each at 2048 px).
         // While the owner is using the app: one photo at a time, low priority, with a pause.
-        val gentle = app.selects.mobile.Gentle.appVisible(applicationContext)
+        val gentle = app.selects.mobile.Gentle.appVisible()
         val permits = Semaphore(if (gentle) 1 else AHEAD)
         val decode = Dispatchers.IO.limitedParallelism(if (gentle) 1 else DECODERS)
         fun load(photo: Pending, found: List<Detection>? = null, foundLong: Int = 0) =

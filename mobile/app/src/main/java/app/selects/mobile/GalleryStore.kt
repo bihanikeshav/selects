@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
+import androidx.annotation.VisibleForTesting
 import java.io.File
 
 data class Photo(
@@ -246,6 +247,7 @@ class PhotoStore(context: Context) : Store(context, "selects.db", 7) {
 
     fun find(uri: String): Photo? = query("WHERE uri=?", arrayOf(uri)).firstOrNull()
 
+    @VisibleForTesting
     fun nextQueued(): Photo? =
         query("WHERE status='queued' AND present=1 ORDER BY id LIMIT 1").firstOrNull()
 
@@ -279,6 +281,7 @@ class PhotoStore(context: Context) : Store(context, "selects.db", 7) {
         }
     }
 
+    @VisibleForTesting
     fun upsert(e: MediaEntry, seen: String, metadataVersion: Int = 1): Long =
         upsertKnown(e, seen, metadataVersion, find(e.uri))
 

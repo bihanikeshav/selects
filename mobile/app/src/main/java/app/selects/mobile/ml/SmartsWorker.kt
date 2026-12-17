@@ -221,7 +221,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (batch.isEmpty()) break
             // While the owner is using the app, read gently: one photo at a time with a
             // pause, so scrolling and swiping keep every frame.
-            val gentle = Gentle.appVisible(context)
+            val gentle = Gentle.appVisible()
             val began = System.currentTimeMillis()
             val rows = runBatch(batch, models, pass.prompts, pass.tagsKey, pass.inferThread, pass.decodeThreads, gentle, pass.stats)
             pass.smarts.save(rows)

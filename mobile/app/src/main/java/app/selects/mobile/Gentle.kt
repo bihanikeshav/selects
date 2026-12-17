@@ -1,7 +1,6 @@
 package app.selects.mobile
 
 import android.app.ActivityManager
-import android.content.Context
 import android.os.Process
 import java.util.concurrent.ThreadFactory
 
@@ -16,7 +15,7 @@ object Gentle {
     }
 
     /** True while the app is on screen: background work then goes one photo at a time. */
-    fun appVisible(@Suppress("UNUSED_PARAMETER") context: Context): Boolean {
+    fun appVisible(): Boolean {
         val info = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(info)
         return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
