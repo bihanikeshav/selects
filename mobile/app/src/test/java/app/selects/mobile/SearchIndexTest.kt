@@ -23,6 +23,7 @@ class SearchIndexTest {
         // Newest first.
         assertEquals(listOf(2L, 1L), index.getValue("goa").photos.map { it.id })
         assertEquals(listOf(3L), index.getValue("pune").photos.map { it.id })
+        assertEquals(listOf(3L), index.getValue("lonavala").photos.map { it.id })
     }
 
     @Test

@@ -36,6 +36,13 @@ class FaceMatchTest {
     }
 
     @Test
+    fun theBetterOfTwoCandidatesWins() {
+        val a = identity()
+        // Both new faces look the same; the one in the exact place wins, the shifted one is left over.
+        assertEquals(listOf(0 to 1), FaceMatch.same(listOf(old(0.4f, a)), listOf(now(0.42f, a), now(0.4f, a))))
+    }
+
+    @Test
     fun fewClearFacesKeepTheWholeGroup() {
         val faces = listOf(old(0.1f, identity(), id = 1), old(0.2f, identity(), id = 2))
         assertEquals(faces, FaceMatch.showing(faces))

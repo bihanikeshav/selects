@@ -11,7 +11,7 @@ class TripDaysTest {
 
     @Test
     fun daysAreNumberedAndNamedByTheirPlace() {
-        val photos = listOf(at(3, 5, 9), at(1, 3, 10), at(2, 3, 18, lat = null), at(4, 5, 12))
+        val photos = listOf(at(3, 5, 9), at(2, 3, 18, lat = null), at(1, 3, 10), at(4, 5, 12))
         val days = tripDays(photos, { p -> if (p.id == 1L) "Luxor" else "Aswan" }, ZoneOffset.UTC)
         assertEquals(listOf("Day 1, Luxor", "Day 3, Aswan"), days.map { it.title })
         assertEquals(listOf("3 Mar", "5 Mar"), days.map { it.date })
