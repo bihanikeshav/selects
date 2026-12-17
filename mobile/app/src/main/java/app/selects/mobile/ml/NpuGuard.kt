@@ -34,8 +34,8 @@ object NpuGuard {
     fun <T> compile(context: Context, modelId: String, block: () -> T): T =
         gate.withLock {
             recover(context)
-            // The process id, so the next start can ask Android why this process ended.
-            prefs(context).edit().putInt(ATTEMPT + modelId, android.os.Process.myPid()).commit()
+            // The process id and the time, so the next start can ask Android why this process ended.
+            prefs(context).edit().putString(ATTEMPT + modelId, "${android.os.Process.myPid()}@${System.currentTimeMillis()}").commit()
             try {
                 block()
             } finally {
@@ -55,8 +55,8 @@ object NpuGuard {
             val p = prefs(context)
             val died = p.all.filterKeys { it.startsWith(ATTEMPT) }
             if (died.isNotEmpty()) {
-                val reasons = if (Build.VERSION.SDK_INT >= 30) exitReasons(context) else emptyMap()
-                val blamed = died.filter { (_, pid) -> blameChip((pid as? Int)?.let(reasons::get)) }.keys
+                val exits = if (Build.VERSION.SDK_INT >= 30) exits(context) else emptyList()
+                val blamed = died.filter { (_, marker) -> blameChip(reason(attempt(marker), exits)) }.keys
                 Log.w("SelectsEngine", "Died while loading ${died.keys}; chip turned off for $blamed")
                 val unsafe = p.getStringSet(UNSAFE, emptySet()).orEmpty() + blamed.map { it.removePrefix(ATTEMPT) }
                 p.edit().apply { died.keys.forEach(::remove) }.putStringSet(UNSAFE, unsafe).commit()
@@ -65,12 +65,33 @@ object NpuGuard {
         }
     }
 
-    /** Process id to why Android ended it, for this app's recent processes. */
+    /** A compile that was started: in which process, and when (ms since 1970). */
+    internal class Attempt(val pid: Int, val at: Long)
+
+    /** How one of this app's processes ended, as Android recorded it. */
+    internal class Exit(val pid: Int, val at: Long, val reason: Int)
+
+    /** The attempt a marker records; a marker of an older version holds the process id alone. */
+    internal fun attempt(marker: Any?): Attempt? =
+        when (marker) {
+            is Int -> Attempt(marker, 0L)
+            is String -> marker.split('@').takeIf { it.size == 2 }?.let { (pid, at) -> pid.toIntOrNull()?.let { p -> at.toLongOrNull()?.let { Attempt(p, it) } } }
+            else -> null
+        }
+
+    /**
+     * Why the process of [attempt] ended: the newest record of its process id after the attempt
+     * began. An id Android gave an earlier process again does not count; with no record, null.
+     */
+    internal fun reason(attempt: Attempt?, exits: List<Exit>): Int? =
+        attempt?.let { a -> exits.filter { it.pid == a.pid && it.at >= a.at }.maxByOrNull { it.at }?.reason }
+
+    /** This app's recent processes and how they ended. */
     @androidx.annotation.RequiresApi(30)
-    private fun exitReasons(context: Context): Map<Int, Int> =
+    private fun exits(context: Context): List<Exit> =
         runCatching {
-            context.getSystemService(android.app.ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).associate { it.pid to it.reason }
-        }.getOrDefault(emptyMap())
+            context.getSystemService(android.app.ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).map { Exit(it.pid, it.timestamp, it.reason) }
+        }.getOrDefault(emptyList())
 
     /**
      * Whether a process that died while loading a model on a chip ended because of it. Without

@@ -82,7 +82,8 @@ class NpuGuardTest {
     @Test
     fun markerIsCommittedBeforeTheCompile() {
         NpuGuard.compile(context, "clip") {
-            assertEquals(android.os.Process.myPid(), context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).getInt("npu_attempt:clip", -1))
+            val marker = context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).getString("npu_attempt:clip", null)
+            assertEquals(android.os.Process.myPid(), NpuGuard.attempt(marker)?.pid)
         }
     }
 
@@ -141,6 +142,22 @@ class NpuGuardTest {
         assertFalse(NpuGuard.unsafe(context, "face-detect"))
         assertTrue(NpuGuard.unsafe(context, "face-embed"))
         assertTrue(NpuGuard.unsafe(context, "clip"))
+    }
+
+    @Test
+    fun theExitIsTheOneAfterTheAttempt() {
+        val low = android.app.ApplicationExitInfo.REASON_LOW_MEMORY
+        val crash = android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+        val attempt = NpuGuard.Attempt(101, 1_000L)
+        // An earlier process with the same id was closed for memory; this one crashed.
+        assertEquals(crash, NpuGuard.reason(attempt, listOf(NpuGuard.Exit(101, 2_000L, crash), NpuGuard.Exit(101, 500L, low))))
+        // Only the earlier process left a record: no word on this one, so the chip is blamed.
+        assertEquals(null, NpuGuard.reason(attempt, listOf(NpuGuard.Exit(101, 500L, low))))
+        assertTrue(NpuGuard.blameChip(NpuGuard.reason(attempt, listOf(NpuGuard.Exit(101, 500L, low)))))
+        assertEquals(null, NpuGuard.reason(null, listOf(NpuGuard.Exit(101, 2_000L, low))))
+        assertEquals(101, NpuGuard.attempt("101@1000")?.pid)
+        assertEquals(1_000L, NpuGuard.attempt("101@1000")?.at)
+        assertEquals(null, NpuGuard.attempt(true))
     }
 
     @Test
