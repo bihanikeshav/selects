@@ -75,6 +75,8 @@ def _fake_raw(monkeypatch, flip: int, thumb) -> None:
             return thumb
 
     monkeypatch.setattr(rawpy, "imread", lambda _path: Raw())
+    # The 128 px test preview stands in for a full-size one here.
+    monkeypatch.setattr("selects.decode.raw.MIN_PREVIEW_LONG_EDGE", 64)
 
 
 def _jpeg_thumb(image: Image.Image, orientation: int | None):

@@ -19,7 +19,7 @@ from selects.db.models import (
     StageMark,
     Video,
 )
-from selects.decode import decode, has_rotation
+from selects.decode import decode, has_rotation, image_size
 from selects.decode.video import decode_first_frame, probe
 from selects.indexer.exif import read_exif
 from selects.indexer.metadata import METADATA_VERSION
@@ -262,7 +262,7 @@ def _fix_rotation(
         if same_picture(img, cfg.state_dir / photo.thumb_path):
             return False
         write_previews(img, sha, cfg.thumbs_dir, cfg.previews_dir)
-        photo.width, photo.height = img.shape[1], img.shape[0]
+        photo.width, photo.height = image_size(path, kind, img)
         _reset_pipeline(s, photo_id)
         s.execute(delete(FaceEmbedding).where(FaceEmbedding.photo_id == photo_id))
     for stale in (cfg.state_dir / "enhanced").glob(f"*/{sha}-*.jpg"):
@@ -435,8 +435,7 @@ def _ingest_photo(
         p.mtime = st.st_mtime
         p.size_bytes = st.st_size
         p.format = kind.value
-        p.width = img.shape[1]
-        p.height = img.shape[0]
+        p.width, p.height = image_size(path, kind, img)
         p.taken_at = exif.taken_at
         p.gps_lat = exif.gps_lat
         p.gps_lon = exif.gps_lon
