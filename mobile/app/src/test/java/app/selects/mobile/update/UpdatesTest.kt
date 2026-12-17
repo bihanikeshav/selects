@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.update
 
 import org.junit.Assert.*
 import org.junit.Test

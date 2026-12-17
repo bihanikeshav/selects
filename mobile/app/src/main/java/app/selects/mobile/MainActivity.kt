@@ -62,6 +62,7 @@ import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.cleanup.Cleanup
 import app.selects.mobile.google.GoogleBatchModel
 import app.selects.mobile.google.GoogleUi
+import app.selects.mobile.update.Updates
 
 class MainActivity : ComponentActivity() {
     private val openTab = mutableStateOf<String?>(null)
