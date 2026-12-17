@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { openLogsFolder } from "../api/client";
 import { getUpdates, type UpdateStatus } from "../api/updates";
 import PageHeader from "../components/PageHeader";
 import Rail from "../components/Rail";
@@ -8,6 +9,7 @@ export default function Updates() {
   const [info, setInfo] = useState<UpdateStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [logsError, setLogsError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -86,6 +88,23 @@ export default function Updates() {
               <p>Open Selects again after the upgrade. Your libraries and models stay in place.</p>
             </section>
           )}
+          <section className="updates-logs" aria-labelledby="logs-heading">
+            <div>
+              <h2 id="logs-heading">Logs</h2>
+              <p className="updates-muted">Send these files when you report a problem.</p>
+              {logsError && <p className="onb-error">{logsError}</p>}
+            </div>
+            <button
+              className="btn btn-tonal"
+              type="button"
+              onClick={() => {
+                setLogsError(null);
+                openLogsFolder().catch((e) => setLogsError(e instanceof Error ? e.message : String(e)));
+              }}
+            >
+              Open logs folder
+            </button>
+          </section>
           <div className="updates-footer">
             <a href={info?.release_url ?? "https://github.com/bihanikeshav/selects/releases/latest"} target="_blank" rel="noopener noreferrer">View releases on GitHub ↗</a>
             <p>Checking contacts GitHub for release information. Your photos are never sent.</p>

@@ -239,7 +239,7 @@ def build_app(
     register_media_routes(app, proxy, publish)
     register_watch_routes(app, manager, publish)
     register_fs_routes(app, bind_host=bind_host)
-    register_system_routes(app, proxy)
+    register_system_routes(app, proxy, bind_host=bind_host)
     register_update_routes(app)
     register_ws(app, lan_token=lan_token if lan_exposed else None)
     _mount_frontend(app)
