@@ -74,3 +74,37 @@ def test_haar_fallback_invokes_detect_multiscale(monkeypatch: pytest.MonkeyPatch
     assert faces[0].h == 40
     assert faces[0].confidence == 0.5
     assert faces[0].embedding is None
+
+
+def test_concurrent_first_callers_load_the_detector_once(monkeypatch: pytest.MonkeyPatch):
+    """Two first callers must not both load (one success, one failure would
+    leave both a detector and a failure recorded)."""
+    import threading
+    import time
+
+    import selects.classical.faces as faces_mod
+
+    monkeypatch.setattr(faces_mod, "_detector", None)
+    monkeypatch.setattr(faces_mod, "_detector_failed", False)
+    loads: list[int] = []
+    sentinel = object()
+
+    def slow_load():
+        loads.append(1)
+        time.sleep(0.2)
+        faces_mod._detector = sentinel
+        return sentinel
+
+    monkeypatch.setattr(faces_mod, "_load_detector", slow_load)
+    got: list[object] = []
+    threads = [
+        threading.Thread(target=lambda: got.append(faces_mod._get_detector()))
+        for _ in range(4)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5)
+    assert loads == [1]
+    assert got == [sentinel] * 4
+    assert not faces_mod._detector_failed

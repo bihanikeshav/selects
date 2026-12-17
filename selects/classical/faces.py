@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -11,6 +12,9 @@ log = logging.getLogger(__name__)
 
 _detector = None
 _detector_failed = False
+# One loader at a time: two first callers must not end with both a detector
+# and a failure recorded (Haar faces would then be marked as model results).
+_detector_lock = threading.Lock()
 
 
 @dataclass
@@ -29,11 +33,20 @@ class Face:
 
 
 def _get_detector():
-    global _detector, _detector_failed
     if _detector_failed:
         return None
     if _detector is not None:
         return _detector
+    with _detector_lock:
+        if _detector_failed:
+            return None
+        if _detector is not None:
+            return _detector
+        return _load_detector()
+
+
+def _load_detector():
+    global _detector, _detector_failed
     try:
         import os
 
