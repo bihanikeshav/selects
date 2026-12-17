@@ -7,8 +7,8 @@ import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import androidx.annotation.VisibleForTesting
 import java.io.File
-import app.selects.mobile.Quality
-import app.selects.mobile.QualityAnalyzer
+import app.selects.mobile.media.Quality
+import app.selects.mobile.media.QualityAnalyzer
 import app.selects.mobile.VisualSignature
 
 // Closeable by name: Android 9's SQLiteOpenHelper has close() but is not AutoCloseable, so `use` would crash there.

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.media
 
 import android.graphics.Bitmap
 import android.net.Uri
@@ -14,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import app.selects.mobile.db.Photo
+import app.selects.mobile.Replacements
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

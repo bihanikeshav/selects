@@ -7,6 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.Photo
+import app.selects.mobile.media.Raws
 
 /** The safety rules of Clean up: what is never suggested, what needs real evidence, what may go. */
 @RunWith(RobolectricTestRunner::class)
