@@ -1,5 +1,7 @@
 package app.selects.mobile
 
+import androidx.compose.runtime.MutableState
+
 /** Screens above the three tabs. Stored as strings so they survive rotation. */
 internal sealed interface Route {
     data class Album(val key: String) : Route
@@ -128,5 +130,23 @@ internal fun decode(value: String): Route? {
         "friends" -> Route.Friends(parts[1])
         "friend" -> parts[1].toLongOrNull()?.let { Route.Friend(parts[2], it) }
         else -> null
+    }
+}
+
+/** The screens above the tabs, kept as their saved strings. */
+internal class Nav(private val stack: MutableState<List<String>>, private val show: (List<Photo>) -> Unit) {
+    fun push(route: Route) {
+        stack.value = stack.value + encode(route)
+    }
+
+    fun pop() {
+        stack.value = stack.value.dropLast(1)
+    }
+
+    // The viewer finds photos by id; lists from outside the albums (search words, RAW files)
+    // are remembered so it can.
+    fun openPhotos(photos: List<Photo>, index: Int) {
+        show(photos)
+        push(Route.Photos(photos.map { it.id }, index))
     }
 }

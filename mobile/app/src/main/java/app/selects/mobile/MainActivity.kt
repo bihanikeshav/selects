@@ -53,6 +53,9 @@ import app.selects.mobile.ui.*
 import app.selects.mobile.ui.design.GlassTabHost
 import app.selects.mobile.ui.design.TabItem
 import androidx.compose.ui.Alignment
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -101,20 +104,13 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
     val update by Updates.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var stack by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val stackState = rememberSaveable { mutableStateOf(listOf<String>()) }
+    var stack by stackState
     val route = stack.lastOrNull()?.let(::decode)
-    fun push(route: Route) {
-        stack = stack + encode(route)
-    }
-    fun pop() {
-        stack = stack.dropLast(1)
-    }
-    // The viewer finds photos by id; lists from outside the albums (search words, RAW files)
-    // are remembered so it can.
-    fun openPhotos(photos: List<app.selects.mobile.Photo>, index: Int) {
-        model.show(photos)
-        push(Route.Photos(photos.map { it.id }, index))
-    }
+    val nav = remember(stackState, model) { Nav(stackState, model::show) }
+    fun push(route: Route) = nav.push(route)
+    fun pop() = nav.pop()
+    fun openPhotos(photos: List<Photo>, index: Int) = nav.openPhotos(photos, index)
     LaunchedEffect(openTab.value) {
         if (openTab.value == "cleanup") {
             tab = 2
@@ -140,29 +136,10 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
     }
     // Android 9, coming from a version that only asked to read: Android grants this without a question.
     LaunchedEffect(state.hasAccess) { if (state.hasAccess && !MediaAccess.canSave(context)) access.launch(MediaAccess.permissions()) }
-    val location =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            model.onAccessChanged()
-        }
-    val notifications =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            model.deepCleanup()
-        }
-    val deleteForGood =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.deletedForGood(it.resultCode == Activity.RESULT_OK) }
-    val restore =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.restored(it.resultCode == Activity.RESULT_OK) }
-    val dropCopies =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.copiesDropped() }
-    val videoAccess =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { model.loadSpace() }
-    val trash =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-            model.trashResult(it.resultCode == Activity.RESULT_OK)
-        }
+    val launchers = rememberLaunchers(model, scope)
     val google: app.selects.mobile.GoogleBatchModel = viewModel()
     val googleUi by google.state.collectAsStateWithLifecycle()
-    var askGoogle by remember { mutableStateOf<androidx.activity.result.IntentSenderRequest?>(null) }
+    var askGoogle by remember { mutableStateOf<IntentSenderRequest?>(null) }
     val googleAnswer =
         rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { answer ->
             scope.launch {
@@ -262,56 +239,56 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
             Box(Modifier.fillMaxSize()) {
                 when (val current = decode(target)) {
                     is Route.Album -> {
-                        val album = state.albums.firstOrNull { it.key == current.key }
-                        if (album == null) LaunchedEffect(Unit) { pop() }
-                        else if (album.group.kind == GroupKind.JOURNEY)
-                            JourneyScreen(
-                                album,
-                                state.culls[album.key],
-                                album.group.chapters.mapNotNull { key -> state.albums.firstOrNull { it.key == key } },
-                                state,
-                                insets,
-                                placeOf = model::placeOf,
-                                back = ::pop,
-                                open = { photos, index -> openPhotos(photos, index) },
-                                // A chapter opens on top of the journey, so back returns to it.
-                                openChapter = { push(Route.Album(it.key)) },
-                                story = { push(Route.Story(album.key)) },
-                                rename = { model.rename(album.key, it) },
-                                removeFromBest = { model.removeFromBest(it) },
-                            )
-                        else if (album.group.kind == GroupKind.TRIP)
-                            TripScreen(
-                                album,
-                                state.culls[album.key],
-                                insets,
-                                savedCover = app.selects.mobile.ui.coverOf(album, state),
-                                placeOf = model::placeOf,
-                                back = ::pop,
-                                open = { photos, index -> openPhotos(photos, index) },
-                                review = { push(Route.Review(album.key)) },
-                                story = { push(Route.Story(album.key)) },
-                                openRejected = { push(Route.Rejected(album.key)) },
-                                openBurst = { push(Route.Burst(album.key, it)) },
-                                rename = { model.rename(album.key, it) },
-                                extras = state.storyPiles.firstOrNull { app.selects.mobile.StoryBudget.key(it.kind) == album.key }?.candidates.orEmpty(),
-                                openExtras = {
-                                    state.storyPiles.firstOrNull { app.selects.mobile.StoryBudget.key(it.kind) == album.key }?.let { push(Route.CleanKind(it.kind, false)) }
-                                },
-                                addToBest = { model.addToBest(it) },
-                                removeFromBest = { model.removeFromBest(it) },
-                                teach = { push(Route.Taste(album.key)) },
-                                carousel = { push(Route.Carousel(album.key)) },
-                                friends = { push(Route.Friends(album.key)) },
-                            )
-                        else
-                            AlbumScreen(
-                                album,
-                                insets,
-                                back = ::pop,
-                                open = { push(Route.Viewer(album.key, it)) },
-                                rename = { model.rename(album.key, it) },
-                            )
+                        WithAlbum(state, current.key, ::pop) { album ->
+                            if (album.group.kind == GroupKind.JOURNEY)
+                                JourneyScreen(
+                                    album,
+                                    state.culls[album.key],
+                                    album.group.chapters.mapNotNull { key -> state.albums.firstOrNull { it.key == key } },
+                                    state,
+                                    insets,
+                                    placeOf = model::placeOf,
+                                    back = ::pop,
+                                    open = { photos, index -> openPhotos(photos, index) },
+                                    // A chapter opens on top of the journey, so back returns to it.
+                                    openChapter = { push(Route.Album(it.key)) },
+                                    story = { push(Route.Story(album.key)) },
+                                    rename = { model.rename(album.key, it) },
+                                    removeFromBest = { model.removeFromBest(it) },
+                                )
+                            else if (album.group.kind == GroupKind.TRIP)
+                                TripScreen(
+                                    album,
+                                    state.culls[album.key],
+                                    insets,
+                                    savedCover = app.selects.mobile.ui.coverOf(album, state),
+                                    placeOf = model::placeOf,
+                                    back = ::pop,
+                                    open = { photos, index -> openPhotos(photos, index) },
+                                    review = { push(Route.Review(album.key)) },
+                                    story = { push(Route.Story(album.key)) },
+                                    openRejected = { push(Route.Rejected(album.key)) },
+                                    openBurst = { push(Route.Burst(album.key, it)) },
+                                    rename = { model.rename(album.key, it) },
+                                    extras = state.storyPiles.firstOrNull { app.selects.mobile.StoryBudget.key(it.kind) == album.key }?.candidates.orEmpty(),
+                                    openExtras = {
+                                        state.storyPiles.firstOrNull { app.selects.mobile.StoryBudget.key(it.kind) == album.key }?.let { push(Route.CleanKind(it.kind, false)) }
+                                    },
+                                    addToBest = { model.addToBest(it) },
+                                    removeFromBest = { model.removeFromBest(it) },
+                                    teach = { push(Route.Taste(album.key)) },
+                                    carousel = { push(Route.Carousel(album.key)) },
+                                    friends = { push(Route.Friends(album.key)) },
+                                )
+                            else
+                                AlbumScreen(
+                                    album,
+                                    insets,
+                                    back = ::pop,
+                                    open = { push(Route.Viewer(album.key, it)) },
+                                    rename = { model.rename(album.key, it) },
+                                )
+                        }
                     }
                     is Route.Viewer -> {
                         val album = state.albums.firstOrNull { it.key == current.key }
@@ -328,21 +305,15 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                         )
                     Route.Models -> ModelsScreen(insets, ::pop)
                     is Route.Review -> {
-                        val album = state.albums.firstOrNull { it.key == current.key }
-                        if (album == null) LaunchedEffect(Unit) { pop() }
-                        else ReviewScreen(album, state.culls[album.key], insets, ::pop, model::decide)
+                        WithAlbum(state, current.key, ::pop) { album -> ReviewScreen(album, state.culls[album.key], insets, ::pop, model::decide) }
                     }
                     is Route.Burst -> {
-                        val album = state.albums.firstOrNull { it.key == current.key }
                         // The list is fixed while choosing, so decisions do not reshuffle it.
                         val stacks = remember(current.key) { state.culls[current.key]?.stacks.orEmpty() }
-                        if (album == null) LaunchedEffect(Unit) { pop() }
-                        else BurstScreen(album, stacks, current.index, insets, ::pop, model::keepOnly, model::keepAll, state.culls[current.key]?.signals.orEmpty(), if (app.selects.mobile.PhotoShrink.possible) ({ photos -> model.shrinkPhotos(photos) }) else null)
+                        WithAlbum(state, current.key, ::pop) { album -> BurstScreen(album, stacks, current.index, insets, ::pop, model::keepOnly, model::keepAll, state.culls[current.key]?.signals.orEmpty(), if (app.selects.mobile.PhotoShrink.possible) ({ photos -> model.shrinkPhotos(photos) }) else null) }
                     }
                     is Route.Rejected -> {
-                        val album = state.albums.firstOrNull { it.key == current.key }
-                        if (album == null) LaunchedEffect(Unit) { pop() }
-                        else
+                        WithAlbum(state, current.key, ::pop) { album ->
                             RejectedScreen(
                                 album,
                                 state.culls[album.key],
@@ -350,16 +321,16 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 back = ::pop,
                                 open = { photos, index -> openPhotos(photos, index) },
                                 keep = { model.decide(it, "keep") },
-                                trash = { photos -> scope.launch { model.trashPhotosRequest(photos)?.let { trash.launch(it) } } },
+                                trash = { photos -> launchers.launchTrash { model.trashPhotosRequest(photos) } },
                             )
+                        }
                     }
                     is Route.Story -> {
-                        val album = state.albums.firstOrNull { it.key == current.key }
-                        if (album == null) LaunchedEffect(Unit) { pop() }
-                        else
+                        WithAlbum(state, current.key, ::pop) { album ->
                             StoryScreen(album, state.culls[album.key], insets, model::placeOf, ::pop, people = state.people, meId = state.meId) { photos, index ->
                                 openPhotos(photos, index)
                             }
+                        }
                     }
                     Route.Google ->
                         app.selects.mobile.ui.GooglePhotosScreen(
@@ -375,7 +346,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             pause = model::pause,
                             resume = model::resume,
                             finish = { scope.launch { google.finish()?.let { askGoogle = it } } },
-                            askVideos = { videoAccess.launch(MediaAccess.videoPermissions()) },
+                            askVideos = { launchers.videoAccess.launch(MediaAccess.videoPermissions()) },
                         )
                     is Route.GoogleList ->
                         app.selects.mobile.ui.GoogleListScreen(current.kind, googleUi, google, insets, ::pop, loose = model::sortLoose, state = state) { photos, index -> openPhotos(photos, index) }
@@ -434,15 +405,13 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                         )
                     }
                     is Route.Carousel -> {
-                        val album = state.albums.firstOrNull { it.key == current.key }
-                        if (album == null) LaunchedEffect(Unit) { pop() }
-                        else CarouselScreen(album, state.culls[album.key], insets, model::placeOf, ::pop) { photos, index -> openPhotos(photos, index) }
+                        WithAlbum(state, current.key, ::pop) { album ->
+                            CarouselScreen(album, state.culls[album.key], insets, model::placeOf, ::pop) { photos, index -> openPhotos(photos, index) }
+                        }
                     }
                     is Route.Friends -> {
-                        val album = state.albums.firstOrNull { it.key == current.key }
                         val bundles = remember(state.culls, state.people) { state.culls[current.key]?.let { app.selects.mobile.ShareSets.friends(it, state.people, state.meId) }.orEmpty() }
-                        if (album == null) LaunchedEffect(Unit) { pop() }
-                        else {
+                        WithAlbum(state, current.key, ::pop) { album ->
                             var strays by remember(current.key) { mutableStateOf(emptyList<app.selects.mobile.StrayCard>()) }
                             LaunchedEffect(current.key, state.people) {
                                 strays = model.straysIn(state.culls[current.key]?.verdicts.orEmpty().filter { it.pile != app.selects.mobile.Pile.REJECTED }.map { it.photo })
@@ -481,9 +450,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openPhotos = { list, index -> openPhotos(list, index) },
                         )
                     is Route.Person -> {
-                        val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
-                        if (card == null) LaunchedEffect(Unit) { pop() }
-                        else {
+                        WithPerson(state, current.id, ::pop) { card ->
                             val photos = remember(card, state.albums) { model.photosOf(card.person.id) }
                             val only = remember(card, state.albums) { model.onlyPhotosOf(card.person.id).size }
                             PersonScreen(
@@ -526,7 +493,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             find = model::withoutPeople,
                             saved = model::savedWithout,
                             open = { list, index -> openPhotos(list, index) },
-                            trash = { list -> scope.launch { model.trashPhotosRequest(list, suggested = true)?.let { trash.launch(it) } } },
+                            trash = { list -> launchers.launchTrash { model.trashPhotosRequest(list, suggested = true) } },
                             version = state.galleryCount to state.people,
                         )
                     Route.Who -> {
@@ -534,14 +501,10 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                         app.selects.mobile.ui.IsThisScreen(state.guesses, state.meId.takeIf { state.meConfirmed }, insets, ::pop, model.isThisAnswers, model::doneNaming)
                     }
                     is Route.Flipbook -> {
-                        val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
-                        if (card == null) LaunchedEffect(Unit) { pop() }
-                        else app.selects.mobile.ui.FlipbookScreen(card.person.name.takeIf { card.person.id != state.meId || !state.meConfirmed }, insets, ::pop, load = { model.flipbook(card.person.id) }, out = remember { model.leftOut(card.person.id) }, keepOut = { model.leaveOut(card.person.id, it) })
+                        WithPerson(state, current.id, ::pop) { card -> app.selects.mobile.ui.FlipbookScreen(card.person.name.takeIf { card.person.id != state.meId || !state.meConfirmed }, insets, ::pop, load = { model.flipbook(card.person.id) }, out = remember { model.leftOut(card.person.id) }, keepOut = { model.leaveOut(card.person.id, it) }) }
                     }
                     is Route.OnlyThem -> {
-                        val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
-                        if (card == null) LaunchedEffect(Unit) { pop() }
-                        else {
+                        WithPerson(state, current.id, ::pop) { card ->
                             val photos = remember(card, state.albums) { model.onlyPhotosOf(card.person.id) }
                             OnlyThemScreen(
                                 card,
@@ -549,7 +512,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 insets,
                                 back = ::pop,
                                 open = { list, index -> openPhotos(list, index) },
-                                trash = { list -> scope.launch { model.trashPhotosRequest(list)?.let { trash.launch(it) } } },
+                                trash = { list -> launchers.launchTrash { model.trashPhotosRequest(list) } },
                             )
                         }
                     }
@@ -566,11 +529,9 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             back = ::pop,
                             open = { photos, index -> openPhotos(photos, index) },
                             clear = { selected ->
-                                scope.launch {
-                                    val request =
-                                        if (strangers) model.trashPhotosRequest(state.strangerPhotos.filter { it.id in selected }, suggested = true)
-                                        else model.trashRequest(selected, cleanupScope)
-                                    request?.let { trash.launch(it) }
+                                launchers.launchTrash {
+                                    if (strangers) model.trashPhotosRequest(state.strangerPhotos.filter { it.id in selected }, suggested = true)
+                                    else model.trashRequest(selected, cleanupScope)
                                 }
                             },
                             likeThis = if (strangers) null else model::photosLike,
@@ -590,8 +551,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                     state.space.cleared,
                                     insets,
                                     ::pop,
-                                    deleteForGood = { items -> model.deleteForGoodRequest(items)?.let { deleteForGood.launch(it) } },
-                                    restore = { items -> model.restoreRequest(items)?.let { restore.launch(it) } },
+                                    deleteForGood = { items -> model.deleteForGoodRequest(items)?.let { launchers.deleteForGood.launch(it) } },
+                                    restore = { items -> model.restoreRequest(items)?.let { launchers.restore.launch(it) } },
                                     trips = trips,
                                 )
                             app.selects.mobile.ui.SPACE_JOBS -> {
@@ -608,8 +569,8 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             }
                             SPACE_LONG -> LongVideosScreen(state.space.longVideos, insets, ::pop, model::findMoment, trips, model::keepPart)
                             SPACE_REPLACED ->
-                                ReplacedScreen(state.space.replaced, insets, ::pop, trips, keep = { chosen -> scope.launch { model.keepOriginals(chosen)?.let { dropCopies.launch(it) } } }) { chosen ->
-                                    scope.launch { model.trashReplacedRequest(chosen)?.let { trash.launch(it) } }
+                                ReplacedScreen(state.space.replaced, insets, ::pop, trips, keep = { chosen -> scope.launch { model.keepOriginals(chosen)?.let { launchers.dropCopies.launch(it) } } }) { chosen ->
+                                    launchers.launchTrash { model.trashReplacedRequest(chosen) }
                                 }
                             SPACE_PROTECTED ->
                                 ProtectedScreen(state.space.protectedPhotos, insets, ::pop, open = { photos, index -> openPhotos(photos, index) }, unprotect = model::unprotect)
@@ -623,7 +584,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                     open = { photos, index -> openPhotos(photos, index) },
                                     trips = trips,
                                 ) { chosen ->
-                                    if (copies) scope.launch { model.trashRawsRequest(chosen)?.let { trash.launch(it) } } else model.convertRaws(chosen.map { it.id })
+                                    if (copies) launchers.launchTrash { model.trashRawsRequest(chosen) } else model.convertRaws(chosen.map { it.id })
                                 }
                             }
                         }
@@ -653,14 +614,14 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                 insets,
                                 startDeep = {
                                     if (Build.VERSION.SDK_INT >= 33 && !Work.canNotify(model.getApplication()))
-                                        notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        launchers.notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     else model.deepCleanup()
                                 },
                                 pause = model::pause,
                                 resume = model::resume,
                                 openKind = { kind, cleanupScope -> push(Route.CleanKind(kind, cleanupScope == CleanupScope.DEEP)) },
                                 openSpace = { if (it == SPACE_DATES) model.fixDates() else push(Route.Space(it)) },
-                                askVideos = { videoAccess.launch(MediaAccess.videoPermissions()) },
+                                askVideos = { launchers.videoAccess.launch(MediaAccess.videoPermissions()) },
                                 google = googleUi,
                                 openGoogle = { push(Route.Google) },
                             )
@@ -684,7 +645,7 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                                     else null,
                                 allowLocation = {
                                     if (Build.VERSION.SDK_INT >= 29)
-                                        location.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                                        launchers.location.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
                                 },
                                 pause = model::pause,
                                 resume = model::resume,
@@ -696,4 +657,62 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
         }
         }
     }
+}
+
+/** Android's own screens the app opens: permissions, and its trash and delete questions. */
+internal class Launchers(
+    val location: ActivityResultLauncher<String>,
+    val notifications: ActivityResultLauncher<String>,
+    val deleteForGood: ActivityResultLauncher<IntentSenderRequest>,
+    val restore: ActivityResultLauncher<IntentSenderRequest>,
+    val dropCopies: ActivityResultLauncher<IntentSenderRequest>,
+    val videoAccess: ActivityResultLauncher<Array<String>>,
+    private val trash: ActivityResultLauncher<IntentSenderRequest>,
+    private val scope: CoroutineScope,
+) {
+    /** Android's trash question, once [request] has made it; nothing when it makes none. */
+    fun launchTrash(request: suspend () -> IntentSenderRequest?) {
+        scope.launch { request()?.let { trash.launch(it) } }
+    }
+}
+
+@Composable
+private fun rememberLaunchers(model: LibraryViewModel, scope: CoroutineScope): Launchers {
+    val location =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            model.onAccessChanged()
+        }
+    val notifications =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            model.deepCleanup()
+        }
+    val deleteForGood =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.deletedForGood(it.resultCode == Activity.RESULT_OK) }
+    val restore =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.restored(it.resultCode == Activity.RESULT_OK) }
+    val dropCopies =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { model.copiesDropped() }
+    val videoAccess =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { model.loadSpace() }
+    val trash =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+            model.trashResult(it.resultCode == Activity.RESULT_OK)
+        }
+    return remember(location, notifications, deleteForGood, restore, dropCopies, videoAccess, trash, scope) {
+        Launchers(location, notifications, deleteForGood, restore, dropCopies, videoAccess, trash, scope)
+    }
+}
+
+/** The trip or album [key], or back when it is gone. */
+@Composable
+private fun WithAlbum(state: UiState, key: String, pop: () -> Unit, content: @Composable (Album) -> Unit) {
+    val album = state.albums.firstOrNull { it.key == key }
+    if (album == null) LaunchedEffect(Unit) { pop() } else content(album)
+}
+
+/** A person, also a hidden one, or back when they are gone. */
+@Composable
+private fun WithPerson(state: UiState, id: Long, pop: () -> Unit, content: @Composable (PersonCard) -> Unit) {
+    val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == id }
+    if (card == null) LaunchedEffect(Unit) { pop() } else content(card)
 }
