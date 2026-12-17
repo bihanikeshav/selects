@@ -73,10 +73,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.Album
 import app.selects.mobile.db.Photo
-import app.selects.mobile.PhotoRole
+import app.selects.mobile.cull.PhotoRole
 import app.selects.mobile.TripCull
-import app.selects.mobile.TripMoment
-import app.selects.mobile.Verdict
+import app.selects.mobile.cull.TripMoment
+import app.selects.mobile.cull.Verdict
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize

@@ -1,6 +1,6 @@
 package app.selects.mobile.ml
 
-import app.selects.mobile.PhotoSignals
+import app.selects.mobile.cull.PhotoSignals
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File

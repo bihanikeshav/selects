@@ -14,6 +14,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.cull.PhotoSignals
+import app.selects.mobile.cull.Pile
+import app.selects.mobile.cull.Verdict
 
 class StoryAlternativesTest {
     private val leh = "Leh"

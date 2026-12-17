@@ -29,6 +29,8 @@ import app.selects.mobile.gallery.GalleryDates
 import app.selects.mobile.gallery.GallerySave
 import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.media.PhotoShrink
+import app.selects.mobile.cull.Pile
+import app.selects.mobile.cull.Verdict
 
 /**
  * What differs between Android versions, on a real one: reading the gallery, saving to it, the chip

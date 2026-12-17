@@ -5,6 +5,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import app.selects.mobile.util.DayMonth
 import app.selects.mobile.db.Photo
+import app.selects.mobile.cull.Verdict
 
 /** One day of a trip as its page lists it. */
 internal class TripDay(val title: String, val date: String?, val photos: List<Photo>)

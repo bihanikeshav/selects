@@ -12,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.gallery.AlbumNaming
+import app.selects.mobile.cull.Culling
 
 /** Times each step the library screen runs at startup, on a real database copy (SELECTS_DB). */
 @RunWith(RobolectricTestRunner::class)

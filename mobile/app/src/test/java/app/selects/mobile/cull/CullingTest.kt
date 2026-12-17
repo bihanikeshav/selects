@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cull
 
 import app.selects.mobile.TripFixture.DAY
 import app.selects.mobile.TripFixture.HOUR
@@ -13,6 +13,7 @@ import app.selects.mobile.TripFixture.utc
 import org.junit.Assert.*
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.TripFixture
 
 class CullingTest {
     private fun cull(

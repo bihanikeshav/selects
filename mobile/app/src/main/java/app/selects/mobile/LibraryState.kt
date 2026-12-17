@@ -4,6 +4,14 @@ import app.selects.mobile.db.JobProgress
 import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.FolderInfo
 import app.selects.mobile.gallery.GalleryDates
+import app.selects.mobile.cull.Covers
+import app.selects.mobile.cull.FaceSig
+import app.selects.mobile.cull.PhotoSignals
+import app.selects.mobile.cull.Pile
+import app.selects.mobile.cull.Stack
+import app.selects.mobile.cull.Strictness
+import app.selects.mobile.cull.TripMoment
+import app.selects.mobile.cull.Verdict
 
 /** One album card: the grouping result plus how it reads on screen. */
 data class Album(

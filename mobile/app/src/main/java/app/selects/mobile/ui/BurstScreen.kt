@@ -47,9 +47,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.selects.mobile.Album
 import app.selects.mobile.db.Photo
-import app.selects.mobile.Stack
-import app.selects.mobile.StackWalk
-import app.selects.mobile.TakeStack
+import app.selects.mobile.cull.Stack
+import app.selects.mobile.cull.StackWalk
+import app.selects.mobile.cull.TakeStack
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
@@ -85,7 +85,7 @@ fun BurstScreen(
     back: () -> Unit,
     keepOnly: (keep: Photo, others: List<Photo>) -> Unit,
     keepAll: (List<Photo>) -> Unit,
-    signals: Map<Long, app.selects.mobile.PhotoSignals> = emptyMap(),
+    signals: Map<Long, app.selects.mobile.cull.PhotoSignals> = emptyMap(),
     /** Saves these again in less space; null where the phone cannot. */
     shrink: ((List<Photo>) -> Unit)? = null,
 ) {
@@ -155,7 +155,7 @@ fun BurstScreen(
 }
 
 @Composable
-private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.PhotoSignals>, onShow: (Int) -> Unit) {
+private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.cull.PhotoSignals>, onShow: (Int) -> Unit) {
     val photos = stack.photos
     val pager = rememberPagerState(initialPage = photos.indexOf(stack.pick).coerceAtLeast(0)) { photos.size }
     val scope = rememberCoroutineScope()
@@ -190,8 +190,8 @@ private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.Phot
                 Icon(mark.first, contentDescription = null, tint = Selects.colors.link, modifier = Modifier.size(20.dp))
                 Text(mark.second, style = Selects.type.labelLarge, color = Selects.colors.link, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = Space.xxs, end = Space.xs))
             }
-            val eyes = app.selects.mobile.PeoplePicks.eyes(signals[current.id])
-            val group = if (eyes.faces >= app.selects.mobile.PeoplePicks.GROUP) "%d of %d with eyes open".format(eyes.open, eyes.faces) else null
+            val eyes = app.selects.mobile.cull.PeoplePicks.eyes(signals[current.id])
+            val group = if (eyes.faces >= app.selects.mobile.cull.PeoplePicks.GROUP) "%d of %d with eyes open".format(eyes.open, eyes.faces) else null
             Text(
                 (listOfNotNull(group) + stack.why[current.id].orEmpty().filter { group == null || "eyes" !in it.lowercase() }).joinToString(", ").ifEmpty { "Take %,d of %,d".format(page + 1, photos.size) },
                 style = Selects.type.bodyMedium,
