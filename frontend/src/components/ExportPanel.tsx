@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  cancelExport,
   getExportStatus,
   previewXmp,
   startExport,
@@ -50,6 +51,7 @@ export default function ExportPanel({ source, onClose }: Props) {
   const [starting, setStarting] = useState(false);
   const [exportErr, setExportErr] = useState<string | null>(null);
   const pollRef = useRef<number | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
 
   // --- xmp state ---
   const [preview, setPreview] = useState<XmpPreviewResponse | null>(null);
@@ -71,6 +73,7 @@ export default function ExportPanel({ source, onClose }: Props) {
     setJob(null);
     try {
       const res = await startExport({ target: target.trim(), mode, source, structure });
+      setJobId(res.job_id);
       if (pollRef.current !== null) window.clearInterval(pollRef.current);
       pollRef.current = window.setInterval(async () => {
         try {
@@ -196,6 +199,7 @@ export default function ExportPanel({ source, onClose }: Props) {
                   {job.status === "running" && `${job.current} / ${job.total} (${pct}%)`}
                   {job.status === "error" && `Failed: ${job.error}`}
                   {job.status === "done" && "Done"}
+                  {job.status === "cancelled" && `Stopped. ${job.result?.count ?? 0} copied.`}
                 </div>
               </div>
             )}
@@ -218,6 +222,16 @@ export default function ExportPanel({ source, onClose }: Props) {
               >
                 {starting || job?.status === "running" ? "Exporting…" : "Start export"}
               </button>
+              {job?.status === "running" && jobId && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    cancelExport(jobId).catch((e) => setExportErr(String(e)));
+                  }}
+                >
+                  Stop
+                </button>
+              )}
             </div>
           </>
         )}

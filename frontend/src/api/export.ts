@@ -20,7 +20,7 @@ export interface StartExportResponse {
 }
 
 export interface ExportJobStatus {
-  status: "running" | "done" | "error";
+  status: "running" | "done" | "error" | "cancelled";
   current: number;
   total: number;
   result: {
@@ -70,6 +70,11 @@ export async function startExport(req: StartExportRequest): Promise<StartExportR
     throw new Error(j.detail || `startExport ${res.status}`);
   }
   return res.json();
+}
+
+export async function cancelExport(jobId: string): Promise<void> {
+  const res = await fetch(`${BASE}/export/cancel/${jobId}`, { method: "POST" });
+  if (!res.ok) throw new Error(`cancelExport ${res.status}`);
 }
 
 export async function getExportStatus(jobId: string): Promise<ExportJobStatus> {
