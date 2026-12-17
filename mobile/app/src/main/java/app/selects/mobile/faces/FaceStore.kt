@@ -112,7 +112,8 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
     fun save(batch: List<PhotoFaces>, version: Int = VERSION): Map<Long, List<Long>> = tx {
         val ids = HashMap<Long, List<Long>>()
         val before = faces(batch.map { it.photoId }, withEmbedding = true)
-        var told: List<Said>? = null
+        // Read once per batch, and only when a face needs it.
+        val told = lazy { said() }
         for (photo in batch) {
             val old = before[photo.photoId].orEmpty()
             if (photo.failed && old.isNotEmpty()) {
@@ -123,68 +124,85 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
             }
             // What the owner said without a face to point at ([addTo]) does not depend on the faces found.
             delete("faces", "photo_id=? AND px>0", arrayOf(photo.photoId.toString()))
-            ids[photo.photoId] =
-                photo.faces.map { f ->
-                    insertOrThrow(
-                        "faces",
-                        null,
-                        ContentValues().apply {
-                            put("photo_id", photo.photoId)
-                            put("x", f.x)
-                            put("y", f.y)
-                            put("w", f.w)
-                            put("h", f.h)
-                            put("det_score", f.score)
-                            put("px", f.px)
-                            put("yaw", f.yaw)
-                            f.embedding?.let { put("embedding", Float16.pack(it)) }
-                            f.eyesClosed?.let { put("eyes_closed_prob", it) }
-                            f.leftOpen?.let { put("left_open", it) }
-                            f.rightOpen?.let { put("right_open", it) }
-                            f.sunglasses?.let { put("sunglasses", it) }
-                            f.glasses?.let { put("glasses", it) }
-                            f.mask?.let { put("mask", it) }
-                        },
-                    )
-                }
-            val fresh = ids.getValue(photo.photoId)
+            val fresh = insertFaces(photo)
+            ids[photo.photoId] = fresh
             val kept = FaceMatch.same(old, photo.faces)
-            for ((was, now) in kept) {
-                execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any?>(old[was].personId, if (old[was].locked) 1 else 0, fresh[now]))
-                execSQL("UPDATE OR REPLACE not_them SET face_id=? WHERE face_id=?", arrayOf<Any>(fresh[now], old[was].id))
-            }
+            carryOver(old, fresh, kept)
             val unknown = photo.faces.indices.filter { i -> kept.none { it.second == i } && photo.faces[i].embedding != null }
             if (unknown.isNotEmpty()) {
-                val all = told ?: said().also { told = it }
                 // One person is in a photo once.
                 val here = kept.mapNotNullTo(HashSet()) { old[it.first].personId }
-                for (i in unknown) {
-                    val e = photo.faces[i].embedding!!
-                    val match = all.filter { it.embedding.size == e.size && it.photoId != photo.photoId }.map { it to FaceClustering.dot(it.embedding, e) }.filter { it.second >= SAME_PICTURE }.sortedByDescending { it.second }
-                    val not = match.filter { it.first.no }.mapTo(HashSet()) { it.first.personId }
-                    // Two answers that disagree: the owner is asked again.
-                    val who = match.firstOrNull { !it.first.no }?.first?.takeIf { it.personId == null || it.personId !in not }
-                    if (who != null && (who.personId == null || here.add(who.personId))) {
-                        execSQL("UPDATE faces SET person_id=?,locked=1 WHERE id=?", arrayOf<Any?>(who.personId, fresh[i]))
-                        execSQL("UPDATE people SET cover_photo=? WHERE id=? AND cover_photo=? AND cover_photo NOT IN (SELECT photo_id FROM faces)", arrayOf<Any?>(photo.photoId, who.personId, who.photoId))
-                    }
-                    match.filter { it.first.no }.forEach { (s, _) -> execSQL("INSERT OR IGNORE INTO not_them(face_id,person_id) VALUES(?,?)", arrayOf<Any?>(fresh[i], s.personId)) }
-                }
+                applySaid(photo, fresh, unknown, here, told.value)
             }
-            insertWithOnConflict(
-                "done",
+            markDone(photo, version)
+        }
+        ids
+    }
+
+    /** The faces of [photo], as new rows: their ids, in order. */
+    private fun SQLiteDatabase.insertFaces(photo: PhotoFaces): List<Long> =
+        photo.faces.map { f ->
+            insertOrThrow(
+                "faces",
                 null,
                 ContentValues().apply {
                     put("photo_id", photo.photoId)
-                    put("version", version)
-                    put("modified", photo.modified)
-                    put("faces", photo.faces.size)
-                    put("failed", if (photo.failed) 1 else 0)
+                    put("x", f.x)
+                    put("y", f.y)
+                    put("w", f.w)
+                    put("h", f.h)
+                    put("det_score", f.score)
+                    put("px", f.px)
+                    put("yaw", f.yaw)
+                    f.embedding?.let { put("embedding", Float16.pack(it)) }
+                    f.eyesClosed?.let { put("eyes_closed_prob", it) }
+                    f.leftOpen?.let { put("left_open", it) }
+                    f.rightOpen?.let { put("right_open", it) }
+                    f.sunglasses?.let { put("sunglasses", it) }
+                    f.glasses?.let { put("glasses", it) }
+                    f.mask?.let { put("mask", it) }
                 },
-                SQLiteDatabase.CONFLICT_REPLACE,
             )
         }
-        ids
+
+    /** Who the [kept] faces were, and what they were not, goes over to their [fresh] rows. */
+    private fun SQLiteDatabase.carryOver(old: List<Face>, fresh: List<Long>, kept: List<Pair<Int, Int>>) {
+        for ((was, now) in kept) {
+            execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any?>(old[was].personId, if (old[was].locked) 1 else 0, fresh[now]))
+            execSQL("UPDATE OR REPLACE not_them SET face_id=? WHERE face_id=?", arrayOf<Any>(fresh[now], old[was].id))
+        }
+    }
+
+    /** The [unknown] faces of [photo] get what the owner said about the same picture elsewhere ([all]). [here]: people already in it. */
+    private fun SQLiteDatabase.applySaid(photo: PhotoFaces, fresh: List<Long>, unknown: List<Int>, here: HashSet<Long>, all: List<Said>) {
+        for (i in unknown) {
+            val e = photo.faces[i].embedding!!
+            val match = all.filter { it.embedding.size == e.size && it.photoId != photo.photoId }.map { it to FaceClustering.dot(it.embedding, e) }.filter { it.second >= SAME_PICTURE }.sortedByDescending { it.second }
+            val not = match.filter { it.first.no }.mapTo(HashSet()) { it.first.personId }
+            // Two answers that disagree: the owner is asked again.
+            val who = match.firstOrNull { !it.first.no }?.first?.takeIf { it.personId == null || it.personId !in not }
+            if (who != null && (who.personId == null || here.add(who.personId))) {
+                execSQL("UPDATE faces SET person_id=?,locked=1 WHERE id=?", arrayOf<Any?>(who.personId, fresh[i]))
+                execSQL("UPDATE people SET cover_photo=? WHERE id=? AND cover_photo=? AND cover_photo NOT IN (SELECT photo_id FROM faces)", arrayOf<Any?>(photo.photoId, who.personId, who.photoId))
+            }
+            match.filter { it.first.no }.forEach { (s, _) -> execSQL("INSERT OR IGNORE INTO not_them(face_id,person_id) VALUES(?,?)", arrayOf<Any?>(fresh[i], s.personId)) }
+        }
+    }
+
+    /** [photo] read with pipeline [version]. */
+    private fun SQLiteDatabase.markDone(photo: PhotoFaces, version: Int) {
+        insertWithOnConflict(
+            "done",
+            null,
+            ContentValues().apply {
+                put("photo_id", photo.photoId)
+                put("version", version)
+                put("modified", photo.modified)
+                put("faces", photo.faces.size)
+                put("failed", if (photo.failed) 1 else 0)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
     }
 
     /** One answer of the owner: this face is [personId], or ([no]) is not. */
@@ -566,6 +584,9 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
             .map { (f, g) -> Guess(f, g.person) }
     }
 
+    /** A face [sameDay] may place: who it cannot be, and whom it is like from that day, if anyone. */
+    private data class Open(val face: Face, val not: Set<Long>, val day: SameDay.Guess?)
+
     /**
      * Faces nobody got in the grouping that are clearly someone from the photos of that day
      * ([SameDay]) or from any other photo ([Everywhere]): face to person. What the owner said stays as it is, except for strangers: those
@@ -592,14 +613,14 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
                 val not = here[f.photoId].orEmpty() + shown.filter { (f.id to it) in refused }
                 val day = if (readable[i].usable) around.of(f, not)?.takeIf { it.alike >= SameDay.SURE && it.lead >= SameDay.SURE_LEAD } else null
                 // What the owner called a stranger takes more than a loose likeness.
-                Triple(f, not, day ?: if (stranger) null else around.moment(f, not)?.takeIf { it.alike >= SameDay.MOMENT_SURE && it.lead >= SameDay.MOMENT_LEAD })
+                Open(f, not, day ?: if (stranger) null else around.moment(f, not)?.takeIf { it.alike >= SameDay.MOMENT_SURE && it.lead >= SameDay.MOMENT_LEAD })
             }
         // Not clear from that day: another photo of theirs may show them just like this.
         val every = Everywhere(known)
-        val ruled = open.associate { it.first.id to it.second }
+        val ruled = open.associate { it.face.id to it.not }
         val found =
             open.mapNotNull { (f, _, day) -> day?.let { f to it } } +
-                every.all(open.filter { it.third == null }.map { it.first }) { f, like ->
+                every.all(open.filter { it.day == null }.map { it.face }) { f, like ->
                     val likes = like(ruled.getValue(f.id))
                     val lead = Everywhere.lead(likes)
                     likes.firstOrNull()?.takeIf { it.sure && it.alike >= Everywhere.SURE && lead >= Everywhere.SURE_LEAD }?.let { f to SameDay.Guess(it.person, it.alike, lead) }
