@@ -1,6 +1,6 @@
 package app.selects.mobile
 
-import java.time.Instant
+import app.selects.mobile.util.epochDay
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.exp
@@ -198,9 +198,6 @@ object StoryPicker {
             StoryPick(p, if (place != null) "$day, $place" else day, roles[p.id] ?: Role.MOMENT)
         }
     }
-
-    private fun epochDay(time: Long, zone: ZoneId): Long =
-        Instant.ofEpochMilli(time).atZone(zone).toLocalDate().toEpochDay()
 
     /**
      * Consecutive photos sharing a day and a place form a moment. A place is the [placeOf]

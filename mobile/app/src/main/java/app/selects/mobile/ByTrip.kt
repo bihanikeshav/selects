@@ -1,6 +1,6 @@
 package app.selects.mobile
 
-import java.time.Instant
+import app.selects.mobile.util.localDate
 import java.time.ZoneId
 import kotlin.math.max
 
@@ -29,7 +29,7 @@ object ByTrip {
 
     /** One section per trip, the newest trip first, then what was taken on no trip. Items keep their order. */
     fun <T> sections(items: List<T>, trips: List<TripSpan>, taken: (T) -> Long, zone: ZoneId = ZoneId.systemDefault()): List<TripSection<T>> {
-        fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+        fun day(ms: Long) = localDate(ms, zone)
         val days = trips.map { it to day(it.from)..day(it.to) }
         // The whole first and last day count: a video can be earlier than the first photo. When two
         // trips share a day, the one nearer in time has it.

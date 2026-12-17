@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.localDate
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -73,7 +74,7 @@ object Flipbook {
                     val f = faces[p.id].orEmpty().filter { it.personId == personId && it.px >= MIN_PX && it.yaw <= MAX_YAW && it.h > 0 }.maxByOrNull { it.px } ?: return@mapNotNull null
                     p to f
                 }
-                .groupBy { (p, _) -> Instant.ofEpochMilli(p.taken).atZone(zone).toLocalDate() }
+                .groupBy { (p, _) -> localDate(p.taken, zone) }
                 .toSortedMap()
                 .values
                 .map { day -> day.sortedByDescending { (_, f) -> f.px * f.score * (1 - (f.eyesClosed ?: 0.2f) / 2) } },

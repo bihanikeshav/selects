@@ -1,10 +1,13 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.monthRange
+import app.selects.mobile.util.monthLabel
+import app.selects.mobile.util.localDate
+import app.selects.mobile.util.dateRange
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.*
@@ -221,7 +224,7 @@ object SmartGrouping {
             if (photos.isEmpty()) return emptyList()
             val days = linkedMapOf<LocalDate, Day>()
             photos.forEach { photo ->
-                val date = Instant.ofEpochMilli(photo.taken).atZone(zone).toLocalDate()
+                val date = localDate(photo.taken, zone)
                 days.getOrPut(date) { Day(date) }.photos.add(photo)
             }
             val ordered = days.values.toList()
@@ -582,38 +585,6 @@ object SmartGrouping {
     private fun located(photo: Photo): Boolean =
         photo.latitude?.let { it.isFinite() && it in -90.0..90.0 } == true &&
             photo.longitude?.let { it.isFinite() && it in -180.0..180.0 } == true
-
-    private val shortMonth = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
-
-    private fun year(value: Int) = "’" + "%02d".format(Locale.ROOT, value % 100)
-
-    fun monthLabel(month: YearMonth): String =
-        month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + month.year
-
-    /** "Jun–Jul ’25", "Mar ’25", "Dec ’24–Jan ’25": a journey's months. */
-    fun monthRange(from: Long, to: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-        val a = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
-        val b = Instant.ofEpochMilli(to).atZone(zone).toLocalDate()
-        return when {
-            a.year != b.year -> "${a.format(shortMonth)} ${year(a.year)}–${b.format(shortMonth)} ${year(b.year)}"
-            a.month != b.month -> "${a.format(shortMonth)}–${b.format(shortMonth)} ${year(b.year)}"
-            else -> "${a.format(shortMonth)} ${year(a.year)}"
-        }
-    }
-
-    /** "17–26 Mar ’25", "28 Mar–4 Apr ’25", "30 Dec ’24–2 Jan ’25", "Mar ’25" for one day. */
-    fun dateRange(from: Long, to: Long, zone: ZoneId = ZoneId.systemDefault()): String {
-        val a = Instant.ofEpochMilli(from).atZone(zone).toLocalDate()
-        val b = Instant.ofEpochMilli(to).atZone(zone).toLocalDate()
-        return when {
-            a == b -> "${a.dayOfMonth} ${a.format(shortMonth)} ${year(a.year)}"
-            a.year != b.year ->
-                "${a.dayOfMonth} ${a.format(shortMonth)} ${year(a.year)}–${b.dayOfMonth} ${b.format(shortMonth)} ${year(b.year)}"
-            a.month != b.month ->
-                "${a.dayOfMonth} ${a.format(shortMonth)}–${b.dayOfMonth} ${b.format(shortMonth)} ${year(b.year)}"
-            else -> "${a.dayOfMonth}–${b.dayOfMonth} ${a.format(shortMonth)} ${year(a.year)}"
-        }
-    }
 
     private fun distanceKm(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
         val x = Math.toRadians(a.first)
