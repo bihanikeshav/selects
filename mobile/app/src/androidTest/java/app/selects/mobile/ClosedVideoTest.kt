@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.writeWhole
 import android.content.ContentValues
 import android.provider.MediaStore
 import androidx.core.net.toUri
@@ -73,7 +74,7 @@ class ClosedVideoTest {
         notes.writeText(listOf(tag, first, second, copy, half).joinToString("\n"))
         val state = JSONObject(log.readText())
         assertEquals("still on the second", second, state.getLong("item"))
-        JobLog.writeWhole(log, state.put("copy", half.toString()).toString())
+        writeWhole(log, state.put("copy", half.toString()).toString())
     }
 
     @Test

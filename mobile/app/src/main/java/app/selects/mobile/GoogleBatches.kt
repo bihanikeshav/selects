@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.writeWhole
 import app.selects.mobile.util.localDate
 import android.content.Context
 import java.io.File
@@ -198,7 +199,7 @@ object GoogleBatches {
     @Synchronized
     fun write(context: Context, saved: Saved) {
         val file = file(context)
-        JobLog.writeWhole(file, encode(saved).toString())
+        writeWhole(file, encode(saved).toString())
         cached = file.path to saved
     }
 

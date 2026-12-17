@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.writeWhole
 import android.content.Context
 import app.selects.mobile.ml.LearnedTaste
 import java.io.File
@@ -31,7 +32,7 @@ object TasteTeacher {
         if (ids.isEmpty()) file.delete()
         else {
             file.parentFile?.mkdirs()
-            JobLog.writeWhole(file, ids.joinToString("\n"))
+            writeWhole(file, ids.joinToString("\n"))
         }
     }
 

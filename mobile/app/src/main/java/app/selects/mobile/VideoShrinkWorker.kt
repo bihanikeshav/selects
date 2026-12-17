@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.writeWhole
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -341,7 +342,7 @@ object Replacements {
     private fun add(context: Context, done: List<Done>) {
         val json = read(context)
         done.forEach { json.put(it.key, write(it)) }
-        JobLog.writeWhole(File(context.filesDir, FILE), json.toString())
+        writeWhole(File(context.filesDir, FILE), json.toString())
     }
 
     private fun write(d: Done) =
@@ -356,7 +357,7 @@ object Replacements {
         away.keys().asSequence().toList().forEach { k -> if (now - (away.optJSONObject(k)?.optLong("at") ?: 0) > AWAY_MS) away.remove(k) }
         done.forEach { away.put(it.key, write(it).put("at", now)) }
         // Noted there before it is forgotten here.
-        JobLog.writeWhole(File(context.filesDir, AWAY), away.toString())
+        writeWhole(File(context.filesDir, AWAY), away.toString())
         forget(context, done)
     }
 
@@ -377,7 +378,7 @@ object Replacements {
         add(context, back.filter { it.originalUri !in listed }.mapNotNull { d -> if (d.isVideo) d else row(d.originalUri)?.let { d.copy(original = it) } })
         val still = back.filter { d -> d.isVideo || row(d.originalUri) != null }
         still.forEach { away.remove(it.key) }
-        JobLog.writeWhole(File(context.filesDir, AWAY), away.toString())
+        writeWhole(File(context.filesDir, AWAY), away.toString())
     }
 
     /** Sizes of the originals of [done] that are on the phone now. What is in the trash is left out by Android. */
@@ -468,7 +469,7 @@ object Replacements {
             // RAW files noted before photos had keys of their own.
             if (!d.isVideo && json.optJSONObject("${d.original}")?.let { !isVideo(it.optString("kind", VIDEO)) } == true) json.remove("${d.original}")
         }
-        JobLog.writeWhole(File(context.filesDir, FILE), json.toString())
+        writeWhole(File(context.filesDir, FILE), json.toString())
     }
 
     private fun choices(context: Context) = context.getSharedPreferences("replacements", Context.MODE_PRIVATE)

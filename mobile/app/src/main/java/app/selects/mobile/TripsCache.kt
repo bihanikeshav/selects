@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.writeSwapped
 import android.content.Context
 import java.io.File
 import org.json.JSONArray
@@ -21,10 +22,7 @@ object TripsCache {
         glances.forEach { (key, g) ->
             json.put(key, JSONObject().put("b", g.best).put("r", g.review).put("p", JSONArray().apply { g.picks.forEach { put(it) } }))
         }
-        val file = File(context.filesDir, GLANCES)
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(json.toString())
-        tmp.renameTo(file)
+        writeSwapped(File(context.filesDir, GLANCES), json.toString())
     }
 
     fun readGlances(context: Context): Map<String, TripGlance> =
@@ -59,10 +57,7 @@ object TripsCache {
                     }
             )
         }
-        val file = File(context.filesDir, FILE)
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(array.toString())
-        tmp.renameTo(file)
+        writeSwapped(File(context.filesDir, FILE), array.toString())
     }
 
     /** Saved groups, without photos that are gone; null when nothing usable is saved. [whole]: no journeys of which a trip is missing. */

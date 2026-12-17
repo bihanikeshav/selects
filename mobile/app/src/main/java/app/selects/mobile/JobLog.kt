@@ -1,10 +1,9 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.writeWhole
 import android.content.Context
 import android.net.Uri
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -93,15 +92,5 @@ class JobLog(private val context: Context, name: String, private val job: String
     companion object {
         const val TRIES = 4
         private const val NONE = -1L
-
-        /** Writes [text] beside [file] and swaps it in, so a stop half way leaves the old file, never half a new one. Throws when it cannot. */
-        fun writeWhole(file: File, text: String) {
-            val tmp = File(file.path + ".tmp")
-            tmp.outputStream().use {
-                it.write(text.toByteArray())
-                it.fd.sync()
-            }
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        }
     }
 }
