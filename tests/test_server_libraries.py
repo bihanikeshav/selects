@@ -143,3 +143,26 @@ async def test_delete_active_falls_back_then_delete(registry_path, tmp_path):
         listing = (await c.get("/api/libraries")).json()
         assert listing["libraries"] == []
         assert listing["active_id"] is None
+
+
+async def test_switching_library_is_refused_while_a_job_runs(registry_path, tmp_path):
+    a = tmp_path / "a"
+    a.mkdir()
+    b = tmp_path / "b"
+    b.mkdir()
+    manager = LibraryManager(registry_path=registry_path)
+    app = build_app(manager=manager, run_background=False)
+    async with _client(app) as c:
+        id_a = (await c.post("/api/libraries", json={"name": "A", "path": str(a)})).json()["library"]["id"]
+        id_b = (await c.post("/api/libraries", json={"name": "B", "path": str(b)})).json()["library"]["id"]
+        assert manager.begin_indexing()
+        try:
+            r = await c.post(f"/api/libraries/{id_b}/activate")
+            assert r.status_code == 409
+            assert "Wait for the current job" in r.json()["detail"]
+            assert (await c.delete(f"/api/libraries/{id_a}")).status_code == 409
+            # Re-opening the library already open is fine.
+            assert (await c.post(f"/api/libraries/{id_a}/activate")).status_code == 200
+        finally:
+            manager.end_indexing()
+        assert (await c.post(f"/api/libraries/{id_b}/activate")).status_code == 200

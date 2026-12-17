@@ -12,6 +12,7 @@ from selects.config import get_folder_config
 
 from .library_manager import (
     ActiveLibraryError,
+    LibraryBusyError,
     DuplicateLibraryError,
     LibraryManager,
 )
@@ -46,7 +47,10 @@ def register_libraries(
             # existing library and return it so the UI can proceed straight in.
             existing = manager.find_by_path(path)
             if existing is not None:
-                manager.activate(existing["id"])
+                try:
+                    manager.activate(existing["id"])
+                except LibraryBusyError:
+                    raise HTTPException(409, detail=LibraryBusyError.message)
                 return {"library": existing, "already_registered": True}
             raise HTTPException(409, detail="path is already registered")
         return {"library": lib}
@@ -57,6 +61,8 @@ def register_libraries(
             lib = manager.activate(lib_id)
         except KeyError:
             raise HTTPException(404, detail="unknown library")
+        except LibraryBusyError:
+            raise HTTPException(409, detail=LibraryBusyError.message)
         return {"ok": True, "library": lib}
 
     @app.delete("/api/libraries/{lib_id}")
@@ -65,6 +71,8 @@ def register_libraries(
             manager.delete(lib_id)
         except KeyError:
             raise HTTPException(404, detail="unknown library")
+        except LibraryBusyError:
+            raise HTTPException(409, detail=LibraryBusyError.message)
         except ActiveLibraryError:
             raise HTTPException(
                 400,
