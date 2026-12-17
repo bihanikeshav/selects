@@ -12,7 +12,7 @@ from selects.classical.exposure import exposure_score
 from selects.classical.faces import detect_faces
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
-from selects.db.models import ClassicalScore, PipelineState, Photo
+from selects.db.models import ClassicalScore, FaceEmbedding, PipelineState, Photo
 
 
 class PipelineCancelled(Exception):
@@ -143,6 +143,14 @@ def _score_one(cfg: FolderConfig, Session, photo_id: int, preview_path: str) -> 
         if ps:
             ps.classical_done = True
             s.add(ps)
+        # The detector just ran on the same preview the face stage reads, with
+        # embeddings: store the faces now instead of detecting them again.
+        if faces and s.query(FaceEmbedding.id).filter(
+            FaceEmbedding.photo_id == photo_id
+        ).first() is None:
+            from selects.ml.faces import store_faces
+
+            store_faces(s, photo_id, img, faces)
 
 
 def _load_preview(cfg: FolderConfig, preview_path: str) -> np.ndarray:

@@ -12,7 +12,7 @@ from typing import Callable
 import numpy as np
 from PIL import Image
 
-from selects.classical.faces import detect_faces
+from selects.classical.faces import detect_faces, has_face_model
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import ClassicalScore, FaceEmbedding, Photo
@@ -26,6 +26,51 @@ log = logging.getLogger(__name__)
 # usable face before.
 FACE_VERSION = 1
 _STAGE = "face_embed"
+
+
+def store_faces(s, photo_id: int, img: np.ndarray, faces) -> int:
+    """Store the face rows for one photo from ``detect_faces`` output.
+
+    Shared by the classical pass (which already ran the detector on the same
+    preview) and this stage (backfill for photos without rows). Returns the
+    number of rows added. When InsightFace found no face with an embedding,
+    the photo is marked so this stage does not read it again; Haar boxes
+    (no face model yet) are not marked, so they are read again once it loads.
+    """
+    added = 0
+    for face_index, face in enumerate(faces):
+        if face.embedding is None:
+            log.debug(
+                "face_embed: photo %s face %d has no embedding", photo_id, face_index,
+            )
+            continue
+        attrs = compute_face_attributes(
+            img_w=img.shape[1],
+            img_h=img.shape[0],
+            bbox_w=face.w,
+            bbox_h=face.h,
+            kps=face.kps,
+            landmark_2d_106=face.landmark_2d_106,
+            pose=face.pose,
+        )
+        s.add(FaceEmbedding(
+            photo_id=photo_id,
+            face_index=face_index,
+            embedding=face.embedding.astype(np.float16).tobytes(),
+            bbox_x=face.x,
+            bbox_y=face.y,
+            bbox_w=face.w,
+            bbox_h=face.h,
+            confidence=face.confidence,
+            eyes_open=attrs.eyes_open,
+            yaw=attrs.yaw,
+            pitch=attrs.pitch,
+            face_area_ratio=attrs.area_ratio,
+        ))
+        added += 1
+    if not added and has_face_model():
+        mark(s, _STAGE, FACE_VERSION, [photo_id])
+    return added
 
 
 def run_face_embedding_stage(
@@ -91,42 +136,7 @@ def run_face_embedding_stage(
             faces = detect_faces(img)
 
             with session_scope(Session) as s:
-                if not any(face.embedding is not None for face in faces):
-                    # classical said there were faces, but this run found none
-                    # with an embedding: remember it so it is not read again.
-                    mark(s, _STAGE, FACE_VERSION, [photo_id])
-                for face_index, face in enumerate(faces):
-                    if face.embedding is None:
-                        log.warning(
-                            "face_embed: photo %s face %d has no embedding (insightface returned None)",
-                            photo_id, face_index,
-                        )
-                        continue
-                    blob = face.embedding.astype(np.float16).tobytes()
-                    attrs = compute_face_attributes(
-                        img_w=img.shape[1],
-                        img_h=img.shape[0],
-                        bbox_w=face.w,
-                        bbox_h=face.h,
-                        kps=face.kps,
-                        landmark_2d_106=face.landmark_2d_106,
-                        pose=face.pose,
-                    )
-                    fe = FaceEmbedding(
-                        photo_id=photo_id,
-                        face_index=face_index,
-                        embedding=blob,
-                        bbox_x=face.x,
-                        bbox_y=face.y,
-                        bbox_w=face.w,
-                        bbox_h=face.h,
-                        confidence=face.confidence,
-                        eyes_open=attrs.eyes_open,
-                        yaw=attrs.yaw,
-                        pitch=attrs.pitch,
-                        face_area_ratio=attrs.area_ratio,
-                    )
-                    s.add(fe)
+                store_faces(s, photo_id, img, faces)
 
             processed += 1
 

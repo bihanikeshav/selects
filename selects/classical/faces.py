@@ -85,6 +85,11 @@ def _get_detector():
         return None
 
 
+def has_face_model() -> bool:
+    """True once InsightFace is loaded (faces carry embeddings), not Haar."""
+    return _detector is not None
+
+
 def _detect_haar(img: np.ndarray) -> list[Face]:
     """OpenCV Haar fallback when InsightFace is unavailable. Boxes only, no embeddings."""
     import cv2
