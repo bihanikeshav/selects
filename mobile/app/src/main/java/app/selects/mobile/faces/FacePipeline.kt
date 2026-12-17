@@ -93,7 +93,7 @@ class FacePipeline(
         }
 
     private inline fun <T> withSoftware(bitmap: Bitmap, block: (Bitmap) -> T): T {
-        val software = app.selects.mobile.SmallCopy.software(bitmap)
+        val software = app.selects.mobile.gallery.SmallCopy.software(bitmap)
         try {
             return block(software)
         } finally {

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.gallery
 
 import android.content.ContentValues
 import android.os.Environment

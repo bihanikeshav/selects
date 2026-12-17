@@ -1,6 +1,8 @@
-package app.selects.mobile
+package app.selects.mobile.gallery
 
 import app.selects.mobile.db.Photo
+import app.selects.mobile.GroupKind
+import app.selects.mobile.SmartGroup
 
 /** Adds an offline place name to automatic albums. Folders keep the name the person gave them. */
 object AlbumNaming {

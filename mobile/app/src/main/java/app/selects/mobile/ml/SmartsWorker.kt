@@ -8,7 +8,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import app.selects.mobile.work.begin
 import app.selects.mobile.work.report
-import app.selects.mobile.Folders
+import app.selects.mobile.gallery.Folders
 import app.selects.mobile.work.Gentle
 import app.selects.mobile.work.restReporting
 import app.selects.mobile.db.PhotoStore
@@ -315,7 +315,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             null
         }
 
-    private fun thumbnail(uri: String): Bitmap = app.selects.mobile.SmallCopy.load(applicationContext, uri.toUri(), THUMBNAIL)
+    private fun thumbnail(uri: String): Bitmap = app.selects.mobile.gallery.SmallCopy.load(applicationContext, uri.toUri(), THUMBNAIL)
 
     /** Tags from stored embeddings when the prompts or the text model changed: no photo is read. */
     private suspend fun retag(smarts: SmartsStore, prompts: Map<String, List<FloatArray>>, key: String) {

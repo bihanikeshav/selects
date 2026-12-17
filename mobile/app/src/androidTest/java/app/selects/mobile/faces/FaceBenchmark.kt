@@ -9,7 +9,7 @@ import android.util.Log
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import app.selects.mobile.MediaAccess
+import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.ml.InputSpec
 import app.selects.mobile.ml.ModelSpec
 import java.io.File

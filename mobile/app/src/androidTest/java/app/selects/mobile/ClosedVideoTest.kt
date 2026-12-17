@@ -13,6 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import app.selects.mobile.gallery.GallerySave
+import app.selects.mobile.gallery.MediaAccess
 
 /**
  * Making videos smaller, with the app closed half way. The two halves are run one after the other

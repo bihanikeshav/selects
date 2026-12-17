@@ -126,7 +126,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
         decide(p, decision)
     }
     val whoNow by rememberUpdatedState(who)
-    fun canName(p: Photo) = who != null && p.source == "gallery" && !app.selects.mobile.MediaAccess.video(android.net.Uri.parse(p.uri))
+    fun canName(p: Photo) = who != null && p.source == "gallery" && !app.selects.mobile.gallery.MediaAccess.video(android.net.Uri.parse(p.uri))
     LaunchedEffect(naming, photo.id) { if (naming && canName(photo)) whoNow?.let { people[photo.id] = it.load(photo) } }
     fun say(p: Photo, what: suspend () -> Unit) {
         asking = null

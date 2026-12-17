@@ -15,6 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.gpu.GpuDelegate
+import app.selects.mobile.gallery.MediaAccess
 
 /**
  * MobileCLIP2-S0 image embeddings with LiteRT: Qualcomm NPU and GPU through Qualcomm's delegate,
