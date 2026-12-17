@@ -10,8 +10,8 @@ android {
         applicationId = "app.selects.mobile"
         minSdk = 28
         targetSdk = 36
-        versionCode = 36
-        versionName = "0.3.30"
+        versionCode = 37
+        versionName = "0.3.31"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }
