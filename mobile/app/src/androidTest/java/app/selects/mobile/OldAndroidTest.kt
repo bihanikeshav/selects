@@ -49,6 +49,7 @@ import app.selects.mobile.video.VideoPlace
 import app.selects.mobile.video.Videos
 import app.selects.mobile.google.GoogleBatchModel
 import app.selects.mobile.google.GoogleBatches
+import app.selects.mobile.update.Updates
 
 /**
  * What differs between Android versions, on a real one: reading the gallery, saving to it, the chip

@@ -1,7 +1,6 @@
-package app.selects.mobile
+package app.selects.mobile.update
 
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
@@ -25,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import app.selects.mobile.work.Work
+import app.selects.mobile.UpdateReceiver
 
 /** A published build, as latest.json describes it. */
 data class Release(val code: Long, val name: String, val url: String, val bytes: Long, val sha256: String, val notes: String)
@@ -237,32 +236,5 @@ object Updates {
         // Android fills in the outcome, so the intent has to be mutable; it names our own receiver.
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
         return PendingIntent.getBroadcast(context, id, Intent(context, UpdateReceiver::class.java).setAction(UpdateReceiver.RESULT), flags).intentSender
-    }
-}
-
-/** Hears how an install went: shows Android's "update this app?" question, and says when it is done. */
-class UpdateReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        when (intent.action) {
-            // The old app was closed to install the new one: a way back in.
-            Intent.ACTION_MY_PACKAGE_REPLACED -> Work.done(context, "Selects is updated", "Version ${Updates.installed(context).second}. Tap to open.", tab = null)
-            RESULT ->
-                when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                        @Suppress("DEPRECATION") val ask = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                        runCatching { context.startActivity(ask!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Updates.finished("Android could not open the installer. Try again.") }
-                    }
-                    PackageInstaller.STATUS_SUCCESS -> Updates.finished(null)
-                    PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.finished(null)
-                    PackageInstaller.STATUS_FAILURE_STORAGE -> Updates.finished("Not enough free space to update.")
-                    PackageInstaller.STATUS_FAILURE_CONFLICT,
-                    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> Updates.finished("This update does not match the installed app.")
-                    else -> Updates.finished("Android could not install the update.")
-                }
-        }
-    }
-
-    companion object {
-        const val RESULT = "app.selects.mobile.UPDATE_RESULT"
     }
 }
