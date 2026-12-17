@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -100,6 +99,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.selects.mobile.ui.design.TileCheck
+import app.selects.mobile.ui.design.withGutter
+import app.selects.mobile.ui.design.fullItem
 
 /** Instagram's feed shape. */
 private const val Feed = 4f / 5f
@@ -478,12 +479,12 @@ fun FriendBundleScreen(bundle: FriendBundle, contentPadding: PaddingValues, back
         LazyVerticalGrid(
             GridCells.Fixed(3),
             state = grid,
-            contentPadding = PaddingValues(start = Space.Gutter, end = Space.Gutter, top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding()),
+            contentPadding = inner.withGutter(),
             horizontalArrangement = Arrangement.spacedBy(Space.Grid),
             verticalArrangement = Arrangement.spacedBy(Space.Grid),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+            fullItem("head") {
                 Row(Modifier.padding(top = Space.xxs, bottom = Space.m), verticalAlignment = Alignment.CenterVertically) {
                     FaceAvatar(bundle.card?.cover ?: bundle.photos.first(), bundle.card?.face, 48.dp)
                     Column(Modifier.weight(1f).padding(start = Space.m)) {

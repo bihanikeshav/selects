@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
@@ -122,6 +121,8 @@ import app.selects.mobile.ui.design.TopBarHeight
 import app.selects.mobile.ui.design.largeTitleHeight
 import app.selects.mobile.ui.design.TileCaption
 import app.selects.mobile.ui.design.bleed
+import app.selects.mobile.ui.design.withGutter
+import app.selects.mobile.ui.design.fullItem
 
 /** Frames in a story: two to twenty. */
 private val FrameRange = 2..20
@@ -341,12 +342,12 @@ fun StoryScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             state = grid,
-            contentPadding = PaddingValues(start = Space.Gutter, end = Space.Gutter, top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding()),
+            contentPadding = inner.withGutter(),
             horizontalArrangement = Arrangement.spacedBy(Space.Related),
             verticalArrangement = Arrangement.spacedBy(Space.s),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+            fullItem("head") {
                 Column {
                     LargeTitle("${album.title} story", Modifier.bleed())
                     Text(
@@ -406,7 +407,7 @@ fun StoryScreen(
                 }
             }
             if (tripVideos.isNotEmpty())
-                item(span = { GridItemSpan(maxLineSpan) }, key = "clips") {
+                fullItem("clips") {
                     Column(Modifier.bleed()) {
                         SectionHeader("Clips", meta = "tap to add or remove", top = Space.l)
                         LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -431,7 +432,7 @@ fun StoryScreen(
                     }
                 }
             if (inTrip.isNotEmpty())
-                item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
+                fullItem("who") {
                     Column(Modifier.bleed()) {
                         SectionHeader("Who's in it", meta = "tap to add or leave out", top = Space.l)
                         LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -487,13 +488,13 @@ fun StoryScreen(
                         }
                     }
                 }
-            item(span = { GridItemSpan(maxLineSpan) }, key = "frames") {
+            fullItem("frames") {
                 SectionHeader(if (reel) "In order" else "Frames", Modifier.bleed(), meta = "tap one to change", top = Space.l)
             }
             // One slot per frame, by position: a placeholder until its pick lands, so nothing moves.
             val shown = slides
             if (shown != null && shown.isEmpty())
-                item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
+                fullItem("none") {
                     EmptyState(Icons.Outlined.Slideshow, "No frames yet", "This trip has no photos to use.", Modifier.bleed(), page = false)
                 }
             else

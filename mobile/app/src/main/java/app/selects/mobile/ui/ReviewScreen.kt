@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -61,6 +60,8 @@ import app.selects.mobile.ui.design.rememberTick
 import app.selects.mobile.ui.design.PageHead
 import app.selects.mobile.ui.design.scrolledPast
 import app.selects.mobile.ui.design.scrolledUnder
+import app.selects.mobile.ui.design.withGutter
+import app.selects.mobile.ui.design.fullItem
 
 /** The reason block under the photo: two lines and a 48dp thumb, always the same height. */
 private val ReasonBlock = 72.dp
@@ -235,12 +236,12 @@ fun RejectedScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             state = grid,
-            contentPadding = PaddingValues(start = Space.Gutter, end = Space.Gutter, top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding()),
+            contentPadding = inner.withGutter(),
             horizontalArrangement = Arrangement.spacedBy(Space.Related),
             verticalArrangement = Arrangement.spacedBy(Space.s),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+            fullItem("head") {
                 Column(Modifier.padding(bottom = Space.xs)) {
                     LargeTitle("Weak ones", Modifier.bleed())
                     PageHead(count(doomed.size, "photo"), "going to the trash. Tap the circle to keep one.", Modifier.bleed())

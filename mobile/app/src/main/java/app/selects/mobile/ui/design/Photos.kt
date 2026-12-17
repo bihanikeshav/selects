@@ -65,6 +65,9 @@ import app.selects.mobile.Photo
 import app.selects.mobile.ui.Corners
 import app.selects.mobile.ui.Space
 import app.selects.mobile.ui.Thumb
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 
 /** Carousel item widths. One per carousel, never wrap-content. */
 object CarouselWidth {
@@ -352,3 +355,6 @@ fun <T> LazyListScope.cardRows(items: List<T>, key: (T) -> Any, card: @Composabl
         }
     }
 }
+
+/** A grid item across the whole row: titles, headers and empty states. */
+fun LazyGridScope.fullItem(key: Any, content: @Composable LazyGridItemScope.() -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }, content = content)
