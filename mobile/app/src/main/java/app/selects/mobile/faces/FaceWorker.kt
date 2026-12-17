@@ -12,8 +12,9 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import app.selects.mobile.begin
 import app.selects.mobile.report
+import app.selects.mobile.Throttle
 import app.selects.mobile.Folders
-import app.selects.mobile.Heat
+import app.selects.mobile.restReporting
 import app.selects.mobile.MediaAccess
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.SmallCopy
@@ -99,7 +100,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
                 val title = "Finding people"
                 val foreground = begin(title, 0, todo.size, Faces.NOTIFICATION)
-                val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
+                val deadline = app.selects.mobile.deadline(foreground)
                 val pipeline = FacePipeline.open(context, installed) ?: return@withContext Result.success()
                 val inferExecutor = Executors.newSingleThreadExecutor(app.selects.mobile.Gentle.threads("faces-infer"))
                 val inferThread = inferExecutor.asCoroutineDispatcher()
@@ -107,7 +108,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 val started = System.nanoTime()
                 var processed = 0
                 var sinceCluster = 0
-                var lastUpdate = 0L
+                val throttle = Throttle()
                 try {
                     for (batch in todo.chunked(BATCH)) {
                         coroutineContext.ensureActive()
@@ -126,11 +127,8 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             cluster(faces, refine = false)
                             sinceCluster = 0
                         }
-                        if (System.currentTimeMillis() - lastUpdate > 700) {
-                            report(foreground, title, processed, todo.size, Faces.NOTIFICATION)
-                            lastUpdate = System.currentTimeMillis()
-                        }
-                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else title, processed, todo.size, Faces.NOTIFICATION) }
+                        throttle.every { report(foreground, title, processed, todo.size, Faces.NOTIFICATION) }
+                        restReporting(foreground, title, processed, todo.size, System.currentTimeMillis() - began, deadline, notification = Faces.NOTIFICATION)
                     }
                     val t = System.nanoTime()
                     cluster(faces, refine = true)
@@ -177,7 +175,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val ready = Channel<Prepared>(Channel.UNLIMITED)
         // Bounds decoded previews held in memory (up to 12 MB each at 2048 px).
         // While the owner is using the app: one photo at a time, low priority, with a pause.
-        val gentle = app.selects.mobile.Gentle.appVisible(applicationContext)
+        val gentle = app.selects.mobile.Gentle.appVisible()
         val permits = Semaphore(if (gentle) 1 else AHEAD)
         val decode = Dispatchers.IO.limitedParallelism(if (gentle) 1 else DECODERS)
         fun load(photo: Pending, found: List<Detection>? = null, foundLong: Int = 0) =

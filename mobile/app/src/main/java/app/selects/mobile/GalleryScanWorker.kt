@@ -44,20 +44,18 @@ class GalleryScanWorker(context: Context, params: WorkerParameters) :
                     val read =
                         entries.filter { deep || it.albumId in tracked }.map { it.uri }.toHashSet()
                     // Only photos that are new or changed need their file opened.
-                    val changed =
-                        entries.count { entry ->
-                            entry.uri in read &&
-                                previous[entry.uri].let { old ->
-                                    old == null ||
-                                        old.bytes != entry.bytes ||
-                                        old.modified != entry.modified ||
-                                        old.metadataVersion < version
-                                }
-                        }
+                    fun needsOpen(entry: MediaEntry) =
+                        entry.uri in read &&
+                            previous[entry.uri].let { old ->
+                                old == null ||
+                                    old.bytes != entry.bytes ||
+                                    old.modified != entry.modified ||
+                                    old.metadataVersion < version
+                            }
+                    val changed = entries.count(::needsOpen)
                     val metadata = Dispatchers.IO.limitedParallelism(6)
-                    val deadline =
-                        if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
-                    var lastUpdate = 0L
+                    val deadline = deadline(foreground)
+                    val throttle = Throttle()
                     var opened = 0
                     entries.chunked(256).forEach { batch ->
                         coroutineContext.ensureActive()
@@ -78,20 +76,10 @@ class GalleryScanWorker(context: Context, params: WorkerParameters) :
                                 .awaitAll()
                         }
                         store.upsertBatch(enriched, seen, version, previous)
-                        opened +=
-                            batch.count { entry ->
-                                entry.uri in read &&
-                                    previous[entry.uri].let {
-                                        it == null ||
-                                            it.bytes != entry.bytes ||
-                                            it.modified != entry.modified ||
-                                            it.metadataVersion < version
-                                    }
-                            }
-                        if (System.currentTimeMillis() - lastUpdate > 700) {
+                        opened += batch.count(::needsOpen)
+                        throttle.every {
                             store.progress("scan", title, opened, changed)
                             report(foreground, title, opened, changed)
-                            lastUpdate = System.currentTimeMillis()
                         }
                     }
                     store.finishScan(seen)

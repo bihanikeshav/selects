@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dateRange
 import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.*
@@ -410,8 +411,8 @@ class SmartGroupingTest {
 
     @Test
     fun dateRangesReadNaturally() {
-        assertEquals("16 Mar ’25", SmartGrouping.dateRange(at("2025-03-16"), at("2025-03-16", 20), utc))
-        assertEquals("28 Mar–4 Apr ’25", SmartGrouping.dateRange(at("2025-03-28"), at("2025-04-04"), utc))
-        assertEquals("30 Dec ’24–2 Jan ’25", SmartGrouping.dateRange(at("2024-12-30"), at("2025-01-02"), utc))
+        assertEquals("16 Mar ’25", dateRange(at("2025-03-16"), at("2025-03-16", 20), utc))
+        assertEquals("28 Mar–4 Apr ’25", dateRange(at("2025-03-28"), at("2025-04-04"), utc))
+        assertEquals("30 Dec ’24–2 Jan ’25", dateRange(at("2024-12-30"), at("2025-01-02"), utc))
     }
 }

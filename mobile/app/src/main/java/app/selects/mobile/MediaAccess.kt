@@ -21,14 +21,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 
 object MediaAccess {
-    fun includedSources(context: Context): Set<AlbumSource> =
-        context
-            .getSharedPreferences("gallery_filters", 0)
-            .getStringSet("included_sources", emptySet())
-            .orEmpty()
-            .mapNotNull { runCatching { AlbumSource.valueOf(it) }.getOrNull() }
-            .toSet()
-
     /** Whether [photo] is no longer in the gallery, or is in its trash. When Android does not say, it counts as gone. */
     fun isGone(context: Context, photo: Photo): Boolean {
         val uri = Uri.parse(photo.uri)

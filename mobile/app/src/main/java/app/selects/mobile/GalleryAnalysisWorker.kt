@@ -30,7 +30,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
             val deep = Work.deepRequested(applicationContext)
             val title = if (deep) "Deep cleanup: checking photos" else "Checking photos"
             val foreground = begin(title, 0, 0)
-            val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
+            val deadline = deadline(foreground)
             val tracked = Folders.tracked(applicationContext).orEmpty()
             val decode = Dispatchers.IO.limitedParallelism(4)
             PhotoStore(applicationContext).use { store ->
@@ -44,7 +44,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
                     else 0
                 val total = base + store.queuedCount()
                 var completed = base
-                var lastUpdate = 0L
+                val throttle = Throttle()
                 store.progress("analysis", title, completed, total)
                 while (true) {
                     coroutineContext.ensureActive()
@@ -65,12 +65,11 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
                         "Could not read this photo.",
                     )
                     completed += batch.size
-                    if (System.currentTimeMillis() - lastUpdate > 700) {
+                    throttle.every {
                         store.progress("analysis", title, completed, total)
                         report(foreground, title, completed, total)
-                        lastUpdate = System.currentTimeMillis()
                     }
-                    Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else title, completed, total) }
+                    restReporting(foreground, title, completed, total, System.currentTimeMillis() - began, deadline)
                 }
                 hashSameSizePhotos(store, deadline, foreground)?.let { return@withContext it }
                 store.progress("analysis", "Photos checked", completed, total, "complete")
@@ -96,7 +95,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
     /** Photos judged by a small copy of another shape are read again, with the faces in them. Once each. */
     private fun rightShapes(store: PhotoStore, shapes: Map<String, Double>) {
         if (shapes.isEmpty()) return
-        val prefs = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
+        val prefs = smallCopies()
         val before = prefs.getStringSet("righted", null).orEmpty()
         val wrong = store.wrongShapes(shapes).filter { it.second !in before }
         if (wrong.isEmpty()) return
@@ -113,7 +112,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
      */
     private suspend fun readTinyAgain(store: PhotoStore, shapes: Map<String, Double>, deadline: Long, foreground: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < 29) return true
-        val prefs = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
+        val prefs = smallCopies()
         val tries = prefs.getInt(TINY_TRIES, 0)
         if (tries >= TRIES) return true
         val failed = prefs.getStringSet(TINY_FAILED, null)
@@ -124,7 +123,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
             SmallCopy.tiny(applicationContext, photos.map { it.first to it.second }) { done ->
                 store.progress("analysis", label, done, photos.size)
                 report(foreground, label, done, photos.size)
-                Heat.rest(applicationContext, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else label, done, photos.size) }
+                restReporting(foreground, label, done, photos.size, System.currentTimeMillis() - began, deadline)
                 began = System.currentTimeMillis()
                 began <= deadline
             } ?: return false
@@ -136,6 +135,8 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         prefs.edit().putInt(TINY_TRIES, if (tiny.failed.isEmpty()) TRIES else tries + 1).putStringSet(TINY_FAILED, tiny.failed.mapTo(HashSet()) { it.second }).apply()
         return true
     }
+
+    private fun smallCopies() = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
 
     private fun analyze(photo: Photo, aspect: Double): Pair<Quality, VisualSignature>? =
         try {
@@ -160,7 +161,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         // Unredacted originals need photo-location access; redacted copies are not identical.
         if (Build.VERSION.SDK_INT >= 29 && !MediaAccess.location(applicationContext)) return null
         val candidates = store.hashCandidates()
-        var lastUpdate = 0L
+        val throttle = Throttle()
         candidates.forEachIndexed { index, photo ->
             kotlin.coroutines.coroutineContext.ensureActive()
             if (System.currentTimeMillis() > deadline) return Result.retry()
@@ -185,10 +186,9 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
             } catch (_: Exception) {
                 // Retried on the next run.
             }
-            if (System.currentTimeMillis() - lastUpdate > 700 || index == candidates.lastIndex) {
+            throttle.every(now = index == candidates.lastIndex) {
                 store.progress("analysis", "Finding exact copies", index + 1, candidates.size)
                 report(foreground, "Finding exact copies", index + 1, candidates.size)
-                lastUpdate = System.currentTimeMillis()
             }
         }
         return null

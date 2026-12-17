@@ -10,7 +10,7 @@ import app.selects.mobile.begin
 import app.selects.mobile.report
 import app.selects.mobile.Folders
 import app.selects.mobile.Gentle
-import app.selects.mobile.Heat
+import app.selects.mobile.restReporting
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.Work
 import java.io.File
@@ -96,7 +96,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
                 val title = "Reading photos"
                 val foreground = begin(title, 0, 0, Work.SMARTS_NOTIFICATION)
-                val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
+                val deadline = app.selects.mobile.deadline(foreground)
 
                 val prompts = loadPrompts(context, textInstalled)
                 val key = tagsKey.takeIf { prompts != null }
@@ -221,7 +221,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (batch.isEmpty()) break
             // While the owner is using the app, read gently: one photo at a time with a
             // pause, so scrolling and swiping keep every frame.
-            val gentle = Gentle.appVisible(context)
+            val gentle = Gentle.appVisible()
             val began = System.currentTimeMillis()
             val rows = runBatch(batch, models, pass.prompts, pass.tagsKey, pass.inferThread, pass.decodeThreads, gentle, pass.stats)
             pass.smarts.save(rows)
@@ -235,7 +235,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 report(pass.foreground, title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION)
                 pass.lastUpdate = System.currentTimeMillis()
             }
-            Heat.rest(context, System.currentTimeMillis() - began, pass.deadline) { hot -> report(pass.foreground, if (hot) Heat.WAITING else title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION) }
+            restReporting(pass.foreground, title, done, maxOf(total, done), System.currentTimeMillis() - began, pass.deadline, notification = Work.SMARTS_NOTIFICATION)
         }
         return done
     }

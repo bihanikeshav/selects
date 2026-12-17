@@ -15,7 +15,7 @@ object BorrowedPlaces {
 
     fun fill(photos: List<Photo>, gallery: List<Photo>): List<Photo> {
         if (photos.none { needs(it) }) return photos
-        val known = gallery.filter { located(it) && it.taken > 0 && AlbumSources.camera(it) }.sortedWith(compareBy<Photo> { it.taken }.thenBy { it.id })
+        val known = gallery.filter { located(it) && it.taken > 0 && AlbumSources.camera(it) }.sortedWith(Photo.BY_TIME)
         if (known.isEmpty()) return photos
         val times = LongArray(known.size) { known[it].taken }
         return photos.map { p ->

@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dot
 import app.selects.mobile.ml.LearnedTaste
 import kotlin.math.abs
 
@@ -50,7 +51,7 @@ object TasteRounds {
     fun pick(tripKey: String, cull: TripCull, count: Int = SESSION, size: Int = SIZE, seen: Set<Long> = emptySet()): List<TasteRound> {
         val signals = cull.signals
         val siblings = cull.stacks.flatMap { st -> st.photos.filter { it.id != st.pick.id } }.mapTo(HashSet()) { it.id }
-        val sorted = cull.verdicts.map { it.photo }.distinctBy { it.id }.sortedWith(Culling.ORDER)
+        val sorted = cull.verdicts.map { it.photo }.distinctBy { it.id }.sortedWith(Photo.BY_TIME)
         val model = Selection.model(sorted, signals)
         val verdictOf = cull.verdicts.associateBy { it.photo.id }
         val bestIds = cull.best.map { it.photo.id }.toHashSet()
@@ -77,7 +78,7 @@ object TasteRounds {
         fun alike(a: Int, b: Int): Boolean {
             val ea = signals[sorted[a].id]?.embedding
             val eb = signals[sorted[b].id]?.embedding
-            return if (ea != null && eb != null && ea.size == eb.size) Culling.cosine(ea, eb) >= NEAR_DUPLICATE
+            return if (ea != null && eb != null && ea.size == eb.size) dot(ea, eb) >= NEAR_DUPLICATE
             else Culling.likeness(sorted[a], sorted[b], signals[sorted[a].id], signals[sorted[b].id]) >= 0.75
         }
         val out = ArrayList<TasteRound>()

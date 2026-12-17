@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dot
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -68,18 +69,18 @@ class CullReport {
             }
             if (System.getenv("SELECTS_DIAG") != null) {
                 // Consecutive frames close in time: why they are or are not one shot.
-                val sorted = trip.photos.sortedWith(Culling.ORDER)
+                val sorted = trip.photos.sortedWith(Photo.BY_TIME)
                 sorted.zipWithNext().filter { (a, b) -> b.taken - a.taken in 0..30_000 }.forEach { (a, b) ->
                     val ea = signals[a.id]?.embedding
                     val eb = signals[b.id]?.embedding
-                    val cos = if (ea != null && eb != null) "%.3f".format(Culling.cosine(ea, eb)) else "-"
+                    val cos = if (ea != null && eb != null) "%.3f".format(dot(ea, eb)) else "-"
                     out.appendLine(
                         "  PAIR dt=${(b.taken - a.taken) / 1000}s cos=$cos hash=${Cleanup.hashDistance(a, b)} color=${Cleanup.colorError(a, b)?.let { "%.4f".format(it) }} " +
                             "aspect=${"%.2f".format(a.aspect)}/${"%.2f".format(b.aspect)} ok=${Selection.compatible(a, b, signals[a.id], signals[b.id])} ${a.name} ${b.name}"
                     )
                 }
             }
-            val stacks = Culling.stacks(trip.photos, signals, zone)
+            val stacks = Culling.stacks(trip.photos, signals)
             out.appendLine(
                 "  STACKS: ${stacks.size} holding ${stacks.sumOf { it.photos.size }} photos; sizes " +
                     stacks.groupingBy { it.photos.size }.eachCount().toSortedMap() +
@@ -106,7 +107,7 @@ class CullReport {
                         .joinToString(", ") { "${it.key} ${bestByPlace[it.key] ?: 0}/${it.value}" }
             )
             // Selection's own places (5 km clusters), the unit its per-place cap works on.
-            val sortedTrip = trip.photos.distinctBy { it.id }.sortedWith(Culling.ORDER)
+            val sortedTrip = trip.photos.distinctBy { it.id }.sortedWith(Photo.BY_TIME)
             val cluster = Selection.locations(sortedTrip, zone).let { l -> sortedTrip.indices.associate { sortedTrip[it].id to l[it] } }
             val byCluster = sortedTrip.groupingBy { cluster.getValue(it.id) }.eachCount()
             val bestByCluster = bestV.groupingBy { cluster.getValue(it.photo.id) }.eachCount()

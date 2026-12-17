@@ -1,6 +1,8 @@
 package app.selects.mobile
 
-import java.time.Instant
+import app.selects.mobile.util.dot
+import app.selects.mobile.util.distanceKm
+import app.selects.mobile.util.epochDay
 import java.time.ZoneId
 import java.util.PriorityQueue
 import kotlin.math.abs
@@ -277,7 +279,7 @@ internal object Selection {
         val hash = Cleanup.hashDistance(a, b)
         val color = Cleanup.colorError(a, b)
         if (ea != null && eb != null && ea.size == eb.size) {
-            val cos = Culling.cosine(ea, eb)
+            val cos = dot(ea, eb)
             if (cos < BURST_COSINE) return false
             val retake = a.taken > 0 && b.taken > 0 && abs(a.taken - b.taken) <= RETAKE_MS && cos >= RETAKE_COSINE && color != null && color < RETAKE_COLOR
             val fa = sa.faceList?.let { l -> l.filter { it.px >= Roles.COUNT_PX } }
@@ -449,7 +451,7 @@ internal object Selection {
                 val ep = sp?.embedding
                 val eq = sq?.embedding
                 same =
-                    if (ep != null && eq != null && ep.size == eq.size) Culling.cosine(ep, eq) >= 0.85
+                    if (ep != null && eq != null && ep.size == eq.size) dot(ep, eq) >= 0.85
                     else Culling.likeness(p, q, sp, sq) >= 0.6
             }
             if (same) {
@@ -477,7 +479,7 @@ internal object Selection {
             val lat = sorted[i].latitude ?: continue
             val lon = sorted[i].longitude ?: continue
             var c = -1
-            for (j in centers.indices) if (Culling.distanceKm(centers[j][0], centers[j][1], lat, lon) <= 5.0) { c = j; break }
+            for (j in centers.indices) if (distanceKm(centers[j][0], centers[j][1], lat, lon) <= 5.0) { c = j; break }
             if (c < 0) {
                 centers += doubleArrayOf(lat, lon)
                 c = centers.size - 1
@@ -518,7 +520,7 @@ internal object Selection {
     }
 
     fun day(p: Photo, zone: ZoneId): Long =
-        if (p.taken > 0) Instant.ofEpochMilli(p.taken).atZone(zone).toLocalDate().toEpochDay() else -1
+        if (p.taken > 0) epochDay(p.taken, zone) else -1
 
     // ---- Best of trip (section 4) -------------------------------------------------------------
 
@@ -608,49 +610,66 @@ internal object Selection {
         exempt: Set<Long> = emptySet(),
         lift: Map<Long, Double> = emptyMap(),
         technical: Set<Long> = emptySet(),
-    ): Picked {
-        val m = pool.size
-        if (m == 0) return Picked(emptySet(), emptyMap(), emptyMap(), emptyMap(), emptyMap())
-        val gi = IntArray(m) { model.index.getValue(pool[it].id) }
-        val g = DoubleArray(m) { a -> max(model.g[gi[a]], lift[pool[a].id] ?: 0.0) }
-        val moment = moments(pool, model)
-        val momentCount = (moment.maxOrNull() ?: 0) + 1
-        val forcedIdx = (0 until m).filter { pool[it].id in forced }
-        var k = max(1, (tripSize.toDouble() / strictness.bestOneIn).roundToInt())
-        k = (min(k, max(1, ceil(1.5 * momentCount).toInt())) + forcedIdx.size).coerceAtMost(m)
+    ): Picked =
+        if (pool.isEmpty()) Picked(emptySet(), emptyMap(), emptyMap(), emptyMap(), emptyMap())
+        else BestSolver(pool, model, tripSize, strictness, zone, forced, exempt, lift, technical).solve()
+
+    /** At most two picks from one moment, in every pass. */
+    private const val MOMENT_CAP = 2
+
+    /** [best] in steps: budget and caps, facets, the similarity window, seeds, greedy passes, misses. */
+    private class BestSolver(
+        private val pool: List<Photo>,
+        private val model: Model,
+        tripSize: Int,
+        strictness: Strictness,
+        zone: ZoneId,
+        forced: Set<Long>,
+        exempt: Set<Long>,
+        lift: Map<Long, Double>,
+        private val technical: Set<Long>,
+    ) {
+        private val m = pool.size
+        private val gi = IntArray(m) { model.index.getValue(pool[it].id) }
+        private val g = DoubleArray(m) { a -> max(model.g[gi[a]], lift[pool[a].id] ?: 0.0) }
+        private val moment = moments(pool, model)
+        private val forcedIdx = (0 until m).filter { pool[it].id in forced }
+        private val k = run {
+            val momentCount = (moment.maxOrNull() ?: 0) + 1
+            val budget = max(1, (tripSize.toDouble() / strictness.bestOneIn).roundToInt())
+            (min(budget, max(1, ceil(1.5 * momentCount).toInt())) + forcedIdx.size).coerceAtMost(m)
+        }
 
         // Places and days are measured over the whole trip, not just the pool.
-        val allLoc = locations(model.sorted, zone)
-        val locSize = HashMap<String, Int>()
-        allLoc.forEach { locSize.merge(it, 1, Int::plus) }
-        val daySize = HashMap<Long, Int>()
-        model.sorted.forEach { daySize.merge(day(it, zone), 1, Int::plus) }
-        val loc = Array(m) { allLoc[gi[it]] }
-        val dayOf = LongArray(m) { day(pool[it], zone) }
-        val kind = Array(m) { Roles.kind(model.role[gi[it]], model.signals[gi[it]]) }
-        val stop = stops(pool)
+        private val allLoc = locations(model.sorted, zone)
+        private val locSize = HashMap<String, Int>().also { sizes -> allLoc.forEach { sizes.merge(it, 1, Int::plus) } }
+        private val daySize = HashMap<Long, Int>().also { sizes -> model.sorted.forEach { sizes.merge(day(it, zone), 1, Int::plus) } }
+        private val loc = Array(m) { allLoc[gi[it]] }
+        private val dayOf = LongArray(m) { day(pool[it], zone) }
+        private val kind = Array(m) { Roles.kind(model.role[gi[it]], model.signals[gi[it]]) }
+        private val stop = stops(pool)
         // At most three picks from one visit to one viewpoint (two in a small Best), in every pass.
-        val stopCap = if (k >= 15) 3 else 2
-        val tripN = model.sorted.size.coerceAtLeast(1)
+        private val stopCap = if (k >= 15) 3 else 2
         // Only real places (GPS clusters) are capped; a day standing in for a place is not one.
-        val placeCapOf = HashMap<String, Int>().also { caps ->
+        private val placeCapOf = HashMap<String, Int>().also { caps ->
+            val tripN = model.sorted.size.coerceAtLeast(1)
             locSize.forEach { (l, n) -> caps[l] = if (l.startsWith("g")) placeCap(k, n.toDouble() / tripN) else Int.MAX_VALUE }
         }
-        fun placeCap(l: String) = placeCapOf[l] ?: Int.MAX_VALUE
+        private fun capOf(l: String) = placeCapOf[l] ?: Int.MAX_VALUE
 
         // Location quota (damped by size) sets the per-cell cap.
-        val weights = locSize.mapValues { it.value.toDouble().pow(0.75) }
-        val weightSum = weights.values.sum().coerceAtLeast(1e-9)
-        fun quota(l: String) = k * (weights[l] ?: 1.0) / weightSum
-        fun strictCap(l: String) = max(2, ceil(0.3 * quota(l)).toInt())
+        private val weights = locSize.mapValues { it.value.toDouble().pow(0.75) }
+        private val weightSum = weights.values.sum().coerceAtLeast(1e-9)
+        private fun quota(l: String) = k * (weights[l] ?: 1.0) / weightSum
+        private fun strictCap(l: String) = max(2, ceil(0.3 * quota(l)).toInt())
 
         // Facets: location, day, kind, location x kind, important people. Small places and days
         // and minor kinds count less, so a two-photo layover or a plate of food is not a must.
-        val facetIds = HashMap<String, Int>()
-        val facetPsi = ArrayList<Double>()
-        fun facet(key: String, psi: Double): Int = facetIds.getOrPut(key) { facetPsi += psi; facetPsi.size - 1 }
-        fun kindPsi(kd: String) = when (kd) { "food" -> 0.5; "detail", "other", "utility" -> 0.3; else -> 1.0 }
-        val facets = Array(m) { a ->
+        private val facetIds = HashMap<String, Int>()
+        private val facetPsi = ArrayList<Double>()
+        private fun facet(key: String, psi: Double): Int = facetIds.getOrPut(key) { facetPsi += psi; facetPsi.size - 1 }
+        private fun kindPsi(kd: String) = when (kd) { "food" -> 0.5; "detail", "other", "utility" -> 0.3; else -> 1.0 }
+        private val facets = Array(m) { a ->
             val i = gi[a]
             val s = model.signals[i]
             val list = ArrayList<Int>(6)
@@ -664,15 +683,16 @@ internal object Selection {
             Roles.personIds(s).filter { it !in me }.forEach { list += facet("P:$it", 0.7) }
             list.toIntArray()
         }
-        val facetSum = DoubleArray(facetPsi.size)
+        private val facetSum = DoubleArray(facetPsi.size)
 
         // Sparse similarity: a 31-photo window in time order. Fingerprints are parsed once.
-        val hashes = Array(m) { pool[it].visualHash?.toULongOrNull(16)?.toLong() }
-        val grids = Array(m) { grid(pool[it].visual) }
-        fun look(a: Int, b: Int): Double {
+        private val hashes = Array(m) { pool[it].visualHash?.toULongOrNull(16)?.toLong() }
+        private val grids = Array(m) { grid(pool[it].visual) }
+
+        private fun look(a: Int, b: Int): Double {
             val ea = model.signals[gi[a]]?.embedding
             val eb = model.signals[gi[b]]?.embedding
-            if (ea != null && eb != null && ea.size == eb.size) return Culling.cosine(ea, eb)
+            if (ea != null && eb != null && ea.size == eb.size) return dot(ea, eb)
             // Same scale as Culling.likeness without embeddings.
             var sum = 0.0
             var parts = 0
@@ -695,29 +715,32 @@ internal object Selection {
             }
             return if (parts == 0) 0.0 else sum / parts
         }
-        val nb = Array(m) { a -> IntArray(min(m, a + NEIGHBOURS + 1) - max(0, a - NEIGHBOURS)) { max(0, a - NEIGHBOURS) + it } }
-        val rows = arrayOfNulls<DoubleArray>(m)
-        for (a in 0 until m) {
-            val p = pool[a]
-            rows[a] = DoubleArray(nb[a].size) { x ->
-                val b = nb[a][x]
-                if (b == a) 1.0
-                else if (b < a) rows[b]!![a - nb[b][0]] // Symmetric: reuse b's row.
-                else {
-                    val q = pool[b]
-                    val look = look(a, b)
-                    val km = Culling.distanceKm(p, q)
-                    val place = if (km == null) 0.0 else exp(-km / 0.5)
-                    val time = if (p.taken > 0 && q.taken > 0) exp(-abs(p.taken - q.taken) / (2 * 3_600_000.0)) else 0.0
-                    0.55 * look + 0.25 * place + 0.20 * time
+
+        private val nb = Array(m) { a -> IntArray(min(m, a + NEIGHBOURS + 1) - max(0, a - NEIGHBOURS)) { max(0, a - NEIGHBOURS) + it } }
+        private val kv: Array<DoubleArray> = run {
+            val rows = arrayOfNulls<DoubleArray>(m)
+            for (a in 0 until m) {
+                val p = pool[a]
+                rows[a] = DoubleArray(nb[a].size) { x ->
+                    val b = nb[a][x]
+                    if (b == a) 1.0
+                    else if (b < a) rows[b]!![a - nb[b][0]] // Symmetric: reuse b's row.
+                    else {
+                        val q = pool[b]
+                        val look = look(a, b)
+                        val km = Culling.distanceKm(p, q)
+                        val place = if (km == null) 0.0 else exp(-km / 0.5)
+                        val time = if (p.taken > 0 && q.taken > 0) exp(-abs(p.taken - q.taken) / (2 * 3_600_000.0)) else 0.0
+                        0.55 * look + 0.25 * place + 0.20 * time
+                    }
                 }
             }
+            Array(m) { rows[it]!! }
         }
-        val kv = Array(m) { rows[it]!! }
-        val w = DoubleArray(m) { sqrt(g[it]) }
-        val cover = DoubleArray(m)
+        private val w = DoubleArray(m) { sqrt(g[it]) }
+        private val cover = DoubleArray(m)
 
-        fun gain(a: Int): Double {
+        private fun gain(a: Int): Double {
             var fl = 0.0
             val ns = nb[a]
             val ks = kv[a]
@@ -733,24 +756,28 @@ internal object Selection {
             return g[a] + L_COV * fl + L_FAC * fac
         }
 
-        val chosen = LinkedHashSet<Int>()
-        val perMoment = HashMap<Int, Int>()
-        val perCell = HashMap<String, Int>()
-        val perPlace = HashMap<String, Int>()
-        val perStop = HashMap<Int, Int>()
-        fun cell(a: Int) = "${loc[a]}|${kind[a]}"
+        private val chosen = LinkedHashSet<Int>()
+        private val perMoment = HashMap<Int, Int>()
+        private val perCell = HashMap<String, Int>()
+        private val perPlace = HashMap<String, Int>()
+        private val perStop = HashMap<Int, Int>()
+        private fun cell(a: Int) = "${loc[a]}|${kind[a]}"
+
         // The place cap holds in every pass: loosening relaxes cells, never the place.
-        fun fitsCaps(a: Int, cellCap: (String) -> Int, momentCap: Int): Boolean =
-            a !in chosen && (perMoment[moment[a]] ?: 0) < momentCap && (perCell[cell(a)] ?: 0) < cellCap(loc[a]) &&
-                (perPlace[loc[a]] ?: 0) < placeCap(loc[a]) && (perStop[stop[a]] ?: 0) < stopCap
+        private fun fitsCaps(a: Int, cellCap: (String) -> Int): Boolean =
+            a !in chosen && (perMoment[moment[a]] ?: 0) < MOMENT_CAP && (perCell[cell(a)] ?: 0) < cellCap(loc[a]) &&
+                (perPlace[loc[a]] ?: 0) < capOf(loc[a]) && (perStop[stop[a]] ?: 0) < stopCap
+
         // The pick at the same stop taken within seconds of [a], if any.
-        fun secondsRival(a: Int): Int? {
+        private fun secondsRival(a: Int): Int? {
             val t = pool[a].taken
             if (t <= 0) return null
             return chosen.firstOrNull { b -> b != a && stop[b] == stop[a] && pool[b].taken > 0 && abs(pool[b].taken - t) < SECONDS_APART_MS }
         }
-        fun fits(a: Int, cellCap: (String) -> Int, momentCap: Int): Boolean = fitsCaps(a, cellCap, momentCap) && secondsRival(a) == null
-        fun take(a: Int) {
+
+        private fun fits(a: Int, cellCap: (String) -> Int): Boolean = fitsCaps(a, cellCap) && secondsRival(a) == null
+
+        private fun take(a: Int) {
             chosen += a
             perStop.merge(stop[a], 1, Int::plus)
             perMoment.merge(moment[a], 1, Int::plus)
@@ -762,122 +789,141 @@ internal object Selection {
             for (x in ns.indices) if (ks[x] > cover[ns[x]]) cover[ns[x]] = ks[x]
         }
 
-        val sortedG = g.sorted()
-        fun quantile(q: Double) = sortedG[((sortedG.size - 1) * q).toInt()]
-        val p20 = quantile(0.2)
-        val p40 = quantile(0.4)
+        private val sortedG = g.sorted()
+        private fun quantile(q: Double) = sortedG[((sortedG.size - 1) * q).toInt()]
+        private val p20 = quantile(0.2)
+        private val p40 = quantile(0.4)
         // Objects and close-ups are rarely what a trip is remembered by: only an exceptional one
         // competes (owner feedback). Food, and photos whose kind is unclear, need to be better
         // than the trip's typical photo. Photos the owner kept skip the floors.
-        val floorOf = mapOf("detail" to quantile(0.8), "other" to quantile(0.5), "food" to quantile(0.5))
-        val exemptIdx = (0 until m).filter { pool[it].id in exempt }.toHashSet()
-        fun floor(a: Int) = if (a in exemptIdx) Double.NEGATIVE_INFINITY else floorOf[kind[a]] ?: p20
-        fun minor(a: Int) = kind[a] in floorOf
-        val byG = compareByDescending<Int> { g[it] }.thenBy { it }
+        private val floorOf = mapOf("detail" to quantile(0.8), "other" to quantile(0.5), "food" to quantile(0.5))
+        private val exemptIdx = (0 until m).filter { pool[it].id in exempt }.toHashSet()
+        private fun floor(a: Int) = if (a in exemptIdx) Double.NEGATIVE_INFINITY else floorOf[kind[a]] ?: p20
+        private fun minor(a: Int) = kind[a] in floorOf
+        private val byG = compareByDescending<Int> { g[it] }.thenBy { it }
 
-        // The owner's own Best picks come first, whatever the caps.
-        forcedIdx.forEach(::take)
+        /** Places with their members, the largest place first. */
+        private val placesBySize: List<Pair<String, List<Int>>> =
+            (0 until m).groupBy { loc[it] }.entries
+                .sortedWith(compareByDescending<Map.Entry<String, List<Int>>> { locSize[it.key] ?: 0 }.thenBy { it.key })
+                .map { it.key to it.value }
 
-        // Seeds, each through the strict constraints.
-        // 1. Every place with 15+ photos gets its best usable photo. Where the trip spent real
-        //    time it is owed a photo even when the light there was poor (owner feedback).
-        val locMembers = (0 until m).groupBy { loc[it] }
-        locMembers.entries
-            .filter { (l, _) -> (locSize[l] ?: 0) >= 15 }
-            .sortedWith(compareByDescending<Map.Entry<String, List<Int>>> { locSize[it.key] ?: 0 }.thenBy { it.key })
-            .forEach { (_, members) ->
-                if (chosen.size >= k) return@forEach
-                if (members.any { it in chosen }) return@forEach
-                members.filter { fits(it, ::strictCap, 2) && kind[it] != "utility" }
-                    .sortedWith(compareBy<Int> { if (minor(it)) 1 else 0 }.then(byG))
-                    .firstOrNull()?.let(::take)
-            }
-        // 2. The best owner photo at each place the owner appears, up to 35% of k.
-        val ownerBudget = max(1, (0.35 * k).toInt())
-        var ownerSeeds = 0
-        locMembers.entries.sortedWith(compareByDescending<Map.Entry<String, List<Int>>> { locSize[it.key] ?: 0 }.thenBy { it.key }).forEach { (_, members) ->
-            if (chosen.size >= k || ownerSeeds >= ownerBudget) return@forEach
-            if (members.any { it in chosen && kind[it] == "owner" }) return@forEach
-            members.filter { kind[it] == "owner" && g[it] >= p40 && fits(it, ::strictCap, 2) }.minWithOrNull(byG)?.let {
-                take(it)
-                ownerSeeds++
-            }
-        }
-        // 3. One group shot per day.
-        (0 until m).groupBy { dayOf[it] }.toSortedMap().forEach { (_, members) ->
-            if (chosen.size >= k) return@forEach
-            val groups = members.filter { model.role[gi[it]] == PhotoRole.GROUP || model.role[gi[it]] == PhotoRole.OWNER_GROUP }
-            if (groups.any { it in chosen }) return@forEach
-            groups.filter { g[it] >= p40 && fits(it, ::strictCap, 2) }.minWithOrNull(byG)?.let(::take)
-        }
-        // 4. One scene per place.
-        locMembers.entries.sortedWith(compareByDescending<Map.Entry<String, List<Int>>> { locSize[it.key] ?: 0 }.thenBy { it.key }).forEach { (_, members) ->
-            if (chosen.size >= k) return@forEach
-            if (members.any { it in chosen && kind[it] == "scene" }) return@forEach
-            members.filter { kind[it] == "scene" && g[it] >= p40 && fits(it, ::strictCap, 2) }.minWithOrNull(byG)?.let(::take)
+        fun solve(): Picked {
+            // The owner's own Best picks come first, whatever the caps.
+            forcedIdx.forEach(::take)
+            seeds()
+            greedy()
+            val missed = misses()
+            return Picked(
+                chosen.mapTo(LinkedHashSet()) { pool[it].id },
+                missed,
+                (0 until m).associate { pool[it].id to loc[it] },
+                (0 until m).associate { pool[it].id to moment[it] },
+                (0 until m).associate { pool[it].id to g[it] },
+                perPlace.filter { (l, n) -> n >= capOf(l) }.keys,
+            )
         }
 
-        // Lazy greedy: strict caps first; then, only if the budget is not met, relaxed cell caps
-        // (a trip that lives in one place still gets its full share). The moment and place caps
-        // never loosen: an under-filled Best is better than five picks from one spot, and the
-        // runners-up there are shown as close calls.
-        val relaxedCap = { _: String -> max(2, ceil(0.3 * k).toInt()) }
-        val passes = listOf<Pair<(String) -> Int, Int>>(::strictCap to 2, relaxedCap to 2, { _: String -> Int.MAX_VALUE } to 2)
-        for ((cellCap, momentCap) in passes) {
-            if (chosen.size >= k) break
-            val heap = PriorityQueue<Pair<Double, Int>>(compareByDescending<Pair<Double, Int>> { it.first }.thenBy { it.second })
-            for (a in 0 until m) if (g[a] >= floor(a) && fits(a, cellCap, momentCap)) heap += gain(a) to a
-            while (chosen.size < k && heap.isNotEmpty()) {
-                val (_, a) = heap.poll()
-                if (!fits(a, cellCap, momentCap)) continue
-                val fresh = gain(a)
-                val next = heap.peek()
-                if (next == null || fresh >= next.first) take(a) else heap += fresh to a
-            }
-        }
-
-        // Why each other candidate missed: the closest pick it resembles, else what stopped it.
-        val techIdx = (0 until m).filter { pool[it].id in technical }.toHashSet()
-        val missed = HashMap<Long, Miss>(m * 2)
-        for (a in 0 until m) {
-            if (a in chosen) continue
-            var rival = -1
-            var alike = 0.0
-            val ns = nb[a]
-            val ks = kv[a]
-            for (x in ns.indices) {
-                val b = ns[x]
-                // K = 0.55 look + at most 0.45: a pair below this cannot look alike enough to matter.
-                if (b == a || b !in chosen || ks[x] < 0.55 * SIMILAR_LOOK) continue
-                val l = look(a, b)
-                if (l > alike) { alike = l; rival = b }
-            }
-            val momentRival = chosen.firstOrNull { moment[it] == moment[a] }
-            val cellRival = chosen.firstOrNull { cell(it) == cell(a) }
-            missed[pool[a].id] =
-                when {
-                    rival >= 0 && alike >= SIMILAR_LOOK -> Miss(MissKind.SIMILAR, pool[rival].id)
-                    a in techIdx -> Miss(MissKind.TECHNICAL)
-                    g[a] < floor(a) -> Miss(MissKind.FLOOR, cellKind = kind[a])
-                    (perPlace[loc[a]] ?: 0) >= placeCap(loc[a]) ->
-                        Miss(MissKind.PLACE_CAP, chosen.firstOrNull { loc[it] == loc[a] }?.let { pool[it].id }, perPlace[loc[a]] ?: 0, kind[a])
-                    secondsRival(a) != null -> Miss(MissKind.SECONDS, pool[secondsRival(a)!!].id)
-                    (perStop[stop[a]] ?: 0) >= stopCap ->
-                        Miss(MissKind.STOP_CAP, chosen.firstOrNull { stop[it] == stop[a] }?.let { pool[it].id }, perStop[stop[a]] ?: 0)
-                    momentRival != null && (perMoment[moment[a]] ?: 0) >= 2 ->
-                        Miss(MissKind.MOMENT_CAP, pool[momentRival].id, perMoment[moment[a]] ?: 0)
-                    cellRival != null && (perCell[cell(a)] ?: 0) >= strictCap(loc[a]) ->
-                        Miss(MissKind.CELL_CAP, pool[cellRival].id, perCell[cell(a)] ?: 0, kind[a])
-                    else -> Miss(MissKind.BUDGET, if (rival >= 0) pool[rival].id else null)
+        /** Seeds, each through the strict constraints. */
+        private fun seeds() {
+            // 1. Every place with 15+ photos gets its best usable photo. Where the trip spent real
+            //    time it is owed a photo even when the light there was poor (owner feedback).
+            placesBySize
+                .filter { (l, _) -> (locSize[l] ?: 0) >= 15 }
+                .forEach { (_, members) ->
+                    if (chosen.size >= k) return@forEach
+                    if (members.any { it in chosen }) return@forEach
+                    members.filter { fits(it, ::strictCap) && kind[it] != "utility" }
+                        .sortedWith(compareBy<Int> { if (minor(it)) 1 else 0 }.then(byG))
+                        .firstOrNull()?.let(::take)
                 }
+            // 2. The best owner photo at each place the owner appears, up to 35% of k.
+            val ownerBudget = max(1, (0.35 * k).toInt())
+            var ownerSeeds = 0
+            placesBySize.forEach { (_, members) ->
+                if (chosen.size >= k || ownerSeeds >= ownerBudget) return@forEach
+                if (members.any { it in chosen && kind[it] == "owner" }) return@forEach
+                members.filter { kind[it] == "owner" && g[it] >= p40 && fits(it, ::strictCap) }.minWithOrNull(byG)?.let {
+                    take(it)
+                    ownerSeeds++
+                }
+            }
+            // 3. One group shot per day.
+            (0 until m).groupBy { dayOf[it] }.toSortedMap().forEach { (_, members) ->
+                if (chosen.size >= k) return@forEach
+                val groups = members.filter { model.role[gi[it]] == PhotoRole.GROUP || model.role[gi[it]] == PhotoRole.OWNER_GROUP }
+                if (groups.any { it in chosen }) return@forEach
+                groups.filter { g[it] >= p40 && fits(it, ::strictCap) }.minWithOrNull(byG)?.let(::take)
+            }
+            // 4. One scene per place.
+            placesBySize.forEach { (_, members) ->
+                if (chosen.size >= k) return@forEach
+                if (members.any { it in chosen && kind[it] == "scene" }) return@forEach
+                members.filter { kind[it] == "scene" && g[it] >= p40 && fits(it, ::strictCap) }.minWithOrNull(byG)?.let(::take)
+            }
         }
-        return Picked(
-            chosen.mapTo(LinkedHashSet()) { pool[it].id },
-            missed,
-            (0 until m).associate { pool[it].id to loc[it] },
-            (0 until m).associate { pool[it].id to moment[it] },
-            (0 until m).associate { pool[it].id to g[it] },
-            perPlace.filter { (l, n) -> n >= placeCap(l) }.keys,
-        )
+
+        /**
+         * Lazy greedy: strict caps first; then, only if the budget is not met, relaxed cell caps
+         * (a trip that lives in one place still gets its full share). The moment and place caps
+         * never loosen: an under-filled Best is better than five picks from one spot, and the
+         * runners-up there are shown as close calls.
+         */
+        private fun greedy() {
+            val relaxedCap = { _: String -> max(2, ceil(0.3 * k).toInt()) }
+            val passes = listOf<(String) -> Int>(::strictCap, relaxedCap, { Int.MAX_VALUE })
+            for (cellCap in passes) {
+                if (chosen.size >= k) break
+                val heap = PriorityQueue<Pair<Double, Int>>(compareByDescending<Pair<Double, Int>> { it.first }.thenBy { it.second })
+                for (a in 0 until m) if (g[a] >= floor(a) && fits(a, cellCap)) heap += gain(a) to a
+                while (chosen.size < k && heap.isNotEmpty()) {
+                    val (_, a) = heap.poll()
+                    if (!fits(a, cellCap)) continue
+                    val fresh = gain(a)
+                    val next = heap.peek()
+                    if (next == null || fresh >= next.first) take(a) else heap += fresh to a
+                }
+            }
+        }
+
+        /** Why each other candidate missed: the closest pick it resembles, else what stopped it. */
+        private fun misses(): HashMap<Long, Miss> {
+            val techIdx = (0 until m).filter { pool[it].id in technical }.toHashSet()
+            val missed = HashMap<Long, Miss>(m * 2)
+            for (a in 0 until m) {
+                if (a in chosen) continue
+                var rival = -1
+                var alike = 0.0
+                val ns = nb[a]
+                val ks = kv[a]
+                for (x in ns.indices) {
+                    val b = ns[x]
+                    // K = 0.55 look + at most 0.45: a pair below this cannot look alike enough to matter.
+                    if (b == a || b !in chosen || ks[x] < 0.55 * SIMILAR_LOOK) continue
+                    val l = look(a, b)
+                    if (l > alike) { alike = l; rival = b }
+                }
+                val momentRival = chosen.firstOrNull { moment[it] == moment[a] }
+                val cellRival = chosen.firstOrNull { cell(it) == cell(a) }
+                val secondsRival = secondsRival(a)
+                missed[pool[a].id] =
+                    when {
+                        rival >= 0 && alike >= SIMILAR_LOOK -> Miss(MissKind.SIMILAR, pool[rival].id)
+                        a in techIdx -> Miss(MissKind.TECHNICAL)
+                        g[a] < floor(a) -> Miss(MissKind.FLOOR, cellKind = kind[a])
+                        (perPlace[loc[a]] ?: 0) >= capOf(loc[a]) ->
+                            Miss(MissKind.PLACE_CAP, chosen.firstOrNull { loc[it] == loc[a] }?.let { pool[it].id }, perPlace[loc[a]] ?: 0, kind[a])
+                        secondsRival != null -> Miss(MissKind.SECONDS, pool[secondsRival].id)
+                        (perStop[stop[a]] ?: 0) >= stopCap ->
+                            Miss(MissKind.STOP_CAP, chosen.firstOrNull { stop[it] == stop[a] }?.let { pool[it].id }, perStop[stop[a]] ?: 0)
+                        momentRival != null && (perMoment[moment[a]] ?: 0) >= MOMENT_CAP ->
+                            Miss(MissKind.MOMENT_CAP, pool[momentRival].id, perMoment[moment[a]] ?: 0)
+                        cellRival != null && (perCell[cell(a)] ?: 0) >= strictCap(loc[a]) ->
+                            Miss(MissKind.CELL_CAP, pool[cellRival].id, perCell[cell(a)] ?: 0, kind[a])
+                        else -> Miss(MissKind.BUDGET, if (rival >= 0) pool[rival].id else null)
+                    }
+            }
+            return missed
+        }
     }
 }

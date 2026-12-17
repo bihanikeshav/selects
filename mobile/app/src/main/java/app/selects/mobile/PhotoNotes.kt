@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.localDate
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -83,7 +84,7 @@ object PhotoNotes {
         fun tag(k: String) = (tags[k] ?: 0f) >= 0.5f
         // Chats have their own pile.
         if (tag("chatshot")) return null
-        val taken = java.time.Instant.ofEpochMilli(takenMs).atZone(zone).toLocalDate()
+        val taken = localDate(takenMs, zone)
         fun at(date: LocalDate, days: Long) = date.plusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
         val latest = dates(text, taken).lastOrNull()
         fun dated(d: LocalDate) = d.format(DayMonth)

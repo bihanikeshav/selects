@@ -40,7 +40,7 @@ class CullingTest {
             assertEquals(3L, v.getValue(id).betterTake)
             assertEquals(stack, v.getValue(id).stack)
         }
-        val stacks = Culling.stacks(photos, emptyMap(), utc)
+        val stacks = Culling.stacks(photos, emptyMap())
         assertEquals(1, stacks.size)
         assertEquals(3L, stacks[stack!!].pick.id)
         assertEquals(listOf(3L, 2L, 4L, 5L, 1L), stacks[stack].photos.map { it.id })
@@ -81,7 +81,7 @@ class CullingTest {
         assertEquals(v.getValue(4).stack, v.getValue(5).stack)
         assertNotEquals(v.getValue(1).stack, v.getValue(4).stack)
         assertNull(v.getValue(6).stack)
-        val stacks = Culling.stacks(frames + background(), signals, utc)
+        val stacks = Culling.stacks(frames + background(), signals)
         assertEquals(2, stacks.size)
         for (st in stacks) assertEquals(1, st.photos.map { Roles.personIds(signals[it.id]) }.toSet().size)
     }
@@ -97,7 +97,7 @@ class CullingTest {
                 2L to PhotoSignals(embedding = TripFixture.embedding(0, 1, 0.3f)),
                 3L to PhotoSignals(embedding = TripFixture.embedding(0, 1, 0.75f)),
             )
-        val stacks = Culling.stacks(frames, signals, utc)
+        val stacks = Culling.stacks(frames, signals)
         assertEquals(1, stacks.size)
         assertEquals(setOf(1L, 2L), stacks[0].photos.map { it.id }.toSet())
     }
@@ -226,7 +226,7 @@ class CullingTest {
         assertEquals(Pile.KEPT, v.getValue(2).pile)
         assertEquals("In a burst", v.getValue(2).reason)
         assertEquals(1L, v.getValue(2).betterTake)
-        val stack = Culling.stacks(listOf(open, closed) + background(), signals, utc).single()
+        val stack = Culling.stacks(listOf(open, closed) + background(), signals).single()
         assertEquals(1L, stack.pick.id)
         assertEquals(listOf("Eyes open"), stack.why[1L])
         assertEquals(listOf("Sharpest"), stack.why[2L])

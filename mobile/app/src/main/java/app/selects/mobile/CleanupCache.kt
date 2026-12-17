@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.writeSwapped
 import android.content.Context
 import java.io.File
 import org.json.JSONArray
@@ -30,10 +31,7 @@ object CleanupCache {
             JSONObject().put("albums", encode(saved.albums)).put("deep", encode(saved.deep)).put("story", encode(saved.story))
                 .put("rawCopies", ids(saved.rawCopies)).put("oldRaws", ids(saved.oldRaws)).put("protected", ids(saved.protectedPhotos))
                 .put("untouchable", JSONArray(saved.untouchable.toList()))
-        val file = File(context.filesDir, FILE)
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(json.toString())
-        tmp.renameTo(file)
+        writeSwapped(File(context.filesDir, FILE), json.toString())
     }
 
     /** Saved results, with photos that are no longer on the phone left out. */

@@ -1,6 +1,7 @@
 package app.selects.mobile
 
-import java.time.Instant
+import app.selects.mobile.util.dot
+import app.selects.mobile.util.epochDay
 import java.time.ZoneId
 import kotlin.math.abs
 
@@ -52,7 +53,7 @@ object StoryAlternatives {
         val inStory = story.mapTo(HashSet()) { it.id } + current.id
         val others = story.filter { it.id != current.id }
         val judged = verdicts?.associateBy { it.photo.id }.orEmpty()
-        val sorted = photos.distinctBy { it.id }.sortedWith(Culling.ORDER)
+        val sorted = photos.distinctBy { it.id }.sortedWith(Photo.BY_TIME)
         fun stackOf(p: Photo): Set<Long>? = stacks.firstOrNull { s -> s.photos.any { it.id == p.id } }?.photos?.mapTo(HashSet()) { it.id }
         fun takesOf(p: Photo): Set<Long> {
             stackOf(p)?.let { return it }
@@ -66,7 +67,7 @@ object StoryAlternatives {
             val e = signals[p.id]?.embedding ?: return false
             return others.any { q ->
                 val f = signals[q.id]?.embedding
-                f != null && abs(p.taken - q.taken) <= TWIN_MS && Culling.cosine(e, f) >= TWIN && Selection.samePeople(signals[p.id], signals[q.id])
+                f != null && abs(p.taken - q.taken) <= TWIN_MS && dot(e, f) >= TWIN && Selection.samePeople(signals[p.id], signals[q.id])
             }
         }
         val place = placeOf(current)?.takeIf { it.isNotBlank() }
@@ -76,9 +77,9 @@ object StoryAlternatives {
             val km = Culling.distanceKm(current, p) ?: return false
             return km <= NEAR_KM
         }
-        val day = dayOf(current, zone)
+        val day = epochDay(current.taken, zone)
         fun tier(p: Photo): Tier? {
-            val sameDay = current.taken > 0 && p.taken > 0 && dayOf(p, zone) == day
+            val sameDay = current.taken > 0 && p.taken > 0 && epochDay(p.taken, zone) == day
             val here = samePlace(p)
             return when {
                 p.id in takes -> Tier.MOMENT
@@ -136,7 +137,7 @@ object StoryAlternatives {
 
     /** A swapped-in frame's caption, as [StoryPicker] writes them: "Day 3, Leh". */
     fun caption(p: Photo, tripStart: Long?, placeOf: (Photo) -> String?, zone: ZoneId = ZoneId.systemDefault()): String {
-        val n = if (p.taken <= 0 || tripStart == null || tripStart <= 0) 1 else (dayOf(p, zone) - Instant.ofEpochMilli(tripStart).atZone(zone).toLocalDate().toEpochDay() + 1).toInt().coerceAtLeast(1)
+        val n = if (p.taken <= 0 || tripStart == null || tripStart <= 0) 1 else (epochDay(p.taken, zone) - epochDay(tripStart, zone) + 1).toInt().coerceAtLeast(1)
         val place = placeOf(p)?.takeIf { it.isNotBlank() }
         return if (place != null) "Day $n, $place" else "Day $n"
     }
@@ -144,9 +145,7 @@ object StoryAlternatives {
     /** Every photo of the frame's day in the trip, in order: "See all from this day". */
     fun sameDay(current: Photo, photos: List<Photo>, zone: ZoneId = ZoneId.systemDefault()): List<Photo> {
         if (current.taken <= 0) return listOf(current)
-        val day = dayOf(current, zone)
-        return photos.filter { it.taken > 0 && dayOf(it, zone) == day }.sortedWith(Culling.ORDER)
+        val day = epochDay(current.taken, zone)
+        return photos.filter { it.taken > 0 && epochDay(it.taken, zone) == day }.sortedWith(Photo.BY_TIME)
     }
-
-    private fun dayOf(p: Photo, zone: ZoneId): Long = Instant.ofEpochMilli(p.taken).atZone(zone).toLocalDate().toEpochDay()
 }

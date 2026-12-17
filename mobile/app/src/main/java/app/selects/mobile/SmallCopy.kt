@@ -49,7 +49,7 @@ object SmallCopy {
         val failed = ArrayList<Pair<Long, String>>()
         var done = 0
         for (some in photos.chunked(200)) {
-            val io = Dispatchers.IO.limitedParallelism(if (Gentle.appVisible(context)) 1 else 4)
+            val io = Dispatchers.IO.limitedParallelism(if (Gentle.appVisible()) 1 else 4)
             val seen = some.map { p -> async(io) { p to runCatching { hasOnlyTiny(context, p.second.toUri()) }.getOrNull() } }.awaitAll()
             seen.forEach { (p, tiny) -> if (tiny == null) failed += p else if (tiny) found += p }
             done += some.size

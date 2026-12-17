@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -69,11 +70,7 @@ object Work {
                 SMARTS_WORK,
                 ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<app.selects.mobile.ml.SmartsWorker>()
-                    .setConstraints(
-                        androidx.work.Constraints.Builder()
-                            .setRequiresCharging(AppSettings.chargingOnly(context))
-                            .build()
-                    )
+                    .setConstraints(chargingConstraints(context))
                     .build(),
             )
     }
@@ -105,6 +102,10 @@ object Work {
         }.start()
     }
 
+    /** On the charger only, when the owner asked for that. */
+    fun chargingConstraints(context: Context): Constraints =
+        Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()
+
     fun pause(context: Context) {
         WorkManager.getInstance(context).apply {
             cancelUniqueWork(SCAN_WORK)
@@ -112,21 +113,23 @@ object Work {
             cancelUniqueWork(SMARTS_WORK)
             cancelUniqueWork(LookWorker.WORK)
         }
-        context.getSharedPreferences("tasks", 0).edit().putBoolean("paused", true).apply()
+        prefs(context).edit().putBoolean("paused", true).apply()
     }
 
-    fun paused(context: Context) = context.getSharedPreferences("tasks", 0).getBoolean("paused", false)
+    fun paused(context: Context) = prefs(context).getBoolean("paused", false)
 
     fun clearPause(context: Context) {
-        context.getSharedPreferences("tasks", 0).edit().putBoolean("paused", false).apply()
+        prefs(context).edit().putBoolean("paused", false).apply()
     }
 
     fun deepRequested(context: Context) =
-        context.getSharedPreferences("tasks", 0).getBoolean("deep", false)
+        prefs(context).getBoolean("deep", false)
 
     fun setDeepRequested(context: Context, deep: Boolean) {
-        context.getSharedPreferences("tasks", 0).edit().putBoolean("deep", deep).apply()
+        prefs(context).edit().putBoolean("deep", deep).apply()
     }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("tasks", 0)
 
     fun canNotify(context: Context) =
         Build.VERSION.SDK_INT < 33 ||

@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.UnionFind
 import kotlin.math.abs
 
 data class VisualSignature(val hash: String, val colors: String, val aspect: Double)
@@ -167,7 +168,7 @@ object Cleanup {
         // Old picker/provider URIs can alias a MediaStore original. Conservatively protect matching
         // names
         // and sizes, rather than risk suggesting a previously kept photo through a second URI.
-        val legacyKeeps = photos.filter { it.source != "gallery" && it.decision == "keep" }
+        val legacyKeeps = photos.filter { it.source != "gallery" && it.decision == "keep" }.groupBy { it.name }
         // Protected photos are shown as they are (allowedSelection keeps them safe); a legacy keep stays a keep.
         val original = if (protected.isEmpty()) emptyMap() else photos.filter { it.id in protected && it.decision != "keep" }.associateBy { it.id }
         val eligible =
@@ -177,9 +178,7 @@ object Cleanup {
                     // A protected photo is treated as kept: it can stay as a set's keeper, never go.
                     if (
                         p.id in protected ||
-                        legacyKeeps.any {
-                            it.name == p.name && (it.bytes == 0L || it.bytes == p.bytes)
-                        }
+                        legacyKeeps[p.name]?.any { it.bytes == 0L || it.bytes == p.bytes } == true
                     )
                         p.copy(decision = "keep")
                     else p
@@ -192,8 +191,34 @@ object Cleanup {
                         .thenByDescending { it.bytes }
                         .thenBy { it.id }
                 )
+        // Each pile claims its photos in turn: the order decides which pile a photo is in.
         val result = mutableListOf<CleanupGroup>()
         val assigned = mutableSetOf<Long>()
+        result += exactCopies(eligible, assigned)
+        result += similarSets(eligible, assigned, tagsOf)
+        // One moment, one set: anchors a few seconds apart that the fingerprint index kept apart.
+        val merged = mergeMoments(result.toList())
+        result.clear()
+        result.addAll(merged)
+        val keepers = result.mapNotNull { it.keeper?.id }.toSet()
+        fun open(p: Photo) = p.id !in assigned && p.id !in keepers && p.decision != "keep"
+        fun claim(group: CleanupGroup?) {
+            if (group == null) return
+            result.add(group)
+            assigned.addAll(group.candidates.map { it.id })
+        }
+        claim(blurPile(eligible, ::open, looks, tagsOf))
+        claim(blankPile(eligible, ::open))
+        claim(screenshotPile(photos, ::open, protected, now))
+        rejectedPile(eligible, ::open)?.let { result.add(it) }
+        // Groups carry the photos as they are, not the protected stand-ins made above.
+        if (original.isEmpty()) return result
+        return result.map { g -> g.copy(keeper = g.keeper?.let { original[it.id] ?: it }, candidates = g.candidates.map { original[it.id] ?: it }) }
+    }
+
+    /** Byte-identical files: the first of each set stays. */
+    private fun exactCopies(eligible: List<Photo>, assigned: MutableSet<Long>): List<CleanupGroup> {
+        val result = ArrayList<CleanupGroup>()
         eligible
             .filter { it.sha != null }
             .groupBy { it.sha }
@@ -209,6 +234,12 @@ object Cleanup {
                     assigned.addAll(extras.map { it.id })
                 }
             }
+        return result
+    }
+
+    /** Lookalikes by fingerprint: retakes (same folder, within the hour) and photos saved again elsewhere. */
+    private fun similarSets(eligible: List<Photo>, assigned: MutableSet<Long>, tagsOf: (Long) -> Map<String, Float>?): List<CleanupGroup> {
+        val result = ArrayList<CleanupGroup>()
         val index = HashIndex()
         val anchors = mutableMapOf<Long, Photo>()
         val clusters = linkedMapOf<Long, MutableList<Photo>>()
@@ -248,16 +279,14 @@ object Cleanup {
             if (resaves.isNotEmpty()) result.add(CleanupGroup(RESAVED, keeper, resaves, resaves.associate { it.id to resavedWhy(keeper, it) }))
             assigned.removeAll(unsure.map { it.id }.toSet())
         }
-        // One moment, one set: anchors a few seconds apart that the fingerprint index kept apart.
-        val merged = mergeMoments(result.toList())
-        result.clear()
-        result.addAll(merged)
-        val keepers = result.mapNotNull { it.keeper?.id }.toSet()
+        return result
+    }
+
+    /** Blurred or nearly empty camera photos. [open]: not yet in a pile, not a keeper, not kept. */
+    private fun blurPile(eligible: List<Photo>, open: (Photo) -> Boolean, looks: Map<Long, Look>, tagsOf: (Long) -> Map<String, Float>?): CleanupGroup? {
         val blur =
             eligible.filter {
-                it.id !in assigned &&
-                    it.id !in keepers &&
-                    it.decision != "keep" &&
+                open(it) &&
                     // A blurred face shows only in the measurements; a sharp subject is never blurred, however little else is there.
                     (looks[it.id]?.let { l -> LookNotes.blur(l) != null || (!l.subjectSharp && lowDetail(it)) } ?: lowDetail(it)) &&
                     // Received images (memes, forwards) are soft by nature, not camera blur.
@@ -268,53 +297,50 @@ object Cleanup {
                         else if (tags == null) (it.detail ?: 1.0) < 0.00004 else !smoothOnPurpose(it, tags)
                     }
             }
-        if (blur.isNotEmpty()) {
-            // Detail against this library's own typical photo, so the number means something.
-            val typical = typicalDetail(eligible)
-            val why = blur.associate { it.id to (looks[it.id]?.let { l -> LookNotes.blur(l) } ?: lowDetailWhy(it.detail ?: 0.0, typical)) }
-            result.add(CleanupGroup(LOW_DETAIL, null, blur, why))
-            assigned.addAll(blur.map { it.id })
-        }
-        // Frames with nothing in them: pocket and lens-cap shots, or blank white. A dark photo
-        // with anything lit in it (the moon, a stage, city lights) is a night photo, not a blank.
+        if (blur.isEmpty()) return null
+        // Detail against this library's own typical photo, so the number means something.
+        val typical = typicalDetail(eligible)
+        val why = blur.associate { it.id to (looks[it.id]?.let { l -> LookNotes.blur(l) } ?: lowDetailWhy(it.detail ?: 0.0, typical)) }
+        return CleanupGroup(LOW_DETAIL, null, blur, why)
+    }
+
+    /**
+     * Frames with nothing in them: pocket and lens-cap shots, or blank white. A dark photo
+     * with anything lit in it (the moon, a stage, city lights) is a night photo, not a blank.
+     */
+    private fun blankPile(eligible: List<Photo>, open: (Photo) -> Boolean): CleanupGroup? {
         val exposure =
             eligible.filter {
-                it.id !in assigned &&
-                    it.id !in keepers &&
-                    it.decision != "keep" &&
+                open(it) &&
                     AlbumSources.classify(it) == AlbumSource.PERSONAL &&
                     !graphic(it) &&
                     blank(it)
             }
-        if (exposure.isNotEmpty()) {
-            val why = exposure.associate { p -> p.id to if ((luminance(p)?.max() ?: 0.0) < 12.0) "Almost all black" else "Almost all white" }
-            result.add(CleanupGroup(EXPOSURE, null, exposure, why))
-            assigned.addAll(exposure.map { it.id })
-        }
-        // Screenshots need no analysis: most are useful for a few days, then forgotten.
+        if (exposure.isEmpty()) return null
+        val why = exposure.associate { p -> p.id to if ((luminance(p)?.max() ?: 0.0) < 12.0) "Almost all black" else "Almost all white" }
+        return CleanupGroup(EXPOSURE, null, exposure, why)
+    }
+
+    /** Screenshots need no analysis: most are useful for a few days, then forgotten. */
+    private fun screenshotPile(photos: List<Photo>, open: (Photo) -> Boolean, protected: Set<Long>, now: Long): CleanupGroup? {
         val screenshots =
             photos
                 .filter {
                     it.source == "gallery" &&
-                        it.id !in assigned &&
-                        it.id !in keepers &&
+                        open(it) &&
                         it.id !in protected &&
-                        it.decision != "keep" &&
                         it.taken in 1 until now - 30 * DAY &&
                         AlbumSources.classify(it) == AlbumSource.SCREENSHOTS
                 }
                 .sortedBy { it.taken }
-        if (screenshots.isNotEmpty()) {
-            val why = screenshots.associate { it.id to "Screenshot, %,d days old".format((now - it.taken) / DAY) }
-            result.add(CleanupGroup(SCREENSHOTS, null, screenshots, why))
-            assigned.addAll(screenshots.map { it.id })
-        }
-        val rejected =
-            eligible.filter { it.decision == "reject" && it.id !in assigned && it.id !in keepers }
-        if (rejected.isNotEmpty()) result.add(CleanupGroup(REJECTED, null, rejected, rejected.associate { it.id to "You marked this Reject" }))
-        // Groups carry the photos as they are, not the protected stand-ins made above.
-        if (original.isEmpty()) return result
-        return result.map { g -> g.copy(keeper = g.keeper?.let { original[it.id] ?: it }, candidates = g.candidates.map { original[it.id] ?: it }) }
+        if (screenshots.isEmpty()) return null
+        val why = screenshots.associate { it.id to "Screenshot, %,d days old".format((now - it.taken) / DAY) }
+        return CleanupGroup(SCREENSHOTS, null, screenshots, why)
+    }
+
+    private fun rejectedPile(eligible: List<Photo>, open: (Photo) -> Boolean): CleanupGroup? {
+        val rejected = eligible.filter { it.decision == "reject" && open(it) }
+        return if (rejected.isEmpty()) null else CleanupGroup(REJECTED, null, rejected, rejected.associate { it.id to "You marked this Reject" })
     }
 
     /** Two retake sets whose keepers are this close in time can be one moment (Selection's burst span). */
@@ -333,31 +359,26 @@ object Cleanup {
     fun mergeMoments(groups: List<CleanupGroup>, signals: (Long) -> PhotoSignals? = { null }): List<CleanupGroup> {
         val sets = groups.indices.filter { groups[it].kind == SIMILAR && groups[it].keeper != null }
         if (sets.size < 2) return groups
-        val parent = IntArray(groups.size) { it }
-        fun root(i: Int): Int {
-            var r = i
-            while (parent[r] != r) r = parent[r]
-            return r
-        }
+        val moments = UnionFind(groups.size)
         val byTime = sets.sortedBy { groups[it].keeper!!.taken }
         for ((n, i) in byTime.withIndex()) {
             val a = groups[i].keeper!!
             for (j in byTime.drop(n + 1)) {
                 val b = groups[j].keeper!!
                 if (b.taken - a.taken > MERGE_MS) break
-                if (sameMoment(a, b, signals)) parent[root(j)] = root(i)
+                if (sameMoment(a, b, signals)) moments.join(j, i)
             }
         }
-        val members = sets.groupBy { root(it) }
+        val members = sets.groupBy { moments.root(it) }
         val inSets = sets.toHashSet()
         val out = ArrayList<CleanupGroup>()
         for (i in groups.indices) {
-            if (i !in inSets || members[root(i)]?.size == 1) {
+            if (i !in inSets || members[moments.root(i)]?.size == 1) {
                 out += groups[i]
                 continue
             }
-            if (members.getValue(root(i)).first() != i) continue
-            val joined = members.getValue(root(i)).map { groups[it] }
+            if (members.getValue(moments.root(i)).first() != i) continue
+            val joined = members.getValue(moments.root(i)).map { groups[it] }
             val keeper =
                 joined.map { it.keeper!! }.sortedWith(
                     compareByDescending<Photo> { it.decision == "keep" }
@@ -367,7 +388,7 @@ object Cleanup {
                         .thenBy { it.taken }
                         .thenBy { it.id }
                 ).first()
-            val others = joined.flatMap { listOf(it.keeper!!) + it.candidates }.distinctBy { it.id }.filter { it.id != keeper.id }.sortedWith(compareBy<Photo> { it.taken }.thenBy { it.id })
+            val others = joined.flatMap { listOf(it.keeper!!) + it.candidates }.distinctBy { it.id }.filter { it.id != keeper.id }.sortedWith(Photo.BY_TIME)
             out += CleanupGroup(SIMILAR, keeper, others, others.associate { it.id to retakeWhy(keeper, it) })
         }
         return out
@@ -387,20 +408,15 @@ object Cleanup {
                 .filter { it.source == "gallery" && it.status == "ready" && it.id !in copies && it.decision != "reject" && AlbumSources.camera(it) }
                 .groupBy { it.albumId }
                 .values
-                .flatMap { folder -> Selection.groups(folder.sortedWith(Culling.ORDER), signals).filter { it.size >= 2 } }
+                .flatMap { folder -> Selection.groups(folder.sortedWith(Photo.BY_TIME), signals).filter { it.size >= 2 } }
         val (sets, others) = groups.partition { it.kind == SIMILAR && it.keeper != null }
         val all = (sets.map { listOf(it.keeper!!) + it.candidates } + found).map { set -> set.map { if (it.id in protected) it.copy(decision = "keep") else it } }
         // Joined by the photos they share.
-        val parent = IntArray(all.size) { it }
-        fun root(i: Int): Int {
-            var r = i
-            while (parent[r] != r) r = parent[r]
-            return r
-        }
+        val shared = UnionFind(all.size)
         val home = HashMap<Long, Int>()
-        all.forEachIndexed { i, set -> set.forEach { p -> home.put(p.id, i)?.let { parent[root(it)] = root(i) } } }
+        all.forEachIndexed { i, set -> set.forEach { p -> home.put(p.id, i)?.let { shared.join(it, i) } } }
         val joined =
-            all.indices.groupBy(::root).values.mapNotNull { members ->
+            all.indices.groupBy(shared::root).values.mapNotNull { members ->
                 val takes = members.flatMap { all[it] }.sortedByDescending { it.decision == "keep" }.distinctBy { it.id }
                 val keeper =
                     takes.sortedWith(
@@ -413,7 +429,7 @@ object Cleanup {
                             .thenBy { it.taken }
                             .thenBy { it.id }
                     ).first()
-                val rest = takes.filter { it.id != keeper.id && it.decision != "keep" }.sortedWith(Culling.ORDER)
+                val rest = takes.filter { it.id != keeper.id && it.decision != "keep" }.sortedWith(Photo.BY_TIME)
                 if (rest.isEmpty()) null else CleanupGroup(SIMILAR, keeper, rest, rest.associate { it.id to retakeWhy(keeper, it) })
             }
         // A photo in a set is judged there, next to its other takes, and not as a soft or dark one too.
