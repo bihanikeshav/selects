@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.library
 
 import app.selects.mobile.faces.ArtPeople
 import app.selects.mobile.faces.Faces
@@ -15,6 +15,7 @@ import app.selects.mobile.db.Photo
 import app.selects.mobile.cull.PeoplePicks
 import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.story.Flipbook
+import app.selects.mobile.AppSettings
 
 private data class LoadedPeople(
     val people: List<PersonCard>,

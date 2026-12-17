@@ -22,8 +22,8 @@ import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Roles
 import app.selects.mobile.cull.Verdict
-import app.selects.mobile.PersonCard
-import app.selects.mobile.TripCull
+import app.selects.mobile.library.PersonCard
+import app.selects.mobile.library.TripCull
 
 /** One person's photos from a trip, to send them: "Photos with Asha: 14". */
 data class FriendBundle(val personId: Long, val name: String, val card: PersonCard?, val photos: List<Photo>)

@@ -7,7 +7,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.JobProgress
 import app.selects.mobile.db.Photo
-import app.selects.mobile.UiState
+import app.selects.mobile.library.UiState
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

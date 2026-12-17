@@ -29,6 +29,7 @@ import app.selects.mobile.trips.GroupKind
 import app.selects.mobile.trips.SmartGroup
 import app.selects.mobile.trips.Visited
 import app.selects.mobile.trips.WorldMap
+import app.selects.mobile.library.Album
 
 /** A finger on the map: a country that is not lit yet offers to be marked, and stays marked. */
 @RunWith(RobolectricTestRunner::class)

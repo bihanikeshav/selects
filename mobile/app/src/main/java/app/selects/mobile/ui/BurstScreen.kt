@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 import app.selects.mobile.db.Photo
 import app.selects.mobile.cull.Stack
 import app.selects.mobile.cull.StackWalk

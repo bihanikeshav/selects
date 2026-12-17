@@ -18,10 +18,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 import app.selects.mobile.db.Photo
-import app.selects.mobile.TripCull
-import app.selects.mobile.UiState
+import app.selects.mobile.library.TripCull
+import app.selects.mobile.library.UiState
 import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.Carousel
 import app.selects.mobile.ui.design.CarouselWidth

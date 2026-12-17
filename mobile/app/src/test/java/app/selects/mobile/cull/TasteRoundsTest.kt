@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import app.selects.mobile.TripCull
+import app.selects.mobile.library.TripCull
 import app.selects.mobile.TripFixture
 
 @RunWith(RobolectricTestRunner::class)

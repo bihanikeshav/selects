@@ -29,8 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.IsThisAnswers
-import app.selects.mobile.IsThisPerson
+import app.selects.mobile.library.IsThisAnswers
+import app.selects.mobile.library.IsThisPerson
 import app.selects.mobile.db.Photo
 import app.selects.mobile.ui.design.ActionSummary
 import app.selects.mobile.ui.design.ButtonKind

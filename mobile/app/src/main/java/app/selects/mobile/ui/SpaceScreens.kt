@@ -124,7 +124,7 @@ private fun quality(v: Video): String =
  * originals waiting to go now that they have a smaller copy.
  */
 internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
-    space: app.selects.mobile.Space,
+    space: app.selects.mobile.library.Space,
     open: (String) -> Unit,
     askVideos: () -> Unit,
 ) {

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.library
 
 import android.net.Uri
 import android.os.Build
@@ -31,6 +31,9 @@ import app.selects.mobile.video.Video
 import app.selects.mobile.video.VideoMoments
 import app.selects.mobile.video.VideoPlace
 import app.selects.mobile.video.Videos
+import app.selects.mobile.PhotoShrinkWorker
+import app.selects.mobile.RawConvertWorker
+import app.selects.mobile.VideoShrinkWorker
 
 /**
  * Free up space: big videos, RAW files, smaller copies and the trash, and the background work that

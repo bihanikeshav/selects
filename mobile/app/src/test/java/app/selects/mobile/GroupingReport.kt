@@ -19,6 +19,7 @@ import app.selects.mobile.trips.OfflinePlaces
 import app.selects.mobile.trips.SmartGrouping
 import app.selects.mobile.trips.Visited
 import app.selects.mobile.trips.WorldMap
+import app.selects.mobile.library.Album
 
 /**
  * Prints the albums the app would make for a real library, without a device.

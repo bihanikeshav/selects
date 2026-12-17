@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.library
 
 import app.selects.mobile.ml.ChipFiles
 import app.selects.mobile.ml.ModelStore
@@ -62,6 +62,10 @@ import app.selects.mobile.video.ShrinkTo
 import app.selects.mobile.video.Video
 import app.selects.mobile.video.VideoMoments
 import app.selects.mobile.google.GoogleBatches
+import app.selects.mobile.AppSettings
+import app.selects.mobile.HomeTown
+import app.selects.mobile.LookWorker
+import app.selects.mobile.TextWorker
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application

@@ -80,6 +80,14 @@ import app.selects.mobile.google.GoogleBatches
 import app.selects.mobile.google.GoogleUi
 import app.selects.mobile.update.Release
 import app.selects.mobile.update.UpdateState
+import app.selects.mobile.library.Album
+import app.selects.mobile.library.IsThisAnswers
+import app.selects.mobile.library.IsThisPerson
+import app.selects.mobile.library.PersonCard
+import app.selects.mobile.library.Space
+import app.selects.mobile.library.StrayCard
+import app.selects.mobile.library.TripCull
+import app.selects.mobile.library.UiState
 
 /**
  * Renders the main screens with real photos to PNG files, so the design can be checked without a

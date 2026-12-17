@@ -11,7 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
-import app.selects.mobile.TripCull
+import app.selects.mobile.library.TripCull
 import app.selects.mobile.TripFixture
 
 class CoversTest {

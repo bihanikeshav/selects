@@ -15,8 +15,8 @@ import app.selects.mobile.cull.PhotoRole
 import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Verdict
-import app.selects.mobile.PersonCard
-import app.selects.mobile.TripCull
+import app.selects.mobile.library.PersonCard
+import app.selects.mobile.library.TripCull
 
 class ShareSetsTest {
     private val places = listOf("Leh", "Nubra", "Pangong", "Hanle")

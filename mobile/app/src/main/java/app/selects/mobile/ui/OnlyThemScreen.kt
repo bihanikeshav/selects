@@ -26,7 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import app.selects.mobile.util.count
-import app.selects.mobile.PersonCard
+import app.selects.mobile.library.PersonCard
 import app.selects.mobile.db.Photo
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge

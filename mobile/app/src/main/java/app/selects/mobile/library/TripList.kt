@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.library
 
 import java.time.ZoneId
 import app.selects.mobile.db.Photo
@@ -10,6 +10,7 @@ import app.selects.mobile.trips.OfflinePlaces
 import app.selects.mobile.trips.SmartGroup
 import app.selects.mobile.trips.SmartGrouping
 import app.selects.mobile.story.StoryBudget
+import app.selects.mobile.HomeTown
 
 /**
  * Groups [photos] into trips, journeys and months, named from the offline [index] (null before it

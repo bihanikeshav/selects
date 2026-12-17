@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.library
 
 import android.app.Application
 import kotlinx.coroutines.CoroutineScope
