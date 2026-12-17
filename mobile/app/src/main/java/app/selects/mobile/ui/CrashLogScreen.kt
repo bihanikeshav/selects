@@ -37,8 +37,9 @@ fun CrashLogScreen(entries: List<LastCrash.Entry>?, contentPadding: PaddingValue
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
     val copy = remember(context) {
         { label: String, text: String ->
-            runCatching { context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text)) }
-            Toast.makeText(context, "Copied.", Toast.LENGTH_SHORT).show()
+            // A long log can be too big for the clipboard.
+            val copied = runCatching { context.getSystemService(ClipboardManager::class.java)!!.setPrimaryClip(ClipData.newPlainText(label, text)) }.isSuccess
+            Toast.makeText(context, if (copied) "Copied." else "Not copied. Too long for the clipboard.", Toast.LENGTH_SHORT).show()
         }
     }
     PushedPage("Crash log", contentPadding, back) {
