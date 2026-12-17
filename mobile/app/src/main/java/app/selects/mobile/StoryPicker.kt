@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dot
 import app.selects.mobile.util.distanceKm
 import app.selects.mobile.util.epochDay
 import java.time.ZoneId
@@ -133,7 +134,7 @@ object StoryPicker {
             val twin =
                 e != null && pool.any { q ->
                     val f = signals[q.id]?.embedding
-                    f != null && kotlin.math.abs(p.taken - q.taken) <= TWIN_MS && Culling.cosine(e, f) >= TWIN &&
+                    f != null && kotlin.math.abs(p.taken - q.taken) <= TWIN_MS && dot(e, f) >= TWIN &&
                         Selection.samePeople(signals[p.id], signals[q.id])
                 }
             if (!twin) pool += p

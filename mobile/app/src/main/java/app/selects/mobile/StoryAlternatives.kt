@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dot
 import app.selects.mobile.util.epochDay
 import java.time.ZoneId
 import kotlin.math.abs
@@ -66,7 +67,7 @@ object StoryAlternatives {
             val e = signals[p.id]?.embedding ?: return false
             return others.any { q ->
                 val f = signals[q.id]?.embedding
-                f != null && abs(p.taken - q.taken) <= TWIN_MS && Culling.cosine(e, f) >= TWIN && Selection.samePeople(signals[p.id], signals[q.id])
+                f != null && abs(p.taken - q.taken) <= TWIN_MS && dot(e, f) >= TWIN && Selection.samePeople(signals[p.id], signals[q.id])
             }
         }
         val place = placeOf(current)?.takeIf { it.isNotBlank() }

@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dot
 import app.selects.mobile.util.distanceKm
 import java.time.ZoneId
 import kotlin.math.abs
@@ -494,13 +495,6 @@ object Culling {
 
     // ---- Similarity ---------------------------------------------------------------------------
 
-    internal fun cosine(a: FloatArray, b: FloatArray): Double {
-        if (a.size != b.size || a.isEmpty()) return 0.0
-        var dot = 0.0
-        for (i in a.indices) dot += a[i] * b[i]
-        return dot
-    }
-
     /**
      * The same shot taken twice: SigLIP cosine when both have embeddings, else the fingerprint
      * test Cleanup uses for similar photos (aspect within 3%, colour grid error under 0.009),
@@ -509,7 +503,7 @@ object Culling {
     internal fun sameShot(a: Photo, b: Photo, sa: PhotoSignals?, sb: PhotoSignals?): Boolean {
         val ea = sa?.embedding
         val eb = sb?.embedding
-        if (ea != null && eb != null && ea.size == eb.size) return cosine(ea, eb) >= SAME_SHOT_COSINE
+        if (ea != null && eb != null && ea.size == eb.size) return dot(ea, eb) >= SAME_SHOT_COSINE
         if (a.aspect > 0 && b.aspect > 0 && abs(a.aspect - b.aspect) / a.aspect > 0.03) return false
         val hash = Cleanup.hashDistance(a, b)
         if (hash != null && hash > 16) return false
@@ -527,7 +521,7 @@ object Culling {
         val eb = sb?.embedding
         // Unrelated SigLIP photos still score ~0.3-0.5, so only the upper half means "alike".
         if (ea != null && eb != null && ea.size == eb.size)
-            return ((cosine(ea, eb) - 0.5) / 0.5).coerceIn(0.0, 1.0)
+            return ((dot(ea, eb) - 0.5) / 0.5).coerceIn(0.0, 1.0)
         val parts = mutableListOf<Double>()
         Cleanup.hashDistance(a, b)?.let { parts += (1 - it / 32.0).coerceIn(0.0, 1.0) }
         Cleanup.colorError(a, b)?.let { parts += (1 - it / 0.05).coerceIn(0.0, 1.0) }
