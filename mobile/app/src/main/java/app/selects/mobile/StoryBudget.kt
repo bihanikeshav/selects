@@ -1,5 +1,7 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dot
+
 /**
  * "Keep the story, not every photo": for each trip, the photos that tell it (its Best and the ones
  * left to review) stay, and the others that look like one of them (extra takes, the same view
@@ -42,7 +44,7 @@ object StoryBudget {
                     if (kotlin.math.abs(p.taken - s.taken) > WITHIN_MS) return@firstOrNull false
                     val a = people(p.id)
                     val b = people(s.id)
-                    val sim = cosine(se, e)
+                    val sim = dot(se, e)
                     if (a != null && b != null) a == b && sim >= LIKE else sim >= LIKE_UNSURE
                 }?.first
             val why = HashMap<Long, String>()
@@ -58,11 +60,4 @@ object StoryBudget {
                 }
             if (extra.size < MIN) null else CleanupGroup(kind(trip.key, trip.title), null, extra.sortedBy { it.taken }, why, matched)
         }
-
-    private fun cosine(a: FloatArray, b: FloatArray): Double {
-        if (a.size != b.size) return 0.0
-        var dot = 0.0
-        for (i in a.indices) dot += a[i] * b[i]
-        return dot
-    }
 }

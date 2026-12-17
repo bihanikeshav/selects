@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dot
 import app.selects.mobile.ml.LearnedTaste
 import kotlin.math.abs
 
@@ -77,7 +78,7 @@ object TasteRounds {
         fun alike(a: Int, b: Int): Boolean {
             val ea = signals[sorted[a].id]?.embedding
             val eb = signals[sorted[b].id]?.embedding
-            return if (ea != null && eb != null && ea.size == eb.size) Culling.cosine(ea, eb) >= NEAR_DUPLICATE
+            return if (ea != null && eb != null && ea.size == eb.size) dot(ea, eb) >= NEAR_DUPLICATE
             else Culling.likeness(sorted[a], sorted[b], signals[sorted[a].id], signals[sorted[b].id]) >= 0.75
         }
         val out = ArrayList<TasteRound>()

@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dot
 import app.selects.mobile.TripFixture.HOUR
 import app.selects.mobile.TripFixture.MIN
 import app.selects.mobile.TripFixture.face
@@ -47,7 +48,7 @@ class TasteRoundsTest {
         for (r in rounds) {
             assertTrue(r.photos.size in 3..TasteRounds.SIZE)
             assertEquals(1, r.photos.map { it.id % 3 == 0L }.distinct().size)
-            for (a in r.photos) for (b in r.photos) if (a.id < b.id) assertTrue(Culling.cosine(signals.getValue(a.id).embedding!!, signals.getValue(b.id).embedding!!) < 0.9)
+            for (a in r.photos) for (b in r.photos) if (a.id < b.id) assertTrue(dot(signals.getValue(a.id).embedding!!, signals.getValue(b.id).embedding!!) < 0.9)
         }
         assertTrue("both portraits and views", rounds.map { it.photos[0].id % 3 == 0L }.distinct().size == 2)
         // The next session asks about other photos first.

@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.dot
 import app.selects.mobile.util.distanceKm
 import app.selects.mobile.util.epochDay
 import java.time.ZoneId
@@ -278,7 +279,7 @@ internal object Selection {
         val hash = Cleanup.hashDistance(a, b)
         val color = Cleanup.colorError(a, b)
         if (ea != null && eb != null && ea.size == eb.size) {
-            val cos = Culling.cosine(ea, eb)
+            val cos = dot(ea, eb)
             if (cos < BURST_COSINE) return false
             val retake = a.taken > 0 && b.taken > 0 && abs(a.taken - b.taken) <= RETAKE_MS && cos >= RETAKE_COSINE && color != null && color < RETAKE_COLOR
             val fa = sa.faceList?.let { l -> l.filter { it.px >= Roles.COUNT_PX } }
@@ -450,7 +451,7 @@ internal object Selection {
                 val ep = sp?.embedding
                 val eq = sq?.embedding
                 same =
-                    if (ep != null && eq != null && ep.size == eq.size) Culling.cosine(ep, eq) >= 0.85
+                    if (ep != null && eq != null && ep.size == eq.size) dot(ep, eq) >= 0.85
                     else Culling.likeness(p, q, sp, sq) >= 0.6
             }
             if (same) {
@@ -673,7 +674,7 @@ internal object Selection {
         fun look(a: Int, b: Int): Double {
             val ea = model.signals[gi[a]]?.embedding
             val eb = model.signals[gi[b]]?.embedding
-            if (ea != null && eb != null && ea.size == eb.size) return Culling.cosine(ea, eb)
+            if (ea != null && eb != null && ea.size == eb.size) return dot(ea, eb)
             // Same scale as Culling.likeness without embeddings.
             var sum = 0.0
             var parts = 0
