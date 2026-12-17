@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.core.net.toUri
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -86,7 +85,7 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     WORK,
                     // Photos found while a pass runs get a pass of their own after it.
                     ExistingWorkPolicy.APPEND_OR_REPLACE,
-                    OneTimeWorkRequestBuilder<LookWorker>().setConstraints(Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()).build(),
+                    OneTimeWorkRequestBuilder<LookWorker>().setConstraints(Work.chargingConstraints(context)).build(),
                 )
         }
 
