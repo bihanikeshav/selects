@@ -72,6 +72,49 @@ object StoryPicker {
         fun invited(p: Photo) = ids[p.id].orEmpty().any { it in include }
         val judged = (verdicts ?: Culling.cull(unique, signals, zone = zone)).associateBy { it.photo.id }
         val sorted = unique.sortedWith(Photo.BY_TIME)
+        val rel = relevance(sorted, signals, judged, photoRole, ::invited)
+        fun relOf(p: Photo) = rel[p.id] ?: 0.0
+        val byRel = compareByDescending<Photo> { relOf(it) }.thenBy { it.id }
+
+        val wanted = count.coerceIn(MIN, MAX)
+        val pool = buildPool(sorted, signals, judged, photoRole, { p -> ids[p.id].orEmpty().none { it in exclude } }, ::invited, byRel, wanted) ?: return emptyList()
+        val n = wanted.coerceAtMost(pool.size)
+
+        val start = tripStart ?: pool.firstOrNull { it.taken > 0 }?.taken ?: 0L
+        val startDay = epochDay(start, zone)
+        fun dayOf(p: Photo): Int =
+            if (p.taken <= 0) 1 else (epochDay(p.taken, zone) - startDay + 1).toInt().coerceAtLeast(1)
+        val labels = HashMap<Long, String?>(pool.size * 2)
+        pool.forEach { labels[it.id] = placeOf(it)?.takeIf { l -> l.isNotBlank() } }
+
+        val segments = segment(pool, labels, ::dayOf)
+        val roles = roles(pool, signals)
+        val alloc = allocate(segments, n, roles, ::relOf)
+
+        val segmentOf = HashMap<Long, Segment>()
+        val picks = assign(segments, alloc, n, roles, photoRole, signals, byRel, ::relOf, segmentOf)
+
+        ensureOwner(picks, pool, n, signals, segments, segmentOf, ::relOf)
+        ownerShare(picks, pool, photoRole, signals, segmentOf, segments, ::relOf)
+
+        val aesthetic = Culling.aestheticRanks(pool, signals)
+        val cover =
+            picks.maxWithOrNull(
+                compareBy<Photo> { (aesthetic[it.id] ?: relOf(it)) + (if (roles[it.id] == Role.VIEW) 0.05 else 0.0) - if (Selection.soft(it, signals[it.id])) 1.0 else 0.0 }
+                    .thenByDescending { it.id }
+            )
+        val ordered = listOfNotNull(cover) + picks.filter { it != cover }.sortedWith(Photo.BY_TIME)
+        return ordered.map { p -> StoryPick(p, caption(p, segmentOf[p.id], labels, dayOf(p)), roles[p.id] ?: Role.MOMENT) }
+    }
+
+    /** How much each photo belongs in a story: its score, its verdict, the owner in it, its role, people asked for. */
+    private fun relevance(
+        sorted: List<Photo>,
+        signals: Map<Long, PhotoSignals>,
+        judged: Map<Long, Verdict>,
+        photoRole: Map<Long, PhotoRole>,
+        invited: (Photo) -> Boolean,
+    ): HashMap<Long, Double> {
         val score = Culling.scores(sorted, signals)
         val rel = HashMap<Long, Double>(sorted.size * 2)
         for (p in sorted) {
@@ -91,21 +134,34 @@ object StoryPicker {
             if (invited(p)) value += 0.1
             rel[p.id] = value
         }
-        fun relOf(p: Photo) = rel[p.id] ?: 0.0
-        val byRel = compareByDescending<Photo> { relOf(it) }.thenBy { it.id }
+        return rel
+    }
 
+    /**
+     * The photos a story may hold, in trip order; null when there are none. [allowed]: no one the
+     * owner left out.
+     */
+    private fun buildPool(
+        sorted: List<Photo>,
+        signals: Map<Long, PhotoSignals>,
+        judged: Map<Long, Verdict>,
+        photoRole: Map<Long, PhotoRole>,
+        allowed: (Photo) -> Boolean,
+        invited: (Photo) -> Boolean,
+        byRel: Comparator<Photo>,
+        wanted: Int,
+    ): ArrayList<Photo>? {
         // Pool: no rejects, no graphics, no one the owner left out, no friend alone unless asked
         // for, one photo per burst.
-        val allowed = sorted.filter { p -> ids[p.id].orEmpty().none { it in exclude } }
+        val allowedPhotos = sorted.filter(allowed)
         val alive =
-            allowed
+            allowedPhotos
                 .filter { judged[it.id]?.pile != Pile.REJECTED && !Cleanup.graphic(it) && signals[it.id]?.notATripPhoto != true }
                 .filter { photoRole[it.id] != PhotoRole.FRIEND || invited(it) }
-                .ifEmpty { allowed.filter { !Cleanup.graphic(it) } }
-                .ifEmpty { allowed }
-        if (alive.isEmpty()) return emptyList()
+                .ifEmpty { allowedPhotos.filter { !Cleanup.graphic(it) } }
+                .ifEmpty { allowedPhotos }
+        if (alive.isEmpty()) return null
         val burstPicks = Culling.bursts(alive, signals).map { g -> g.sortedWith(byRel).first() }.sortedWith(Photo.BY_TIME)
-        val wanted = count.coerceIn(MIN, MAX)
         // Quality floor: only the trip's better-looking photos (top 30%, lowered only if too few)
         // can be in the story. A stretch of the trip with nothing good drops out rather than
         // giving the story a weak photo just to cover it.
@@ -140,22 +196,25 @@ object StoryPicker {
             if (!twin) pool += p
         }
         pool.sortWith(Photo.BY_TIME)
-        val n = wanted.coerceAtMost(pool.size)
+        return pool
+    }
 
-        val start = tripStart ?: pool.firstOrNull { it.taken > 0 }?.taken ?: 0L
-        val startDay = epochDay(start, zone)
-        fun dayOf(p: Photo): Int =
-            if (p.taken <= 0) 1 else (epochDay(p.taken, zone) - startDay + 1).toInt().coerceAtLeast(1)
-        val labels = HashMap<Long, String?>(pool.size * 2)
-        pool.forEach { labels[it.id] = placeOf(it)?.takeIf { l -> l.isNotBlank() } }
-
-        val segments = segment(pool, labels, ::dayOf)
-        val roles = roles(pool, signals)
-        val alloc = allocate(segments, n, roles, ::relOf)
-
+    /**
+     * Each moment's share of [alloc], filled one at a time with the photo that adds most next to
+     * what is chosen. Food and details: at most 10% of the story (while anything else is left).
+     */
+    private fun assign(
+        segments: List<Segment>,
+        alloc: IntArray,
+        n: Int,
+        roles: Map<Long, Role>,
+        photoRole: Map<Long, PhotoRole>,
+        signals: Map<Long, PhotoSignals>,
+        byRel: Comparator<Photo>,
+        relOf: (Photo) -> Double,
+        segmentOf: HashMap<Long, Segment>,
+    ): MutableList<Photo> {
         val picks = mutableListOf<Photo>()
-        val segmentOf = HashMap<Long, Segment>()
-        // Food and details: at most 10% of the story (while anything else is left).
         val minorCap = maxOf(1, (n * 0.1).toInt())
         fun minor(p: Photo) = photoRole[p.id] == PhotoRole.FOOD || photoRole[p.id] == PhotoRole.DETAIL
         var minors = 0
@@ -170,7 +229,7 @@ object StoryPicker {
                 val chosen =
                     (if (minors >= minorCap) open.filterNot(::minor).ifEmpty { open } else open)
                         .maxWithOrNull(
-                            compareBy<Photo> { mmr(it, mine, picks, roles, signals, ::relOf) }.thenByDescending { it.id }
+                            compareBy<Photo> { mmr(it, mine, picks, roles, signals, relOf) }.thenByDescending { it.id }
                         ) ?: return@repeat
                 mine += chosen
                 picks += chosen
@@ -178,27 +237,18 @@ object StoryPicker {
                 segmentOf[chosen.id] = seg
             }
         }
+        return picks
+    }
 
-        ensureOwner(picks, pool, n, signals, segments, segmentOf, ::relOf)
-        ownerShare(picks, pool, photoRole, signals, segmentOf, segments, ::relOf)
-
-        val aesthetic = Culling.aestheticRanks(pool, signals)
-        val cover =
-            picks.maxWithOrNull(
-                compareBy<Photo> { (aesthetic[it.id] ?: relOf(it)) + (if (roles[it.id] == Role.VIEW) 0.05 else 0.0) - if (Selection.soft(it, signals[it.id])) 1.0 else 0.0 }
-                    .thenByDescending { it.id }
-            )
-        val ordered = listOfNotNull(cover) + picks.filter { it != cover }.sortedWith(Photo.BY_TIME)
-        return ordered.map { p ->
-            val seg = segmentOf[p.id]
-            val place =
-                labels[p.id]
-                    ?: seg?.photos?.mapNotNull { labels[it.id] }?.groupingBy { it }?.eachCount()
-                        ?.entries?.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-                        ?.firstOrNull()?.key
-            val day = "Day ${dayOf(p)}"
-            StoryPick(p, if (place != null) "$day, $place" else day, roles[p.id] ?: Role.MOMENT)
-        }
+    /** "Day 3, Leh": the photo's place, else the place most of its moment has. */
+    private fun caption(p: Photo, seg: Segment?, labels: Map<Long, String?>, dayNumber: Int): String {
+        val place =
+            labels[p.id]
+                ?: seg?.photos?.mapNotNull { labels[it.id] }?.groupingBy { it }?.eachCount()
+                    ?.entries?.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                    ?.firstOrNull()?.key
+        val day = "Day $dayNumber"
+        return if (place != null) "$day, $place" else day
     }
 
     /**
