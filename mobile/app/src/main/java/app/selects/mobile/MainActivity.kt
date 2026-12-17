@@ -94,7 +94,7 @@ private val Tabs =
         TabItem("Clean up", Icons.Outlined.CleaningServices, Icons.Filled.CleaningServices),
     )
 
-/** Screens above the two tabs. Stored as strings so they survive rotation. */
+/** Screens above the three tabs. Stored as strings so they survive rotation. */
 private sealed interface Route {
     data class Album(val key: String) : Route
 
@@ -129,15 +129,12 @@ private sealed interface Route {
 
     data object Search : Route
 
-    data object People : Route
-
     data class Person(val id: Long) : Route
 
     /** Photos without the people who matter. */
     data object Without : Route
 
-    /** Putting names to faces; with [only], finding more of one person. */
-    /** [without]: goes through the faces that leave photos without these people unsure. */
+    /** Putting names to faces. */
     data object Who : Route
 
     data class Flipbook(val id: Long) : Route
@@ -179,7 +176,6 @@ private fun encode(route: Route) =
         Route.Everyday -> "everyday"
         Route.HomeTowns -> "hometowns"
         Route.Search -> "search"
-        Route.People -> "people"
         is Route.Person -> "person|${route.id}"
         Route.Without -> "without"
         Route.Who -> "who"
@@ -209,7 +205,8 @@ private fun decode(value: String): Route? {
         "everyday" -> Route.Everyday
         "hometowns" -> Route.HomeTowns
         "search" -> Route.Search
-        "people" -> Route.People
+        // Once a screen of its own; now only the People tab.
+        "people" -> null
         "person" -> parts[1].toLongOrNull()?.let { Route.Person(it) }
         "without" -> Route.Without
         "who" -> Route.Who
@@ -614,23 +611,6 @@ private fun SelectsApp(openTab: MutableState<String?>, model: LibraryViewModel =
                             openPerson = { push(Route.Person(it)) },
                             openPhotos = { list, index -> openPhotos(list, index) },
                         )
-                    Route.People -> {
-                        LaunchedEffect(state.people, state.galleryCount) { model.findGuesses() }
-                        PeopleScreen(
-                            state,
-                            insets,
-                            ::pop,
-                            open = { push(Route.Person(it.person.id)) },
-                            setMe = { model.setMe(it) },
-                            markArt = model::markArt,
-                            keepPeople = model::keepAsPeople,
-                            strangers = { model.markPeople(it, app.selects.mobile.faces.Person.STRANGER) },
-                            hide = model::hidePeople,
-                            openStrangerPhotos = { push(Route.CleanKind(app.selects.mobile.Cleanup.STRANGERS, false)) },
-                                openWithout = { push(Route.Without) },
-                                openWho = { push(Route.Who) },
-                        )
-                    }
                     is Route.Person -> {
                         val card = (state.people + state.hiddenPeople).firstOrNull { it.person.id == current.id }
                         if (card == null) LaunchedEffect(Unit) { pop() }

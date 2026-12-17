@@ -154,15 +154,7 @@ data class Space(
     val protectedPhotos: List<Photo> = emptyList(),
     /** Shrinking or converting right now: done of total, or null. */
     val working: Pair<Int, Int>? = null,
-) {
-    val videoSaving: Long
-        get() = bigVideos.sumOf { Videos.saving(it) }
-    val replacedSaving: Long
-        get() = replaced.sumOf { it.saved }
-    /** Originals whose copy is the whole thing (shrunk, or a JPEG of a RAW): the easy ones. */
-    val replacedWhole: List<Replacements.Done>
-        get() = replaced.filter { !it.isCut }
-}
+)
 
 data class UiState(
     val loaded: Boolean = false,
@@ -1273,8 +1265,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             list.firstOrNull { it.status == "running" } ?: list.maxByOrNull { it.done }
         }
 
-    /** People found so far, biggest first, each with a face to show. Cheap: one small database. */
     /**
+     * People found so far, biggest first, each with a face to show. Cheap: one small database.
      * Reads the face list. Needs only the cover photos, so it works before the whole library has
      * loaded. The statue suggestions are slower and follow on their own when [art] is set.
      */
@@ -1449,8 +1441,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun undoing(back: () -> Unit) = back
-
     private val skipped by lazy { app.getSharedPreferences("skipped_faces", android.content.Context.MODE_PRIVATE) }
 
     private fun answered(face: Long) = mutable.update { s -> s.copy(guesses = s.guesses?.filterNot { it.face.id == face }) }
@@ -1461,21 +1451,21 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 answered(face)
                 answer(people = true) {
                     val before = Faces.tell(app, face, person)
-                    undoing { Faces.unjoin(app, before) }
+                    return@answer { Faces.unjoin(app, before) }
                 }
             },
             no = { face, person ->
                 answered(face)
                 answer {
                     Faces.refuse(app, listOf(face), person)
-                    undoing { Faces.refuse(app, listOf(face), person, not = false) }
+                    return@answer { Faces.refuse(app, listOf(face), person, not = false) }
                 }
             },
             skip = { face ->
                 answered(face)
                 answer {
                     skipped.edit().putBoolean(face.toString(), true).apply()
-                    undoing { skipped.edit().remove(face.toString()).apply() }
+                    return@answer { skipped.edit().remove(face.toString()).apply() }
                 }
             },
             undo = {
@@ -1754,12 +1744,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             deciding.withLock { withContext(Dispatchers.IO) { store.decide(photo.id, decision) } }
             refresh(force = true)
         }
-
-    fun checkForNewPhotos() {
-        Work.clearPause(app)
-        Work.scan(app)
-        message("Checking for new photos")
-    }
 
     fun deepCleanup() {
         Work.clearPause(app)

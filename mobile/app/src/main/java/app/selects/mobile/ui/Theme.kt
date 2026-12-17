@@ -325,8 +325,6 @@ class SelectsType internal constructor() {
     /** The same role with tabular digits, for counts, sizes and progress that change in place. */
     fun numeric(style: TextStyle): TextStyle = style.copy(fontFeatureSettings = "tnum")
 
-    /** Counts and sizes next to section titles and in rows. */
-    val numericLabel = labelLarge
     /** A value that changes in place at title size (e.g. "1.2 GB"). */
     val numericTitle = numeric(titleLarge)
     /** A value that changes in place at display size. */
@@ -396,8 +394,6 @@ object Corners {
     val Tile = RoundedCornerShape(2.dp)
     /** Photo cards and carousel tiles (also collages and content panels). */
     val Card = RoundedCornerShape(16.dp)
-    /** Kept for screens not yet migrated: same as [Card]. */
-    val Panel = Card
     /** Thumbnails in rows. */
     val Thumb = RoundedCornerShape(10.dp)
     /** Bottom sheets and panels that rise from the bottom. */
@@ -415,9 +411,6 @@ object Motion {
     /** Standard easing, 250ms. */
     val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     const val StandardMs = 250
-    /** Emphasized decelerate for entering, 400ms. */
-    val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-    const val EnterMs = 400
     /** Press feedback on cards and buttons. */
     const val PressScale = 0.97f
     /** Floating bars swapping in and out (action bar, tab bar): a spring that barely overshoots. */

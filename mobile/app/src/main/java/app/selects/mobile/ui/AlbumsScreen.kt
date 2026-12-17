@@ -58,7 +58,6 @@ import app.selects.mobile.Album
 import app.selects.mobile.AppSettings
 import app.selects.mobile.GroupKind
 import app.selects.mobile.Photo
-import app.selects.mobile.TripCull
 import app.selects.mobile.UiState
 import app.selects.mobile.WorldMap
 import app.selects.mobile.ui.design.ButtonKind
@@ -366,14 +365,6 @@ fun glance(album: Album, state: UiState): Glance {
 
 /** The trip's picture: the same one on its card, its page and everywhere else, also before the photos are sorted. */
 fun coverOf(album: Album, state: UiState): Photo? = glance(album, state).picks.firstOrNull() ?: album.covers.firstOrNull()
-
-/** One line on what is left to do in a trip. */
-fun cullLine(cull: TripCull?): String? =
-    when {
-        cull == null -> null
-        cull.toReview > 0 -> "%,d to review".format(cull.toReview)
-        else -> "All reviewed"
-    }
 
 /** A trip to one place: its best photo with the name and dates on it. One size for every trip. */
 @Composable
