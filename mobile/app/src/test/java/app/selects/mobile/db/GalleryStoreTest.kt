@@ -11,7 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.gallery.AlbumSources
-import app.selects.mobile.Quality
+import app.selects.mobile.media.Quality
 import app.selects.mobile.VisualSignature
 
 @RunWith(RobolectricTestRunner::class)

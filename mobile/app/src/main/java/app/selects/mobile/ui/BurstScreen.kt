@@ -100,7 +100,7 @@ fun BurstScreen(
     val current = stack.photos[shown.coerceIn(0, stack.photos.lastIndex)]
     var keeping by remember(index) { mutableStateOf(false) }
     // The one on screen stays as it is. Keeping them all overrules an earlier reject.
-    val smaller = if (shrink == null) emptyList() else app.selects.mobile.PhotoShrink.worthwhile(stack.photos.filter { it.id != current.id }.map { it.copy(decision = "keep") })
+    val smaller = if (shrink == null) emptyList() else app.selects.mobile.media.PhotoShrink.worthwhile(stack.photos.filter { it.id != current.id }.map { it.copy(decision = "keep") })
     fun keepThemAll() {
         keeping = false
         keepAll(stack.photos)
@@ -236,7 +236,7 @@ private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.Phot
 internal fun KeepAllSheet(count: Int, takes: List<Photo>, stays: String, dismiss: () -> Unit, full: () -> Unit, smaller: () -> Unit) {
     app.selects.mobile.ui.design.GlassSheet(onDismiss = dismiss, title = "Keep all %,d?".format(count)) {
         app.selects.mobile.ui.design.SheetText(
-            "%s at full quality. The other%s can be made smaller at the same resolution. Saves about %s.\n\n".format(stays, if (count == 2) "" else "s", formatBytes(app.selects.mobile.PhotoShrink.saving(takes))) +
+            "%s at full quality. The other%s can be made smaller at the same resolution. Saves about %s.\n\n".format(stays, if (count == 2) "" else "s", formatBytes(app.selects.mobile.media.PhotoShrink.saving(takes))) +
                 "HDR brightness and motion photo clips are not copied. The originals stay until you clear them."
         )
         app.selects.mobile.ui.design.SheetButtons("Full size", full, "Make smaller", onConfirm = smaller)

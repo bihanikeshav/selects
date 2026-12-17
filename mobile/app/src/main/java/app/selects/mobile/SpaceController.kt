@@ -16,6 +16,8 @@ import app.selects.mobile.util.formatBytes
 import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.GalleryDates
 import app.selects.mobile.gallery.MediaAccess
+import app.selects.mobile.media.PhotoShrink
+import app.selects.mobile.media.Raws
 
 /**
  * Free up space: big videos, RAW files, smaller copies and the trash, and the background work that

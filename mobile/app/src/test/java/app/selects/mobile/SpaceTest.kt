@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.media.Raws
 
 class SpaceTest {
     private fun video(id: Long, w: Int, h: Int, mb: Long, seconds: Long, name: String = "VID_$id.mp4") =

@@ -1,7 +1,6 @@
 package app.selects.mobile
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
 import androidx.core.net.toUri
@@ -27,6 +26,8 @@ import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.gallery.Folders
 import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.gallery.SmallCopy
+import app.selects.mobile.media.PhotoAnalysis
+import app.selects.mobile.media.Quality
 
 /**
  * Detail, exposure and similarity signals for cleanup and album covers.
@@ -212,20 +213,5 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         private const val TINY_TRIES = "tiny_tries"
         private const val TINY_FAILED = "tiny_failed"
         private const val TRIES = 3
-    }
-}
-
-/** Reads pixels from a bounded preview. Never writes to the original. */
-internal object PhotoAnalysis {
-    fun analyze(bitmap: Bitmap): Pair<Quality, VisualSignature> {
-        val software = SmallCopy.software(bitmap)
-        try {
-            val pixels = IntArray(software.width * software.height)
-            software.getPixels(pixels, 0, software.width, 0, 0, software.width, software.height)
-            return QualityAnalyzer.analyze(software.width, software.height, pixels) to
-                VisualFingerprint.create(software.width, software.height, pixels)
-        } finally {
-            if (software !== bitmap) software.recycle()
-        }
     }
 }

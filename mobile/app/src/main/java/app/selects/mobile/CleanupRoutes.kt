@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.selects.mobile.gallery.MediaAccess
+import app.selects.mobile.media.PhotoShrink
 
 /** A Clean up pile, a Free up space page, or Google Photos. */
 @Composable

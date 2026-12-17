@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.media
 
 import org.junit.Assert.*
 import org.junit.Test

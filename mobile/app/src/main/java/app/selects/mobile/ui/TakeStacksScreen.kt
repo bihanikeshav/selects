@@ -29,7 +29,7 @@ import app.selects.mobile.util.count
 import app.selects.mobile.Cleanup
 import app.selects.mobile.CleanupGroup
 import app.selects.mobile.db.Photo
-import app.selects.mobile.PhotoShrink
+import app.selects.mobile.media.PhotoShrink
 import app.selects.mobile.PhotoSignals
 import app.selects.mobile.StackWalk
 import app.selects.mobile.StoryBudget
