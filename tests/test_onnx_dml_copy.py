@@ -80,3 +80,39 @@ def test_gpu_session_failure_is_not_retried_at_lower_level():
 
     with pytest.raises(RuntimeError):
         onnx_rt._open(FakeOrt, "m.onnx", ["DmlExecutionProvider", "CPUExecutionProvider"])
+
+
+def test_failed_directml_session_is_kept_and_remembered(tmp_path, monkeypatch):
+    model = tmp_path / "m.onnx"
+    model.write_bytes(b"x")
+
+    class Sess:
+        def __init__(self, providers):
+            self.providers = providers
+
+        def get_providers(self):
+            return self.providers
+
+        def run(self, *_):
+            if self.providers[0] == "DmlExecutionProvider":
+                raise RuntimeError("Reshape failed on DML")
+            return ["cpu result"]
+
+    def fake_build(self, cpu_only):
+        if cpu_only:
+            self._cpu_only = True
+            return Sess(["CPUExecutionProvider"])
+        return Sess(["DmlExecutionProvider", "CPUExecutionProvider"])
+
+    monkeypatch.setattr(onnx_rt._ResilientSession, "_build", fake_build)
+    monkeypatch.setattr(onnx_rt, "_DML_FAILED_SESSIONS", [])
+    s = onnx_rt._ResilientSession(str(model), ["DmlExecutionProvider", "CPUExecutionProvider"])
+    assert s.run(None, {}) == ["cpu result"]
+    # The failed DirectML session is never freed: that crashes the next DML run.
+    assert len(onnx_rt._DML_FAILED_SESSIONS) == 1
+    # A new process starts this model on CPU straight away.
+    again = onnx_rt._ResilientSession(str(model), ["DmlExecutionProvider", "CPUExecutionProvider"])
+    assert again._cpu_only
+    # A changed model file tries the GPU again.
+    model.write_bytes(b"xy")
+    assert not onnx_rt._ResilientSession(str(model), ["DmlExecutionProvider", "CPUExecutionProvider"])._cpu_only
