@@ -107,7 +107,7 @@ class TextWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                 .getOrDefault("")
                         texts.save(p.id, text)
                         if (i % 20 == 0 || i == todo.lastIndex) report(foreground, title, i + 1, todo.size, Work.TEXT_NOTIFICATION)
-                        if (i < todo.lastIndex) Heat.rest(applicationContext, System.currentTimeMillis() - began) { hot -> report(foreground, if (hot) Heat.WAITING else title, i + 1, todo.size, Work.TEXT_NOTIFICATION) }
+                        if (i < todo.lastIndex) restReporting(foreground, title, i + 1, todo.size, System.currentTimeMillis() - began, notification = Work.TEXT_NOTIFICATION)
                     }
                 }
             } finally {

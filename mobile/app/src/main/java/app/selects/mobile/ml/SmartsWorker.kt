@@ -10,7 +10,7 @@ import app.selects.mobile.begin
 import app.selects.mobile.report
 import app.selects.mobile.Folders
 import app.selects.mobile.Gentle
-import app.selects.mobile.Heat
+import app.selects.mobile.restReporting
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.Work
 import java.io.File
@@ -96,7 +96,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
                 val title = "Reading photos"
                 val foreground = begin(title, 0, 0, Work.SMARTS_NOTIFICATION)
-                val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
+                val deadline = app.selects.mobile.deadline(foreground)
 
                 val prompts = loadPrompts(context, textInstalled)
                 val key = tagsKey.takeIf { prompts != null }
@@ -235,7 +235,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 report(pass.foreground, title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION)
                 pass.lastUpdate = System.currentTimeMillis()
             }
-            Heat.rest(context, System.currentTimeMillis() - began, pass.deadline) { hot -> report(pass.foreground, if (hot) Heat.WAITING else title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION) }
+            restReporting(pass.foreground, title, done, maxOf(total, done), System.currentTimeMillis() - began, pass.deadline, notification = Work.SMARTS_NOTIFICATION)
         }
         return done
     }

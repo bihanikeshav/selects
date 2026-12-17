@@ -55,9 +55,8 @@ class GalleryScanWorker(context: Context, params: WorkerParameters) :
                                 }
                         }
                     val metadata = Dispatchers.IO.limitedParallelism(6)
-                    val deadline =
-                        if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
-                    var lastUpdate = 0L
+                    val deadline = deadline(foreground)
+                    val throttle = Throttle()
                     var opened = 0
                     entries.chunked(256).forEach { batch ->
                         coroutineContext.ensureActive()
@@ -88,10 +87,9 @@ class GalleryScanWorker(context: Context, params: WorkerParameters) :
                                             it.metadataVersion < version
                                     }
                             }
-                        if (System.currentTimeMillis() - lastUpdate > 700) {
+                        throttle.every {
                             store.progress("scan", title, opened, changed)
                             report(foreground, title, opened, changed)
-                            lastUpdate = System.currentTimeMillis()
                         }
                     }
                     store.finishScan(seen)
