@@ -48,7 +48,8 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             while (done < todo.size) {
                                 ensureActive()
                                 if (Work.paused(context)) break
-                                if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
+                                // Out of time: the rest is queued after this pass, under the charger rule as it is now.
+                                if (System.currentTimeMillis() > deadline) return@withContext Result.success().also { start(context) }
                                 // One at a time while the app is on the screen.
                                 val some = todo.subList(done, minOf(todo.size, done + if (Gentle.appVisible(context)) 1 else THREADS * 4))
                                 val began = System.currentTimeMillis()

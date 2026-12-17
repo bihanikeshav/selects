@@ -67,14 +67,15 @@ object Faces {
      * pass is kept. Waits for the charger when the owner asked for that; does nothing while paused
      * or until the face models are installed.
      */
-    fun start(context: Context) {
+    fun start(context: Context, after: Boolean = false) {
         if (Work.paused(context)) return
         // Without the models there are no faces to wait for: the rest of the photo can be measured now.
         if (!FaceModels.ready(context)) return app.selects.mobile.LookWorker.start(context)
         WorkManager.getInstance(context)
             .enqueueUniqueWork(
                 WORK,
-                ExistingWorkPolicy.KEEP,
+                // [after]: queued behind a pass that is running now.
+                if (after) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<FaceWorker>()
                     .setConstraints(charging(context))
                     .build(),
@@ -84,16 +85,21 @@ object Faces {
     /**
      * Reads only the photos whose faces have to be found again ([FaceStore.readAgain]), at once: until
      * then their faces are shown in the wrong place. They are few, so the charger is not waited for.
+     * False when there is nothing to read again, and nothing was queued.
      */
-    fun again(context: Context) {
-        if (Work.paused(context) || !FaceModels.ready(context)) return
-        if (FaceStore(context).use { it.waitingAgain() } == 0) return
+    fun again(context: Context): Boolean {
+        if (Work.paused(context) || !FaceModels.ready(context)) return false
+        if (FaceStore(context).use { it.waitingAgain() } == 0) return false
         WorkManager.getInstance(context)
-            .beginUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<FaceWorker>().setInputData(androidx.work.workDataOf(FaceWorker.AGAIN to true)).build())
+            .beginUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<FaceWorker>().setInputData(androidx.work.workDataOf(FaceWorker.AGAIN to true)).addTag(AGAIN_TAG).build())
             // Then whatever was still to be read, as usual.
             .then(OneTimeWorkRequestBuilder<FaceWorker>().setConstraints(charging(context)).build())
             .enqueue()
+        return true
     }
+
+    /** Marks a repair pass, so a change of the charger rule leaves it as it is. */
+    const val AGAIN_TAG = "faces-again"
 
     /** On the charger only, when the owner asked for that. */
     private fun charging(context: Context) = Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()
