@@ -3,7 +3,7 @@ package app.selects.mobile.db
 import android.content.ContentValues
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
-import app.selects.mobile.Look
+import app.selects.mobile.look.Look
 
 /** What was measured in one photo, and how far its horizon tilts (degrees; null without a clear one). */
 data class LookRow(val id: Long, val modified: Long, val look: Look?, val tilt: Double?, val facesRead: Boolean)

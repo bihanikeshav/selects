@@ -46,6 +46,7 @@ import app.selects.mobile.work.Jobs
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.gallery.FolderInfo
+import app.selects.mobile.look.LookNote
 
 /**
  * Renders the main screens with real photos to PNG files, so the design can be checked without a

@@ -9,6 +9,8 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.sqrt
 import app.selects.mobile.db.Photo
+import app.selects.mobile.look.Look
+import app.selects.mobile.look.LookNotes
 
 /** One face as culling sees it (from the face pipeline). Box x, y, w, h normalised 0..1, x/y top-left. */
 data class FaceSig(

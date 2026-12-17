@@ -31,6 +31,9 @@ import app.selects.mobile.db.LookStore
 import app.selects.mobile.db.LookTask
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.gallery.Folders
+import app.selects.mobile.look.FaceBoxOf
+import app.selects.mobile.look.Gray
+import app.selects.mobile.look.Looks
 
 /**
  * Measures focus, shake and exposure ([Looks]) in every tracked photo, once. Runs after the faces

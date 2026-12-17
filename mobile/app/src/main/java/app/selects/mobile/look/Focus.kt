@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.look
 
 import kotlin.math.abs
 import kotlin.math.ln

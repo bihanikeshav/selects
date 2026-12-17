@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.look
 
 import java.io.File
 import kotlin.math.abs
@@ -11,6 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.Culling
+import app.selects.mobile.FaceSig
+import app.selects.mobile.PhotoSignals
+import app.selects.mobile.Strictness
 
 class LookTest {
     /** Soft-cornered blocks of many greys: edges in every direction, like a town or a wood. */

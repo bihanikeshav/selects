@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.look
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -14,6 +14,12 @@ import app.selects.mobile.db.LookRow
 import app.selects.mobile.db.LookStore
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.PhotoStore
+import app.selects.mobile.Cleanup
+import app.selects.mobile.Culling
+import app.selects.mobile.FaceSig
+import app.selects.mobile.PhotoSignals
+import app.selects.mobile.Selection
+import app.selects.mobile.Strictness
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
