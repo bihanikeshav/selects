@@ -54,13 +54,19 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val mutable = MutableStateFlow(UiState())
     val state = mutable.asStateFlow()
     private val lock = Mutex()
+    /** Answers are written one after the other, in the order they were given. */
+    private val naming = Mutex()
+    /** Keep and Reject are written in the order they were tapped, and all of them before anything is cleared. */
+    private val deciding = Mutex()
+    /** What the helpers below share. */
+    private val core: LibraryCore = LibraryCore(app, store, mutable, viewModelScope, lock, deciding, naming, ::message) { refresh(force = it) }
+    private val sorter: TripSorter = TripSorter(core, zone)
     private val peopleLock = Mutex()
     private var catalog: List<Photo> = emptyList()
     private var groups: List<SmartGroup> = emptyList()
     private var groupsKey = 0
     private var homeKnown = true
     private var places: OfflinePlaces? = null
-    private val cullCache = mutableMapOf<String, Pair<Int, TripCull>>()
     private var pendingTrash = emptyList<Photo>()
     private var lastFull = 0L
     private var progressLoop: Job? = null
@@ -73,11 +79,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private var lastLeft = 0
     private var lastTracked: List<Photo> = emptyList()
     private var pendingReplaced: List<Replacements.Done> = emptyList()
-    private val smartsCache = HashMap<Long, PhotoSignals>()
-    /** The smarts table's (row count, latest change) when it was last read; see [refreshSmarts]. */
-    private var smartsStamp: Pair<Int, Long>? = null
-    private val smartsTried = HashSet<Long>()
-
     init {
         val work = WorkManager.getInstance(application)
         viewModelScope.launch {
@@ -302,7 +303,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     loadPeople()
                     regroupAfterUpdate()
                 }
-                val culls = withContext(Dispatchers.Default) { culls(albums) }
+                val culls = withContext(Dispatchers.Default) { sorter.culls(albums) }
                 withContext(Dispatchers.IO) {
                     runCatching {
                         TripsCache.writeGlances(app, culls.mapValues { (_, c) -> TripGlance(c.best.size, c.toReview, c.covers.take(3).map { it.id }) })
@@ -376,7 +377,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     store.photosById(ids).filter { it.uri !in held }
                 }?.let { s ->
                     val all = ((s.albums + s.deep + s.story).flatMap { it.candidates } + s.rawCopies + s.oldRaws).distinctBy { it.id }
-                    val kept = s.untouchable + favouriteIds(all) + CleanupSpared.protectedIn(CleanupSpared.read(app), all).map { it.id }
+                    val kept = s.untouchable + core.favouriteIds(all) + CleanupSpared.protectedIn(CleanupSpared.read(app), all).map { it.id }
                     val safe = kept + PhotoShrink.settled(app, all)
                     s.copy(
                         albums = withoutProtected(s.albums, safe), deep = withoutProtected(s.deep, safe), story = withoutProtected(s.story, safe),
@@ -434,14 +435,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         // Text read from screenshots, tickets and documents (by TextWorker, in the background).
         val texts = withContext(Dispatchers.IO) { runCatching { TextStore(app).use { it.all() } }.getOrDefault(emptyMap()) }
         // Never suggested: the phone's favourites, photos in a trip's Best, and "never suggest this".
-        val favourites = withContext(Dispatchers.IO) { favouriteIds(gallery) }
+        val favourites = withContext(Dispatchers.IO) { core.favouriteIds(gallery) }
         val best = mutable.value.culls.values.flatMapTo(HashSet()) { c -> c.best.map { it.photo.id } }
         val protected = favourites + best + CleanupSpared.protectedIn(spared, gallery).map { it.id }
         protectedIds = protected
         mutable.update { it.copy(storyPiles = withoutProtected(it.storyPiles, protected + settled)) }
         // What each trip's photos show and who is in them: bursts are found by it.
         val seen = HashMap<Long, PhotoSignals>().also { map -> mutable.value.culls.values.forEach { map += it.signals } }
-        val looks = withContext(Dispatchers.IO) { looksOf(gallery).mapNotNull { (id, r) -> r.look?.let { id to it } }.toMap() }
+        val looks = withContext(Dispatchers.IO) { sorter.looksOf(gallery).mapNotNull { (id, r) -> r.look?.let { id to it } }.toMap() }
         val key = (((((((gallery.hashCode() * 31 + tracked.size) * 31 + tags.size) * 31 + spared.ids.size) * 31 + texts.size) * 31 + protected.hashCode()) * 31 + seen.size) * 31 + settled.hashCode()) * 31 + looks.hashCode()
         if (key == cleanupKey) {
             mutable.update { it.copy(cleanupUpdating = false) }
@@ -561,12 +562,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 mutable.update { s -> s.copy(space = s.space.copy(videos = FrameRates.on(app, s.space.videos), bigVideos = FrameRates.on(app, s.space.bigVideos))) }
             }
         }
-
-    /** Ids of the phone's favourites (starred in the gallery) among [gallery]. */
-    private fun favouriteIds(gallery: List<Photo>): Set<Long> {
-        val starred = Raws.favourites(app)
-        return if (starred.isEmpty()) emptySet() else gallery.filter { it.uri in starred }.mapTo(HashSet()) { it.id }
-    }
 
     /** Photos that may never be suggested, as of the last Clean up run. */
     private var protectedIds: Set<Long> = emptySet()
@@ -813,165 +808,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private fun album(group: SmartGroup, names: Map<String, String>) = albumCard(group, names, zone)
 
-    /** Sorts every trip into piles. Unchanged trips reuse their last result. */
-    private fun culls(albums: List<Album>): Map<String, TripCull> {
-        val sort = SortSettings.read(app)
-        // A journey is sorted as a whole too: its Best runs across every city with the usual variety caps.
-        val trips = albums.filter { it.group.kind == GroupKind.TRIP || it.group.kind == GroupKind.JOURNEY }
-        val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
-        // Journey photos are all in its trips: read each photo once.
-        val tripPhotos = trips.filter { it.group.kind == GroupKind.TRIP }.flatMap { it.photos }
-        refreshSmarts(tripPhotos + trips.flatMap { it.group.onTheWay })
-        val meId = runCatching { Faces.me(app)?.person?.id }.getOrNull()
-        // Faces, once found, replace the tag-based guess: real counts, the owner, closed eyes.
-        val faces = runCatching { Faces.faceSignals(app, tripPhotos.distinctBy { it.id }) }.getOrDefault(emptyMap())
-        val looks = looksOf(tripPhotos + trips.flatMap { it.group.onTheWay })
-        cullCache.keys.retainAll(trips.map { it.key }.toSet())
-        // The owner's learned taste, once they have taught it enough.
-        if (runCatching { TasteTeacher.outdated(app) }.getOrDefault(false)) runCatching { TasteTeacher.refit(app, tasteDecisions(), tasteFeatures()) }
-        val learned = runCatching { TasteTeacher.model(app) }.getOrNull()
-        val tasteStamp = runCatching { TasteTeacher.stamp(app) }.getOrDefault(0L)
-        return trips.associate { album ->
-            // Only the owner's own camera: photos received on WhatsApp and the like are never in a trip.
-            val photos = album.photos
-            val signals =
-                smartsFor(photos + album.group.onTheWay).toMutableMap().also { map ->
-                    photos.forEach { p ->
-                        val f = faces[p.id] ?: return@forEach
-                        map[p.id] =
-                            (map[p.id] ?: PhotoSignals()).copy(
-                                faces = f.faces,
-                                hasMe = f.hasMe,
-                                eyesClosed = f.eyesClosed,
-                                myEyesClosed = f.myEyesClosed,
-                                // Every clustered face, so bursts can compare who is in each take.
-                                people = f.boxes.mapNotNull { b -> b.personId }.distinct(),
-                                faceList = faceSigs(f.boxes, meId),
-                            )
-                    }
-                    addLooks(photos, map, looks)
-                    // A shaken photo from the way is no cover.
-                    album.group.onTheWay.forEach { p -> looks[p.id]?.look?.let { look -> map[p.id] = (map[p.id] ?: PhotoSignals()).copy(look = look, subjectSharp = look.subjectSharp) } }
-                }
-            val ids = photos.mapTo(HashSet()) { it.id }
-            val tripMarks = BestMarks(marks.added.filterTo(HashSet()) { it in ids }, marks.removed.filterTo(HashSet()) { it in ids })
-            val hash = (((photos.hashCode() * 31 + album.group.onTheWay.hashCode() * 17 + sort.key) * 31 + signals.hashCode()) * 31 + tripMarks.hashCode()) * 31 + tasteStamp.hashCode()
-            val cached = cullCache[album.key]?.takeIf { it.first == hash }?.second
-            val cull =
-                cached
-                    ?: Culling.trip(photos, signals, sort.strictness, sort.blur, sort.eyes, zone, tripMarks, taste = TasteTeacher.blend(learned, photos, signals))
-                        .let { r -> TripCull.of(r.verdicts, signals, r.stacks, r.moments).copy(way = album.group.onTheWay) }
-                        .let(::levelled)
-            cullCache[album.key] = hash to cull
-            album.key to cull
-        }
-    }
-
-    /** Measures how level the leading photos are until the one in front has been measured itself. */
-    private fun levelled(cull: TripCull): TripCull {
-        val measured = HashSet<Long>()
-        var c = cull
-        while (true) {
-            val lead = c.covers.take(Covers.MEASURED)
-            if (lead.isEmpty() || lead[0].id in measured) return c
-            measured += lead.map { it.id }
-            c = c.copy(tilt = c.tilt + Levels.of(app, lead))
-        }
-    }
-
     /** Sorts photos that are in no trip, all together, by the same rules as a trip. */
-    suspend fun sortLoose(photos: List<Photo>): List<Verdict> =
-        if (photos.isEmpty()) emptyList()
-        else
-            lock.withLock {
-                withContext(Dispatchers.Default) {
-                    refreshSmarts(photos)
-                    val signals = smartsFor(photos).toMutableMap().also { addLooks(photos, it, looksOf(photos)) }
-                    val sort = SortSettings.read(app)
-                    val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
-                    val learned = runCatching { TasteTeacher.model(app) }.getOrNull()
-                    Culling.trip(photos, signals, sort.strictness, sort.blur, sort.eyes, zone, marks, TasteTeacher.blend(learned, photos, signals)).verdicts
-                }
-            }
+    suspend fun sortLoose(photos: List<Photo>): List<Verdict> = sorter.sortLoose(photos)
+
+    /** What the photo viewer says about a photo. */
+    suspend fun notes(photo: Photo): List<LookNote> = sorter.notes(photo)
 
     /** New files arrived in the gallery: read them. */
     fun readNew() {
         if (!mutable.value.scanning) Work.scan(app)
     }
 
-
-    /**
-     * Loads model results for photos not read yet, and again for rows that changed since the last
-     * look (new rows, REPLACE gap-fills, retags), found by the table's change stamp. Everything
-     * else stays cached.
-     */
-    private fun refreshSmarts(photos: List<Photo>) = refreshSmarts(photos.mapTo(LinkedHashSet()) { it.id })
-
-    private fun refreshSmarts(ids: Set<Long>) {
-        runCatching {
-            val smarts = SmartsStore(store)
-            val stamp = smarts.stamp()
-            val last = smartsStamp
-            val stale = HashSet<Long>()
-            if (last != null && stamp != last) {
-                // Rows went away (files changed): read everything again rather than keep old scores.
-                if (stamp.first < last.first) {
-                    smartsCache.clear()
-                    smartsTried.clear()
-                } else stale += smarts.changedSince(last.second - 1)
-            }
-            // Also those nobody asks for now: the stamp moves on, so this is the only time they show as changed.
-            smartsTried -= stale
-            val want = ids.filter { it !in smartsTried }
-            if (want.isNotEmpty()) {
-                val head = AesHead.load(app)
-                val taste = Taste.load(app)
-                val loaded =
-                    Smarts.signals(smarts.load(want)).mapValues { (_, s) ->
-                        val e = s.embedding
-                        val withHead = if (head == null || e == null) s else head.score(e).let { r -> s.copy(aes = r.aesthetic, comp = r.composition) }
-                        if (taste == null || e == null) withHead else withHead.copy(taste = Taste.score(taste, e))
-                    }
-                want.forEach { id -> loaded[id]?.let { smartsCache[id] = it } ?: smartsCache.remove(id) }
-                smartsTried += want
-            }
-            smartsStamp = stamp
-        }
-    }
-
-    private fun looksOf(photos: List<Photo>): Map<Long, LookRow> = runCatching { LookStore(store).load(photos.map { it.id }) }.getOrDefault(emptyMap())
-
-    /** Only whole sets: a trip measured in part would rank by which photos were reached first. */
-    private fun addLooks(photos: List<Photo>, signals: MutableMap<Long, PhotoSignals>, looks: Map<Long, LookRow>) {
-        if (photos.count { it.id in looks } < photos.size * 0.95) return
-        for (p in photos) {
-            val look = looks[p.id]?.look ?: continue
-            signals[p.id] = (signals[p.id] ?: PhotoSignals()).copy(look = look, subjectSharp = look.subjectSharp)
-        }
-    }
-
-    /** What the photo viewer says about a photo. */
-    suspend fun notes(photo: Photo): List<LookNote> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val row = LookStore(store).load(listOf(photo.id))[photo.id]
-                val me = Faces.me(app)?.person?.id
-                val faces = Faces.faceSignals(app, listOf(photo))[photo.id]
-                val smart = Smarts.signals(SmartsStore(store).load(listOf(photo.id)))[photo.id]
-                if (row == null && smart == null && faces == null) emptyList()
-                else LookNotes.of(
-                    (smart ?: PhotoSignals()).copy(faces = faces?.faces, faceList = faces?.boxes?.let { faceSigs(it, me) }),
-                    row?.look,
-                    row?.tilt,
-                )
-            }.getOrDefault(emptyList())
-        }
-
-    private fun smartsFor(photos: List<Photo>): Map<Long, PhotoSignals> {
-        val out = HashMap<Long, PhotoSignals>(photos.size * 2)
-        photos.forEach { p -> smartsCache[p.id]?.let { out[p.id] = it } }
-        return out
-    }
 
     /** The town most everyday (non-trip) photos were taken in. */
     private fun detectedHome(index: OfflinePlaces, photos: List<Photo>, groups: List<SmartGroup>): String? {
@@ -1060,7 +907,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
         if (known.isNotEmpty()) {
             val byId = known.associateBy { it.id }
-            val strangers = withContext(Dispatchers.IO) { runCatching { unprotected(Faces.strangerPhotos(app).mapNotNull(byId::get)) }.getOrDefault(emptyList()) }
+            val strangers = withContext(Dispatchers.IO) { runCatching { core.unprotected(Faces.strangerPhotos(app).mapNotNull(byId::get)) }.getOrDefault(emptyList()) }
             mutable.update { it.copy(strangerPhotos = strangers.sortedByDescending { p -> p.taken }) }
             // Ready before the page is opened.
             if (result.confirmed && result.me != null) withContext(Dispatchers.IO) { runCatching { Faces.without(app, setOf(result.me)) } }
@@ -1116,17 +963,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         withContext(Dispatchers.IO) { runCatching { Faces.savedWithout(app, chosen)?.let(::shown) }.getOrNull() }
 
     private fun shown(found: app.selects.mobile.faces.Without): Pair<List<Photo>, List<Photo>> {
-        val byId = unprotected(catalog).associateBy { it.id }
+        val byId = core.unprotected(catalog).associateBy { it.id }
         fun photos(ids: List<Long>) = ids.mapNotNull(byId::get).sortedByDescending { it.taken }
         return photos(found.sure) to photos(found.unsure)
-    }
-
-    /** [photos] without the ones the owner kept, starred or protected. */
-    private fun unprotected(photos: List<Photo>): List<Photo> {
-        val gallery = photos.filter { it.source == "gallery" && it.decision != "keep" }
-        val starred = favouriteIds(gallery)
-        val spared = CleanupSpared.read(app)
-        return gallery.filter { it.id !in starred && !spared.has(it) }
     }
 
     /** [photos] of the people in [who], best first. */
@@ -1175,8 +1014,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 .getOrDefault(emptyList())
         }
 
-    /** Answers are written one after the other, in the order they were given. */
-    private val naming = Mutex()
     private var namedSome = false
 
     /** Takes the last answer back. Only touched while [naming] is held. */
@@ -1295,7 +1132,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching { naming.withLock { Faces.regroup(app) } } }
             loadPeople(art = false)
-            cullCache.clear()
+            sorter.forget()
             refresh(force = true)
         }
 
@@ -1313,7 +1150,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching(action) }
             loadPeople(art = false)
-            cullCache.clear()
+            sorter.forget()
             refresh(force = true)
         }
 
@@ -1368,20 +1205,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 .map { it.copy(title = titles[it.tripKey].orEmpty()) }
         }
 
-    /** What the taste is learned from, per photo id: also for photos that are no longer on the phone. */
-    private fun tasteFeatures(): (Long) -> FloatArray? {
-        val culls = state.value.culls
-        val ids = LearnedTaste.readAnswers(TasteTeacher.answersFile(app)).flatMap { listOf(it.winner, it.loser) }.toSet()
-        refreshSmarts(ids)
-        return { id -> (smartsCache[id] ?: culls.signalsOf(id))?.let { s -> LearnedTaste.features(s) } }
-    }
-
-    private fun tasteDecisions(): List<LearnedTaste.Label> {
-        val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
-        val not = TasteTeacher.not(app)
-        return state.value.albums.filter { it.group.kind == GroupKind.TRIP }.flatMap { TasteRounds.decisionLabels(it.photos, marks, not) }
-    }
-
     /** Saves the answers, refits the owner's taste and re-sorts; returns what moved in and out of Best, or null when they could not be saved. */
     suspend fun teach(key: String?, answers: List<TasteAnswer>): TasteOutcome? {
         val before = state.value.culls
@@ -1392,7 +1215,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     runCatching { TasteTeacher.snapshot(app) }.mapCatching { was ->
                         if (answers.isNotEmpty()) tasteBefore = was
                         // Half saved is put back, so answering again does not count twice.
-                        runCatching { TasteTeacher.learn(app, answers, tasteDecisions()) { tasteFeatures() } }.onFailure { runCatching { TasteTeacher.restore(app, was) } }.getOrThrow()
+                        runCatching { TasteTeacher.learn(app, answers, sorter.tasteDecisions()) { sorter.tasteFeatures() } }.onFailure { runCatching { TasteTeacher.restore(app, was) } }.getOrThrow()
                     }
                 }
             }
@@ -1436,7 +1259,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     suspend fun unlike(ids: Set<Long>) = changeTaste {
         tasteBefore = TasteTeacher.snapshot(app)
         TasteTeacher.unlike(app, ids)
-        TasteTeacher.refit(app, tasteDecisions(), tasteFeatures(), forget = true)
+        TasteTeacher.refit(app, sorter.tasteDecisions(), sorter.tasteFeatures(), forget = true)
     }
 
     suspend fun clearTaste() = changeTaste {
@@ -1498,9 +1321,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             refresh(force = true)
         }
 
-    /** Keep and Reject are written in the order they were tapped, and all of them before anything is cleared. */
-    private val deciding = Mutex()
-
     /** Which of [photos] the owner kept, as of this moment: the lists on screen may be older. */
     private suspend fun keptNow(photos: List<Photo>): Set<Long> =
         deciding.withLock { withContext(Dispatchers.IO) { store.photosById(photos.map { it.id }).filter { it.decision == "keep" }.mapTo(HashSet()) { it.id } } }
@@ -1542,7 +1362,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         val groups = (if (scope == CleanupScope.DEEP) state.value.deepCleanup else state.value.albumCleanup) + state.value.storyPiles
         // Checked again now: a photo starred or marked "never suggest" since the count stays.
         val asked = groups.flatMap { it.candidates + listOfNotNull(it.keeper) }.filter { it.id in selected }.distinctBy { it.id }
-        val protected = withContext(Dispatchers.IO) { protectedIds + favouriteIds(asked) + CleanupSpared.protectedIn(CleanupSpared.read(app), asked).map { it.id } } + keptNow(asked)
+        val protected = withContext(Dispatchers.IO) { protectedIds + core.favouriteIds(asked) + CleanupSpared.protectedIn(CleanupSpared.read(app), asked).map { it.id } } + keptNow(asked)
         val batch =
             Cleanup.allowedSelection(groups, selected, protected)
                 .filter { MediaAccess.direct(Uri.parse(it.uri)) }
@@ -1580,7 +1400,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     suspend fun trashPhotosRequest(photos: List<Photo>, suggested: Boolean = false): IntentSenderRequest? {
         if (!canTrash()) return null
         val kept = keptNow(photos)
-        val going = photos.filter { it.id !in kept }.let { if (suggested) withContext(Dispatchers.IO) { unprotected(it) } else it }
+        val going = photos.filter { it.id !in kept }.let { if (suggested) withContext(Dispatchers.IO) { core.unprotected(it) } else it }
         if (going.size < photos.size) (photos.size - going.size).let { message("%,d photo%s you kept or protected stay%s".format(it, if (it == 1) "" else "s", if (it == 1) "s" else "")) }
         val batch = going.filter { MediaAccess.direct(Uri.parse(it.uri)) }.take(500)
         if (batch.isEmpty()) return null
