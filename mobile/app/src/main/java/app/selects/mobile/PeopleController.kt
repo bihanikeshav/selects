@@ -294,7 +294,8 @@ internal class PeopleController(core: LibraryCore, private val sorter: TripSorte
     /** Groups faces again, after any answer still being written. */
     private fun regroup() =
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { core.naming.withLock { Faces.regroup(app) } } }
+            // Not cancelled when the screen closes: the answers are saved, so the groups follow them.
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { runCatching { core.naming.withLock { Faces.regroup(app) } } }
             loadPeople(art = false)
             sorter.forget()
             refresh(force = true)
