@@ -3,7 +3,7 @@ package app.selects.mobile.ml
 import android.content.Context
 import android.util.Log
 import android.util.LruCache
-import app.selects.mobile.PhotoStore
+import app.selects.mobile.db.PhotoStore
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

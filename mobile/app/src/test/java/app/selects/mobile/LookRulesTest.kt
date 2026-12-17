@@ -10,6 +10,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.selects.mobile.db.LookRow
+import app.selects.mobile.db.LookStore
+import app.selects.mobile.db.Photo
+import app.selects.mobile.db.PhotoStore
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

@@ -11,6 +11,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.selects.mobile.db.Photo
+import app.selects.mobile.db.PhotoStore
 
 /**
  * Prints how each real trip is culled and which photos its story picks, without a device.

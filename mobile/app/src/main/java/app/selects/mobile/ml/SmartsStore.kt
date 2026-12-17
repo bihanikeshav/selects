@@ -3,7 +3,7 @@ package app.selects.mobile.ml
 import android.content.ContentValues
 import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
-import app.selects.mobile.PhotoStore
+import app.selects.mobile.db.PhotoStore
 import java.util.Locale
 
 /**

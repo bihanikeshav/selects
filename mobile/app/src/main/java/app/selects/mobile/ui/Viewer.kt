@@ -64,7 +64,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.LookNote
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.ButtonKind
@@ -163,7 +163,7 @@ fun Viewer(photos: List<Photo>, start: Int, back: () -> Unit, notes: suspend (Ph
     // Text read from this photo: take what matters, then the photo can go.
     val text by produceState<String?>(null, photo.id) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { app.selects.mobile.TextStore(context).use { it.text(photo.id) } }.getOrNull()?.takeIf { it.isNotBlank() }
+            runCatching { app.selects.mobile.db.TextStore(context).use { it.text(photo.id) } }.getOrNull()?.takeIf { it.isNotBlank() }
         }
     }
     val about by produceState(emptyList<LookNote>(), photo.id) {

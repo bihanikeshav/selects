@@ -65,7 +65,7 @@ import app.selects.mobile.PlaceHit
 import app.selects.mobile.nameIndex
 import app.selects.mobile.placeIndex
 import app.selects.mobile.PersonCard
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.UiState
 import app.selects.mobile.ml.PhotoSearch
 import app.selects.mobile.ml.TextSearch
@@ -504,8 +504,8 @@ private suspend fun search(
     val wordHits =
         withContext(Dispatchers.IO) {
             runCatching {
-                    val ids = app.selects.mobile.TextStore(context).use { it.search(q, 60) }
-                    if (ids.isEmpty()) emptyList() else app.selects.mobile.PhotoStore(context).use { it.photosById(ids) }.sortedByDescending { it.taken }
+                    val ids = app.selects.mobile.db.TextStore(context).use { it.search(q, 60) }
+                    if (ids.isEmpty()) emptyList() else app.selects.mobile.db.PhotoStore(context).use { it.photosById(ids) }.sortedByDescending { it.taken }
                 }
                 .getOrDefault(emptyList())
         }

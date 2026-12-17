@@ -3,6 +3,7 @@ package app.selects.mobile
 import java.time.Instant
 import java.time.ZoneId
 import app.selects.mobile.util.count
+import app.selects.mobile.db.Photo
 
 /** One album card: how [group] reads on screen, with [names] the owner gave. */
 internal fun albumCard(group: SmartGroup, names: Map<String, String>, zone: ZoneId): Album {

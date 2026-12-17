@@ -69,7 +69,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.Players
 import app.selects.mobile.Raws
 import app.selects.mobile.Replacements

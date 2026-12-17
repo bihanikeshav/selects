@@ -1,6 +1,7 @@
 package app.selects.mobile
 
 import java.time.ZoneId
+import app.selects.mobile.db.Photo
 
 /**
  * Groups [photos] into trips, journeys and months, named from the offline [index] (null before it

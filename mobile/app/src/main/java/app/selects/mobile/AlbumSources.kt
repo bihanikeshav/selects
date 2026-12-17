@@ -1,6 +1,8 @@
 package app.selects.mobile
 
 import java.util.Locale
+import app.selects.mobile.db.MediaEntry
+import app.selects.mobile.db.Photo
 
 enum class AlbumSource(val label: String) {
     PERSONAL("Camera & personal folders"),

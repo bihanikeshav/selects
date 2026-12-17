@@ -1,5 +1,7 @@
 package app.selects.mobile
 
+import app.selects.mobile.db.Photo
+
 /** Place names from the offline index, and the owner's home towns. */
 internal class PlacesHelper(core: LibraryCore) : LibraryPart(core) {
     /** The offline place index, once loaded. */

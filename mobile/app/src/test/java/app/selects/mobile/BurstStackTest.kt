@@ -10,6 +10,7 @@ import app.selects.mobile.TripFixture.start
 import app.selects.mobile.TripFixture.utc
 import org.junit.Assert.*
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 /** Samsung SEF bursts: exact stacks from the camera's burst id, with its best frame as a prior. */
 class BurstStackTest {

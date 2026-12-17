@@ -10,6 +10,7 @@ import app.selects.mobile.TripFixture.utc
 import app.selects.mobile.faces.Person
 import org.junit.Assert.*
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class ShareSetsTest {
     private val places = listOf("Leh", "Nubra", "Pangong", "Hanle")

@@ -77,7 +77,7 @@ import app.selects.mobile.ui.design.SelectsSwitch
 import java.io.File
 import app.selects.mobile.InstaFrame
 import app.selects.mobile.InstaFrames
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.Role as PickRole
 import app.selects.mobile.StoryPick
 import app.selects.mobile.StoryPicker

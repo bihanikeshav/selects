@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.selects.mobile.util.formatBytes
+import app.selects.mobile.db.Photo
 
 /** What the Google Photos page shows. */
 data class GoogleUi(

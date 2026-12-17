@@ -19,7 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.selects.mobile.Album
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.TripCull
 import app.selects.mobile.UiState
 import app.selects.mobile.ui.design.ButtonSize

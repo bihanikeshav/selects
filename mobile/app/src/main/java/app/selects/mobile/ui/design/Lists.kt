@@ -33,7 +33,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.ui.Corners
 import app.selects.mobile.ui.Selects
 import app.selects.mobile.ui.Space

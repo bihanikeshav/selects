@@ -1,6 +1,7 @@
 package app.selects.mobile
 
 import androidx.compose.runtime.MutableState
+import app.selects.mobile.db.Photo
 
 /** Screens above the three tabs. Stored as strings so they survive rotation. */
 internal sealed interface Route {

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.db
 
 import androidx.test.core.app.ApplicationProvider
 import app.selects.mobile.faces.FaceStore

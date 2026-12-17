@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.selects.mobile.db.PhotoStore
 
 /** Dumps every lookalike match on a real library. Skipped unless SELECTS_DB is set. */
 @RunWith(RobolectricTestRunner::class)

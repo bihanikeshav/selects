@@ -1,6 +1,7 @@
 package app.selects.mobile
 
 import kotlin.math.abs
+import app.selects.mobile.db.Photo
 
 /**
  * Photos without a location take it from the nearest photo in time that has one, when the owner's

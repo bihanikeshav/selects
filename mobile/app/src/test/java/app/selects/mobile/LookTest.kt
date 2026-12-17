@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class LookTest {
     /** Soft-cornered blocks of many greys: edges in every direction, like a town or a wood. */

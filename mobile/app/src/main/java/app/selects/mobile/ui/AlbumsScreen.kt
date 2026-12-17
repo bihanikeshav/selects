@@ -58,7 +58,7 @@ import app.selects.mobile.util.count
 import app.selects.mobile.Album
 import app.selects.mobile.AppSettings
 import app.selects.mobile.GroupKind
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.UiState
 import app.selects.mobile.WorldMap
 import app.selects.mobile.ui.design.ButtonKind

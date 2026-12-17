@@ -6,7 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Size
 import java.io.File
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 
 /** Times a model on real photos from the camera folder: how fast, and on which processor. */
 object SpeedTest {

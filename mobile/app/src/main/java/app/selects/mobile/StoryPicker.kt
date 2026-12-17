@@ -8,6 +8,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.pow
+import app.selects.mobile.db.Photo
 
 /** What a story photo contributes. Without face signals only VIEW and MOMENT are used. */
 enum class Role { VIEW, PEOPLE, DETAIL, MOMENT }

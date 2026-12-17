@@ -4,6 +4,7 @@ import app.selects.mobile.util.dot
 import app.selects.mobile.util.epochDay
 import java.time.ZoneId
 import kotlin.math.abs
+import app.selects.mobile.db.Photo
 
 /**
  * Other photos that could stand in for one story frame, best first, so the owner can swap a frame

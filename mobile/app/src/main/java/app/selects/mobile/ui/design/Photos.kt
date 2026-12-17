@@ -61,7 +61,7 @@ import androidx.compose.ui.semantics.Role
 import app.selects.mobile.ui.Selects
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.ui.Corners
 import app.selects.mobile.ui.Space
 import app.selects.mobile.ui.Thumb

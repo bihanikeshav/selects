@@ -3,6 +3,7 @@ package app.selects.mobile
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Random
+import app.selects.mobile.db.Photo
 
 /** Synthetic trip photos for Culling and StoryPicker tests. Times are UTC. */
 internal object TripFixture {

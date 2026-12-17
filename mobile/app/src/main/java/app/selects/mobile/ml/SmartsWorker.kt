@@ -11,7 +11,7 @@ import app.selects.mobile.work.report
 import app.selects.mobile.Folders
 import app.selects.mobile.work.Gentle
 import app.selects.mobile.work.restReporting
-import app.selects.mobile.PhotoStore
+import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.work.Work
 import java.io.File
 import java.util.concurrent.Executors

@@ -1,5 +1,7 @@
 package app.selects.mobile
 
+import app.selects.mobile.db.Photo
+
 /** Adds an offline place name to automatic albums. Folders keep the name the person gave them. */
 object AlbumNaming {
     /** Trips the grouping already named (a city, or a country abroad) keep that name. */

@@ -2,6 +2,8 @@ package app.selects.mobile
 
 import android.content.Context
 import java.util.Locale
+import app.selects.mobile.db.MediaEntry
+import app.selects.mobile.db.Photo
 
 data class FolderInfo(
     /** MediaStore bucket id. */

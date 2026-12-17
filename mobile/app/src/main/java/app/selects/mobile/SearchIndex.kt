@@ -2,6 +2,7 @@ package app.selects.mobile
 
 import app.selects.mobile.ml.PhotoSearch
 import java.util.Locale
+import app.selects.mobile.db.Photo
 
 /** Photos taken in one place, as search shows it. */
 internal class PlaceHit(val name: String, val photos: List<Photo>)

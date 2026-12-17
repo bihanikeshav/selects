@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.util.Locale
 import java.util.zip.GZIPInputStream
 import kotlin.math.*
+import app.selects.mobile.db.Photo
 
 /** Public place data stays on-device. No platform geocoder or network requests are used. */
 class OfflinePlaces private constructor(private val cells: Map<Int, List<Place>>) {

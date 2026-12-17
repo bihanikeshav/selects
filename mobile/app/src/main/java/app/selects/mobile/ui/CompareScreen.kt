@@ -64,7 +64,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.Players
 import app.selects.mobile.Replacements
 import app.selects.mobile.util.formatBytes

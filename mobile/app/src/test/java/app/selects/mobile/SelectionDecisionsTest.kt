@@ -12,6 +12,7 @@ import app.selects.mobile.TripFixture.start
 import app.selects.mobile.TripFixture.utc
 import org.junit.Assert.*
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 /** The owner's decisions feed culling; misses are explained; technical faults rank, not remove. */
 class SelectionDecisionsTest {

@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.util.count
 import app.selects.mobile.Album
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.TripCull
 import app.selects.mobile.Verdict
 import app.selects.mobile.ui.design.ButtonKind

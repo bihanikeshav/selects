@@ -19,6 +19,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
+import app.selects.mobile.db.MediaEntry
+import app.selects.mobile.db.Photo
 
 object MediaAccess {
     /** Whether [photo] is no longer in the gallery, or is in its trash. When Android does not say, it counts as gone. */

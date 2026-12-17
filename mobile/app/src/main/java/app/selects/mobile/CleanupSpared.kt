@@ -1,6 +1,7 @@
 package app.selects.mobile
 
 import android.content.Context
+import app.selects.mobile.db.Photo
 
 /**
  * Photos the owner told Clean up to leave alone ("keep photos like this"), and the example each

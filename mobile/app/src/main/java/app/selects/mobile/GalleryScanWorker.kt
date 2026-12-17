@@ -15,6 +15,8 @@ import app.selects.mobile.work.Work
 import app.selects.mobile.work.begin
 import app.selects.mobile.work.report
 import app.selects.mobile.work.deadline
+import app.selects.mobile.db.MediaEntry
+import app.selects.mobile.db.PhotoStore
 
 /**
  * Lists every photo (a cheap MediaStore query, needed for folders and deep cleanup) and reads
