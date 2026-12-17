@@ -20,11 +20,12 @@ Kinds of asset:
 * ``"url"``         — a single weight file downloaded over HTTP.
 * ``"insightface"`` — the insightface ``buffalo_l`` model pack.
 
-The ``sha256`` field is populated for ``kind="url"`` assets only, and only when
-the file was already present on disk when this manifest was authored. None of
-the url weights were cached at authoring time, so every ``sha256`` is currently
-``None`` (noted per-asset below); the hardened downloader still verifies any
-checksum that is later filled in.
+HuggingFace assets are pinned: ``revision`` is a commit sha, so a changed
+repo cannot change what the app downloads. ``sha256`` is a ``{file: digest}``
+map for them (the LFS sha256 from the HF API for large files, a local hash for
+small ones); each file is checked after download and removed on a mismatch.
+For ``kind="url"`` it is a single digest. The insightface ``buffalo_l`` zip has
+no published digest (288 MB GitHub release asset), so it is not checked.
 """
 from __future__ import annotations
 
@@ -56,7 +57,12 @@ MANIFEST: list[dict] = [
         ),
         "approx_size_mb": 2300,
         "required_for": "photo search, zero-shot tags, CLIP-style IQA",
-        "sha256": None,
+        "revision": "29f74e673c298fd07482d8e20138179282001eb7",
+        "sha256": {
+            "onnx/vision_model_fp16.onnx": "7a8059233d8076973f8f754b8bf588674baa3ac4982bd605bd1f25986e85096a",
+            "onnx/text_model_fp16.onnx": "6aed8a7f6fbfbbc1464e57ac7dc3582557bd9da8d7abe761163e2eaf7ad66994",
+            "tokenizer.model": "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2",
+        },
     },
     {
         "id": "ram_plus",
@@ -71,7 +77,13 @@ MANIFEST: list[dict] = [
         ),
         "approx_size_mb": 1600,
         "required_for": "open-vocabulary object tags",
-        "sha256": None,
+        "revision": "658de7d93d582a30a919dbbda4d75a677a050991",
+        "sha256": {
+            "ram_plus.onnx": "128f20c2596d56bd0ab5652f6fdfbe98cfed1d24558b494647269bbc15564231",
+            "ram_plus.onnx.data": "8388049149a5667f7df47ce0d4a9eb4b898c8d0aa6a10e233c50b967ac842211",
+            "ram_tags.json": "1acea450ede9579066c91ee7309af9cda653c0e4a151a10ec926f1f60f152259",
+            "ram_meta.npz": "b14a4ffea8d93dafeb7049b349c21c36165cf4ce0f736366ec9c10325e5a141e",
+        },
     },
     {
         "id": "hyperiqa",
@@ -84,7 +96,11 @@ MANIFEST: list[dict] = [
         ),
         "approx_size_mb": 105,
         "required_for": "aesthetic ranking (KonIQ-10k, not AVA art scores)",
-        "sha256": None,
+        "revision": "2e32ab1ad40c592da9d199f4c7fb8a2383bbae94",
+        "sha256": {
+            "hyperiqa_model.onnx": "b1f4f3ab88c6155bd353541cb759386e8f62a1852347bc3586840249f3d78d3d",
+            "hyperiqa_model.onnx.data": "87cf3a379c456a245e5dcee75a9e76c374b6690e68d12d25cb85c3029ac96fbb",
+        },
     },
     {
         "id": "buffalo_l",
@@ -102,7 +118,13 @@ MANIFEST: list[dict] = [
         "ref": "Systran/faster-whisper-small",
         "approx_size_mb": 490,
         "required_for": "video transcript, silence and filler selects",
-        "sha256": None,
+        "revision": "536b0662742c02347bc0e980a01041f333bce120",
+        "sha256": {
+            "model.bin": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
+            "config.json": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828",
+            "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+            "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
+        },
     },
 ]
 
@@ -325,13 +347,54 @@ def status(base_models_dir: Optional[Path] = None) -> dict:
     }
 
 
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_files(asset_id: str, folder: Path) -> None:
+    """Check downloaded files of a pinned asset against the manifest digests.
+
+    A file that does not match is deleted (so the next try downloads it
+    again) and ``ValueError`` is raised. Files without a digest, or not on
+    disk (optional files), are skipped.
+    """
+    asset = next((item for item in MANIFEST if item["id"] == asset_id), None)
+    digests = asset.get("sha256") if asset else None
+    if not isinstance(digests, dict):
+        return
+    for rel, expected in digests.items():
+        path = Path(folder) / rel
+        if not path.is_file():
+            continue
+        actual = _file_sha256(path)
+        if actual.lower() != expected.lower():
+            path.unlink(missing_ok=True)
+            raise ValueError(
+                f"{asset['name']}: {rel} did not match its checksum and was removed. "
+                "Try the download again."
+            )
+
+
+def asset_revision(asset_id: str) -> Optional[str]:
+    """Pinned HF commit for *asset_id*, or None."""
+    asset = next((item for item in MANIFEST if item["id"] == asset_id), None)
+    return asset.get("revision") if asset else None
+
+
 def _download_onnx_files(asset: dict, base_models_dir: Optional[Path]) -> None:
     from huggingface_hub import hf_hub_download
 
     dest = asset_dir(asset["id"], base_models_dir)
     dest.mkdir(parents=True, exist_ok=True)
     for rel in asset.get("files") or ():
-        hf_hub_download(asset["ref"], rel, local_dir=str(dest))
+        hf_hub_download(
+            asset["ref"], rel, local_dir=str(dest), revision=asset.get("revision")
+        )
+    verify_files(asset["id"], dest)
 
 
 def _download_asset(asset: dict, base_models_dir: Optional[Path]) -> None:

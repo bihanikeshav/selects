@@ -6,6 +6,7 @@ the url downloader is exercised against a fake ``requests.get``.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 import threading
 
 import pytest
@@ -64,8 +65,15 @@ def test_manifest_well_formed():
         ids.add(a["id"])
         if a["kind"] == "url":
             assert "filename" in a and a["filename"]
+        elif a["kind"] in {"onnx", "hf"}:
+            # Pinned to a commit, and every listed file has a digest.
+            assert len(a["revision"]) == 40
+            int(a["revision"], 16)
+            assert all(len(d) == 64 for d in a["sha256"].values())
+            for rel in a.get("files") or ():
+                assert rel in a["sha256"], f"{a['id']}: no digest for {rel}"
         else:
-            # sha256 is only meaningful for url assets
+            # buffalo_l: GitHub publishes no digest for the zip.
             assert a["sha256"] is None
 
     refs = {a["ref"] for a in model_assets.MANIFEST}
@@ -330,3 +338,51 @@ def test_route_download_and_conflict(monkeypatch):
     )
     r3 = client.post("/api/models/download")
     assert r3.status_code == 200
+
+
+def test_pinned_download_uses_revision_and_rejects_a_bad_file(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    calls: list[dict] = []
+
+    def fake_download(repo, rel, local_dir, revision=None):
+        calls.append({"rel": rel, "revision": revision})
+        path = Path(local_dir) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"not the real model")
+        return str(path)
+
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub",
+        types.SimpleNamespace(hf_hub_download=fake_download),
+    )
+    with pytest.raises(ValueError, match="did not match its checksum"):
+        model_assets.download_one("hyperiqa", base_models_dir=tmp_path)
+    assert calls and all(c["revision"] == model_assets.asset_revision("hyperiqa") for c in calls)
+    # The bad file is gone, so the asset reads as missing and is fetched again.
+    assert not model_assets.asset_present(
+        next(a for a in model_assets.MANIFEST if a["id"] == "hyperiqa"), tmp_path
+    )
+
+
+def test_pinned_download_accepts_matching_files(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    asset = next(a for a in model_assets.MANIFEST if a["id"] == "hyperiqa")
+    payload = {rel: f"bytes for {rel}".encode() for rel in asset["files"]}
+    monkeypatch.setitem(asset, "sha256", {
+        rel: hashlib.sha256(data).hexdigest() for rel, data in payload.items()
+    })
+
+    def fake_download(repo, rel, local_dir, revision=None):
+        path = Path(local_dir) / rel
+        path.write_bytes(payload[rel])
+        return str(path)
+
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub",
+        types.SimpleNamespace(hf_hub_download=fake_download),
+    )
+    assert model_assets.download_one("hyperiqa", base_models_dir=tmp_path)["present"]

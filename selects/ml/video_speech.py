@@ -421,8 +421,11 @@ def _ensure_whisper_files() -> bool:
     except Exception:
         return False
     try:
+        from selects.ml.model_assets import asset_revision, verify_files
+
         snapshot_download(
             WHISPER_HF_REPO,
+            revision=asset_revision("whisper_small"),
             local_dir=str(whisper_cache_dir()),
             allow_patterns=[
                 "model.bin",
@@ -432,7 +435,10 @@ def _ensure_whisper_files() -> bool:
                 "vocabulary.json",
             ],
         )
+        verify_files("whisper_small", whisper_cache_dir())
         return whisper_files_present()
+    except ValueError:
+        raise
     except Exception as exc:
         log.info("whisper download skipped: %s", exc)
         return False
@@ -460,7 +466,12 @@ def _whisper_model():
         return None
     if _WHISPER_MODEL is not None:
         return _WHISPER_MODEL
-    if not _ensure_whisper_files():
+    try:
+        ready = _ensure_whisper_files()
+    except ValueError as exc:  # checksum mismatch; the bad file was removed
+        log.warning("whisper download failed: %s", exc)
+        ready = False
+    if not ready:
         _WHISPER_FAILED = True
         return None
     try:
