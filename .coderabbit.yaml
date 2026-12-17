@@ -2,6 +2,3 @@ reviews:
   auto_review:
     base_branches:
       - ".*"
-  path_filters:
-    - "!mobile/app/src/test/**"
-    - "!mobile/app/src/androidTest/**"
