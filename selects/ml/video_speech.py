@@ -165,6 +165,10 @@ WHISPER_MAX_TOKENS = 448
 _WHISPER_MODEL = None
 _WHISPER_VOCAB: dict[int, str] | None = None
 _WHISPER_FAILED = False
+# Set once CUDA failed for Whisper (for example cuBLAS is not installed); the
+# model is then built on CPU for the rest of the session.
+_WHISPER_CPU_ONLY = False
+_WHISPER_DEVICE = "cpu"
 
 
 def tokens_to_words(
@@ -284,9 +288,18 @@ def whisper_cache_dir() -> Path:
     return path
 
 
-def whisper_files_present() -> bool:
+# faster-whisper needs all of these offline: CTranslate2 reads the vocabulary
+# file, and without tokenizer.json faster-whisper fetches one from the network.
+_WHISPER_FILES = ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt")
+
+
+def _whisper_missing_files() -> list[str]:
     folder = whisper_cache_dir()
-    return (folder / "model.bin").is_file() and (folder / "config.json").is_file()
+    return [rel for rel in _WHISPER_FILES if not (folder / rel).is_file()]
+
+
+def whisper_files_present() -> bool:
+    return not _whisper_missing_files()
 
 
 def _read_pcm16(path: Path, *, cancel: Callable[[], bool] | None = None) -> np.ndarray | None:
@@ -414,28 +427,25 @@ def _whisper_vocab() -> dict[int, str]:
 
 
 def _ensure_whisper_files() -> bool:
-    if whisper_files_present():
+    missing = _whisper_missing_files()
+    if not missing:
         return True
     try:
         from huggingface_hub import snapshot_download
     except Exception:
         return False
     try:
-        from selects.ml.model_assets import asset_revision, verify_files
+        from selects.ml.model_assets import asset_revision, install_verified
 
-        snapshot_download(
-            WHISPER_HF_REPO,
-            revision=asset_revision("whisper_small"),
-            local_dir=str(whisper_cache_dir()),
-            allow_patterns=[
-                "model.bin",
-                "config.json",
-                "tokenizer.json",
-                "vocabulary.txt",
-                "vocabulary.json",
-            ],
-        )
-        verify_files("whisper_small", whisper_cache_dir())
+        def fetch(staging: Path) -> None:
+            snapshot_download(
+                WHISPER_HF_REPO,
+                revision=asset_revision("whisper_small"),
+                local_dir=str(staging),
+                allow_patterns=missing,
+            )
+
+        install_verified("whisper_small", whisper_cache_dir(), fetch)
         return whisper_files_present()
     except ValueError:
         raise
@@ -450,6 +460,8 @@ def _whisper_device() -> tuple[str, str]:
     DirectML is not a CTranslate2 backend — Windows-without-CUDA still gets
     int8 CPU, which is far faster than the old greedy ONNX decode loop.
     """
+    if _WHISPER_CPU_ONLY:
+        return "cpu", "int8"
     try:
         import ctranslate2
 
@@ -461,7 +473,7 @@ def _whisper_device() -> tuple[str, str]:
 
 
 def _whisper_model():
-    global _WHISPER_MODEL, _WHISPER_FAILED
+    global _WHISPER_MODEL, _WHISPER_FAILED, _WHISPER_DEVICE
     if _WHISPER_FAILED:
         return None
     if _WHISPER_MODEL is not None:
@@ -474,6 +486,7 @@ def _whisper_model():
     if not ready:
         _WHISPER_FAILED = True
         return None
+    device = "cpu"
     try:
         from faster_whisper import WhisperModel
 
@@ -483,36 +496,58 @@ def _whisper_model():
             device=device,
             compute_type=compute_type,
         )
+        _WHISPER_DEVICE = device
         log.info("faster-whisper small on %s/%s", device, compute_type)
         return _WHISPER_MODEL
     except Exception as exc:
+        if device == "cuda" and _fall_back_to_cpu(exc):
+            return _whisper_model()
         log.warning("faster-whisper load failed: %s", exc)
         _WHISPER_FAILED = True
         return None
+
+
+def _fall_back_to_cpu(exc: Exception) -> bool:
+    """Drop a CUDA Whisper model after a CUDA error so the next call uses CPU.
+
+    CTranslate2 can see the GPU through the driver alone, then fail on the
+    first encode when cuBLAS is missing. Returns False if already on CPU.
+    """
+    global _WHISPER_MODEL, _WHISPER_CPU_ONLY
+    if _WHISPER_CPU_ONLY:
+        return False
+    log.warning("faster-whisper on CUDA failed (%s); using CPU", exc)
+    _WHISPER_CPU_ONLY = True
+    _WHISPER_MODEL = None
+    return True
 
 
 def _transcribe_faster_whisper(audio: np.ndarray, *, offset: float = 0.0) -> list[Word]:
     model = _whisper_model()
     if model is None:
         return []
+    words: list[Word] = []
     try:
+        # transcribe() is lazy: the model runs while the segments are read,
+        # so CUDA errors show up in this loop.
         segments, _info = model.transcribe(
             audio,
             word_timestamps=True,
             vad_filter=True,
         )
+        for segment in segments:
+            for item in segment.words or []:
+                text = (item.word or "").strip()
+                if not text:
+                    continue
+                start = offset + float(item.start)
+                dur = max(float(item.end) - float(item.start), 0.02)
+                words.append(Word(start, dur, text))
     except Exception as exc:
+        if _WHISPER_DEVICE == "cuda" and _fall_back_to_cpu(exc):
+            return _transcribe_faster_whisper(audio, offset=offset)
         log.warning("faster-whisper transcribe failed: %s", exc)
         return []
-    words: list[Word] = []
-    for segment in segments:
-        for item in segment.words or []:
-            text = (item.word or "").strip()
-            if not text:
-                continue
-            start = offset + float(item.start)
-            dur = max(float(item.end) - float(item.start), 0.02)
-            words.append(Word(start, dur, text))
     return words
 
 

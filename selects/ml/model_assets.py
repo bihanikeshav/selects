@@ -32,6 +32,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import shutil
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -385,16 +386,45 @@ def asset_revision(asset_id: str) -> Optional[str]:
     return asset.get("revision") if asset else None
 
 
+def install_verified(asset_id: str, dest: Path, fetch: Callable[[Path], None]) -> None:
+    """Fetch files into a staging folder, check them, then move them into *dest*.
+
+    *fetch* downloads into the folder it is given. Loaders only read *dest*,
+    so a file is never used before its digest was checked, even if the app
+    stops part way. A bad file is removed and ``ValueError`` is raised.
+    """
+    dest = Path(dest)
+    staging = dest.parent / f".{dest.name}.download"
+    staging.mkdir(parents=True, exist_ok=True)
+    fetch(staging)
+    verify_files(asset_id, staging)
+    dest.mkdir(parents=True, exist_ok=True)
+    for path in sorted(staging.rglob("*")):
+        rel = path.relative_to(staging)
+        if not path.is_file() or rel.parts[0] == ".cache":
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(path, target)
+    shutil.rmtree(staging, ignore_errors=True)
+
+
 def _download_onnx_files(asset: dict, base_models_dir: Optional[Path]) -> None:
     from huggingface_hub import hf_hub_download
 
     dest = asset_dir(asset["id"], base_models_dir)
-    dest.mkdir(parents=True, exist_ok=True)
-    for rel in asset.get("files") or ():
-        hf_hub_download(
-            asset["ref"], rel, local_dir=str(dest), revision=asset.get("revision")
-        )
-    verify_files(asset["id"], dest)
+    missing = [
+        rel for rel in asset.get("files") or ()
+        if not ((dest / rel).is_file() and (dest / rel).stat().st_size > 0)
+    ]
+
+    def fetch(staging: Path) -> None:
+        for rel in missing:
+            hf_hub_download(
+                asset["ref"], rel, local_dir=str(staging), revision=asset.get("revision")
+            )
+
+    install_verified(asset["id"], dest, fetch)
 
 
 def _download_asset(asset: dict, base_models_dir: Optional[Path]) -> None:

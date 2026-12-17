@@ -1,6 +1,8 @@
 """Silence, filler, and topic spans from timed words."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -108,3 +110,46 @@ def test_transcribe_pcm_stops_between_windows_on_cancel():
     words = transcribe_pcm(pcm, decode_window=wrapping, window_sec=30.0, cancel=cancel)
     assert len(words) == 1
     assert calls["n"] == 1
+
+
+def test_whisper_falls_back_to_cpu_when_cuda_fails_while_encoding(monkeypatch):
+    """A GPU seen through the driver alone loads, then fails on the first
+    encode when cuBLAS is missing; transcription must finish on CPU."""
+    import sys
+    import types
+
+    from selects.ml import video_speech as vs
+
+    built: list[str] = []
+
+    class FakeModel:
+        def __init__(self, path, device, compute_type):
+            built.append(device)
+            self.device = device
+
+        def transcribe(self, audio, **_kw):
+            def segments():
+                if self.device == "cuda":
+                    raise RuntimeError("Library cublas64_12.dll is not found")
+                word = types.SimpleNamespace(word=" hi", start=0.5, end=0.9)
+                yield types.SimpleNamespace(words=[word])
+
+            return segments(), None
+
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel)
+    )
+    monkeypatch.setitem(
+        sys.modules, "ctranslate2",
+        types.SimpleNamespace(get_cuda_device_count=lambda: 1),
+    )
+    monkeypatch.setattr(vs, "_ensure_whisper_files", lambda: True)
+    monkeypatch.setattr(vs, "whisper_cache_dir", lambda: Path("."))
+    monkeypatch.setattr(vs, "_WHISPER_MODEL", None)
+    monkeypatch.setattr(vs, "_WHISPER_FAILED", False)
+    monkeypatch.setattr(vs, "_WHISPER_CPU_ONLY", False)
+
+    words = vs._transcribe_faster_whisper(np.zeros(16000, dtype=np.float32), offset=1.0)
+
+    assert built == ["cuda", "cpu"]
+    assert [(w.w, w.t) for w in words] == [("hi", 1.5)]

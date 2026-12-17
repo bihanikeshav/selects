@@ -386,3 +386,64 @@ def test_pinned_download_accepts_matching_files(tmp_path, monkeypatch):
         types.SimpleNamespace(hf_hub_download=fake_download),
     )
     assert model_assets.download_one("hyperiqa", base_models_dir=tmp_path)["present"]
+
+
+def test_files_stay_out_of_the_model_folder_until_checked(tmp_path, monkeypatch):
+    """If the app stops after the files arrive but before the check, the
+    loaders never see them: the asset still reads as missing."""
+    import sys
+    import types
+
+    asset = next(a for a in model_assets.MANIFEST if a["id"] == "hyperiqa")
+
+    def fake_download(repo, rel, local_dir, revision=None):
+        Path(local_dir, rel).write_bytes(b"unchecked")
+        return str(Path(local_dir, rel))
+
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub",
+        types.SimpleNamespace(hf_hub_download=fake_download),
+    )
+
+    def stop(*_a):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(model_assets, "verify_files", stop)
+    with pytest.raises(KeyboardInterrupt):
+        model_assets.download_one("hyperiqa", base_models_dir=tmp_path)
+    dest = model_assets.asset_dir("hyperiqa", tmp_path)
+    assert not any((dest / rel).exists() for rel in asset["files"])
+    assert not model_assets.asset_present(asset, tmp_path)
+
+
+def test_missing_whisper_sidecar_is_downloaded_again(tmp_path, monkeypatch):
+    """A tokenizer removed by the checksum check makes Whisper incomplete,
+    and the next try fetches only that file."""
+    import sys
+    import types
+
+    from selects.ml import video_speech
+
+    folder = tmp_path / "whisper"
+    folder.mkdir()
+    monkeypatch.setattr(video_speech, "whisper_cache_dir", lambda: folder)
+    for rel in ("model.bin", "config.json", "vocabulary.txt"):
+        (folder / rel).write_bytes(b"x")
+    assert not video_speech.whisper_files_present()
+
+    asked: list[list[str]] = []
+
+    def fake_snapshot(repo, revision=None, local_dir=None, allow_patterns=None):
+        asked.append(list(allow_patterns))
+        for rel in allow_patterns:
+            Path(local_dir, rel).write_bytes(b"tok")
+
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub",
+        types.SimpleNamespace(snapshot_download=fake_snapshot),
+    )
+    monkeypatch.setattr(model_assets, "verify_files", lambda *_a: None)
+    assert video_speech._ensure_whisper_files()
+    assert asked == [["tokenizer.json"]]
+    assert (folder / "tokenizer.json").read_bytes() == b"tok"
+    assert not (tmp_path / ".whisper.download").exists()
