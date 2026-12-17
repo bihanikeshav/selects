@@ -43,7 +43,12 @@ internal class LiteRtEngine(
     }
 
     companion object {
-        fun open(context: Context, file: File, accelerator: Accelerator): Engine {
+        /** On the graphics chip the model gets a thread of its own, which every later call goes through ([OwnThread]). */
+        fun open(context: Context, file: File, accelerator: Accelerator): Engine =
+            if (accelerator == Accelerator.GPU) OwnThread.open(file.nameWithoutExtension) { load(context, file, accelerator) }
+            else load(context, file, accelerator)
+
+        private fun load(context: Context, file: File, accelerator: Accelerator): Engine {
             val started = System.nanoTime()
             val options = Interpreter.Options().setNumThreads(CPU_THREADS)
             val delegate: AutoCloseable? =
