@@ -24,6 +24,7 @@ import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.TasteRounds
 import app.selects.mobile.cull.TasteTeacher
 import app.selects.mobile.cull.Verdict
+import app.selects.mobile.trips.GroupKind
 
 /** Sorts trips and loose photos into piles, with the model results each photo needs cached. */
 internal class TripSorter(core: LibraryCore, private val zone: ZoneId) : LibraryPart(core) {

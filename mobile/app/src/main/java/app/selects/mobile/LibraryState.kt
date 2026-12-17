@@ -12,6 +12,11 @@ import app.selects.mobile.cull.Stack
 import app.selects.mobile.cull.Strictness
 import app.selects.mobile.cull.TripMoment
 import app.selects.mobile.cull.Verdict
+import app.selects.mobile.cleanup.CleanupGroup
+import app.selects.mobile.cleanup.ClearedItem
+import app.selects.mobile.cleanup.Saved
+import app.selects.mobile.trips.SmartGroup
+import app.selects.mobile.trips.TripGlance
 
 /** One album card: the grouping result plus how it reads on screen. */
 data class Album(

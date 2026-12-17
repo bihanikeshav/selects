@@ -17,6 +17,12 @@ import app.selects.mobile.util.formatBytes
 import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.media.Raws
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.cleanup.CleanupCache
+import app.selects.mobile.cleanup.CleanupSpared
+import app.selects.mobile.cleanup.Cleared
+import app.selects.mobile.cleanup.ClearedLog
+import app.selects.mobile.cleanup.Saved
 
 /**
  * Android's trash questions: what is asked for, checked again just before, and what is noted once

@@ -9,7 +9,7 @@ import androidx.annotation.VisibleForTesting
 import java.io.File
 import app.selects.mobile.media.Quality
 import app.selects.mobile.media.QualityAnalyzer
-import app.selects.mobile.VisualSignature
+import app.selects.mobile.cleanup.VisualSignature
 
 // Closeable by name: Android 9's SQLiteOpenHelper has close() but is not AutoCloseable, so `use` would crash there.
 class PhotoStore(context: Context) : Store(context, "selects.db", 7) {

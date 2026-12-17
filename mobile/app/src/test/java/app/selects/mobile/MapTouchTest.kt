@@ -25,6 +25,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import app.selects.mobile.db.Photo
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.SmartGroup
+import app.selects.mobile.trips.Visited
+import app.selects.mobile.trips.WorldMap
 
 /** A finger on the map: a country that is not lit yet offers to be marked, and stays marked. */
 @RunWith(RobolectricTestRunner::class)

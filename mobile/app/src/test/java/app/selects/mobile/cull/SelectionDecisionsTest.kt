@@ -13,7 +13,7 @@ import app.selects.mobile.TripFixture.utc
 import org.junit.Assert.*
 import org.junit.Test
 import app.selects.mobile.db.Photo
-import app.selects.mobile.StoryPicker
+import app.selects.mobile.story.StoryPicker
 import app.selects.mobile.TripFixture
 
 /** The owner's decisions feed culling; misses are explained; technical faults rank, not remove. */

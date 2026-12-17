@@ -13,6 +13,10 @@ import org.robolectric.annotation.Config
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.gallery.AlbumNaming
 import app.selects.mobile.cull.Culling
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.OfflinePlaces
+import app.selects.mobile.trips.SmartGrouping
 
 /** Times each step the library screen runs at startup, on a real database copy (SELECTS_DB). */
 @RunWith(RobolectricTestRunner::class)

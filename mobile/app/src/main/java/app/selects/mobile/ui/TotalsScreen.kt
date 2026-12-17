@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import app.selects.mobile.GroupKind
-import app.selects.mobile.Saved
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.cleanup.Saved
 import app.selects.mobile.UiState
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.ListRow

@@ -21,8 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.util.count
-import app.selects.mobile.Cleanup
-import app.selects.mobile.CleanupGroup
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.cleanup.CleanupGroup
 import app.selects.mobile.CleanupScope
 import app.selects.mobile.db.Photo
 import app.selects.mobile.UiState
@@ -60,7 +60,7 @@ internal fun cleanTitle(kind: String) =
         Cleanup.SENSITIVE -> "IDs and cards"
         Cleanup.POSTERS -> "Posters and ads"
         Cleanup.CHATS -> "Chat screenshots"
-        else -> if (app.selects.mobile.StoryBudget.isStory(kind)) "Extra takes from " + app.selects.mobile.StoryBudget.title(kind) else kind
+        else -> if (app.selects.mobile.story.StoryBudget.isStory(kind)) "Extra takes from " + app.selects.mobile.story.StoryBudget.title(kind) else kind
     }
 
 internal fun cleanExplain(kind: String) =
@@ -78,7 +78,7 @@ internal fun cleanExplain(kind: String) =
         Cleanup.POSTERS -> "May contain invitations."
         Cleanup.CHATS -> "Screenshots of chats."
         else ->
-            if (app.selects.mobile.StoryBudget.isStory(kind)) "Similar to photos in Best."
+            if (app.selects.mobile.story.StoryBudget.isStory(kind)) "Similar to photos in Best."
             else "Photos you marked Reject."
     }
 

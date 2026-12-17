@@ -26,13 +26,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import app.selects.mobile.util.count
-import app.selects.mobile.Cleanup
-import app.selects.mobile.CleanupGroup
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.cleanup.CleanupGroup
 import app.selects.mobile.db.Photo
 import app.selects.mobile.media.PhotoShrink
 import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.StackWalk
-import app.selects.mobile.StoryBudget
+import app.selects.mobile.story.StoryBudget
 import app.selects.mobile.cull.TakeStack
 import app.selects.mobile.cull.TakeStacks
 import app.selects.mobile.util.formatBytes
@@ -40,7 +40,7 @@ import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.CountingActionBar
 import app.selects.mobile.ui.design.EmptyState
-import app.selects.mobile.TripSpan
+import app.selects.mobile.trips.TripSpan
 import app.selects.mobile.ui.design.GlassSheet
 import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.PhotoTile

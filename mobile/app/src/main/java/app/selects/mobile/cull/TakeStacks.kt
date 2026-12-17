@@ -1,8 +1,8 @@
 package app.selects.mobile.cull
 
 import app.selects.mobile.db.Photo
-import app.selects.mobile.Cleanup
-import app.selects.mobile.CleanupGroup
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.cleanup.CleanupGroup
 
 /**
  * One moment's takes as a stack: the best on top, the other takes behind it. Keeping the best

@@ -17,7 +17,7 @@ import kotlin.math.sqrt
 import app.selects.mobile.db.Photo
 import app.selects.mobile.look.Look
 import app.selects.mobile.look.LookNotes
-import app.selects.mobile.Cleanup
+import app.selects.mobile.cleanup.Cleanup
 
 /**
  * The owner's learned taste ([app.selects.mobile.ml.LearnedTaste]) for one trip: a score per

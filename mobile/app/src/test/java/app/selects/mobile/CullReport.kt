@@ -17,6 +17,11 @@ import app.selects.mobile.gallery.AlbumNaming
 import app.selects.mobile.cull.Culling
 import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Selection
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.OfflinePlaces
+import app.selects.mobile.trips.SmartGrouping
+import app.selects.mobile.story.StoryPicker
 
 /**
  * Prints how each real trip is culled and which photos its story picks, without a device.

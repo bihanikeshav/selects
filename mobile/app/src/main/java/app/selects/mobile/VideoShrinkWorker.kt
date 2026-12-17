@@ -46,6 +46,7 @@ import app.selects.mobile.work.restReporting
 import app.selects.mobile.gallery.GalleryDates
 import app.selects.mobile.gallery.GallerySave
 import app.selects.mobile.gallery.MediaAccess
+import app.selects.mobile.cleanup.ClearedLog
 
 /**
  * Makes smaller copies (1080p, 720p or 480p) of big videos with the phone's hardware encoder (HEVC), next to the originals
