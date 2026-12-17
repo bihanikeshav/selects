@@ -229,7 +229,7 @@ object LearnedTaste {
         if (labels.isEmpty()) file.delete()
         else {
             file.parentFile?.mkdirs()
-            app.selects.mobile.JobLog.writeWhole(file, lines(labels))
+            app.selects.mobile.util.writeWhole(file, lines(labels))
         }
     }
 

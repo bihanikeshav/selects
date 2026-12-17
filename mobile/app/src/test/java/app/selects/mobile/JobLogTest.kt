@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.writeWhole
 import android.net.Uri
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -80,7 +81,7 @@ class JobLogTest {
     @Test
     fun aFileIsWholeOrAsItWas() {
         val file = File(context.filesDir, "whole.json").apply { writeText("old") }
-        JobLog.writeWhole(file, "new")
+        writeWhole(file, "new")
         assertEquals("new", file.readText())
         assertFalse(File(file.path + ".tmp").exists())
     }
