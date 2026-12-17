@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.UnionFind
 import kotlin.math.abs
 
 data class VisualSignature(val hash: String, val colors: String, val aspect: Double)
@@ -333,31 +334,26 @@ object Cleanup {
     fun mergeMoments(groups: List<CleanupGroup>, signals: (Long) -> PhotoSignals? = { null }): List<CleanupGroup> {
         val sets = groups.indices.filter { groups[it].kind == SIMILAR && groups[it].keeper != null }
         if (sets.size < 2) return groups
-        val parent = IntArray(groups.size) { it }
-        fun root(i: Int): Int {
-            var r = i
-            while (parent[r] != r) r = parent[r]
-            return r
-        }
+        val moments = UnionFind(groups.size)
         val byTime = sets.sortedBy { groups[it].keeper!!.taken }
         for ((n, i) in byTime.withIndex()) {
             val a = groups[i].keeper!!
             for (j in byTime.drop(n + 1)) {
                 val b = groups[j].keeper!!
                 if (b.taken - a.taken > MERGE_MS) break
-                if (sameMoment(a, b, signals)) parent[root(j)] = root(i)
+                if (sameMoment(a, b, signals)) moments.join(j, i)
             }
         }
-        val members = sets.groupBy { root(it) }
+        val members = sets.groupBy { moments.root(it) }
         val inSets = sets.toHashSet()
         val out = ArrayList<CleanupGroup>()
         for (i in groups.indices) {
-            if (i !in inSets || members[root(i)]?.size == 1) {
+            if (i !in inSets || members[moments.root(i)]?.size == 1) {
                 out += groups[i]
                 continue
             }
-            if (members.getValue(root(i)).first() != i) continue
-            val joined = members.getValue(root(i)).map { groups[it] }
+            if (members.getValue(moments.root(i)).first() != i) continue
+            val joined = members.getValue(moments.root(i)).map { groups[it] }
             val keeper =
                 joined.map { it.keeper!! }.sortedWith(
                     compareByDescending<Photo> { it.decision == "keep" }
@@ -391,16 +387,11 @@ object Cleanup {
         val (sets, others) = groups.partition { it.kind == SIMILAR && it.keeper != null }
         val all = (sets.map { listOf(it.keeper!!) + it.candidates } + found).map { set -> set.map { if (it.id in protected) it.copy(decision = "keep") else it } }
         // Joined by the photos they share.
-        val parent = IntArray(all.size) { it }
-        fun root(i: Int): Int {
-            var r = i
-            while (parent[r] != r) r = parent[r]
-            return r
-        }
+        val shared = UnionFind(all.size)
         val home = HashMap<Long, Int>()
-        all.forEachIndexed { i, set -> set.forEach { p -> home.put(p.id, i)?.let { parent[root(it)] = root(i) } } }
+        all.forEachIndexed { i, set -> set.forEach { p -> home.put(p.id, i)?.let { shared.join(it, i) } } }
         val joined =
-            all.indices.groupBy(::root).values.mapNotNull { members ->
+            all.indices.groupBy(shared::root).values.mapNotNull { members ->
                 val takes = members.flatMap { all[it] }.sortedByDescending { it.decision == "keep" }.distinctBy { it.id }
                 val keeper =
                     takes.sortedWith(
