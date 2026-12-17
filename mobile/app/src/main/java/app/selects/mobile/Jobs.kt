@@ -160,3 +160,31 @@ suspend fun CoroutineWorker.report(foreground: Boolean, title: String, done: Int
     Jobs.note(this, title, done, total)
     if (foreground) setForeground(Work.progress(applicationContext, title, done, total, notification))
 }
+
+/** Until when the job may run: no end in the foreground, else 9 minutes, then it is retried. */
+fun deadline(foreground: Boolean): Long = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
+
+/** [Heat.rest] between two pieces of work; while the phone cools, the notification says so. */
+suspend fun CoroutineWorker.restReporting(
+    foreground: Boolean,
+    title: String,
+    done: Int,
+    total: Int,
+    workedMs: Long,
+    until: Long = Long.MAX_VALUE,
+    stop: () -> Boolean = { Work.paused(applicationContext) },
+    notification: Int = Work.PROGRESS_ID,
+) = Heat.rest(applicationContext, workedMs, until, stop) { hot -> report(foreground, if (hot) Heat.WAITING else title, done, total, notification) }
+
+/** Progress is written at most every [ms]. */
+class Throttle(val ms: Long = 700) {
+    @PublishedApi internal var last = 0L
+
+    /** Runs [block] when [ms] have passed since it last ran, or when [now]. */
+    inline fun every(now: Boolean = false, block: () -> Unit) {
+        if (System.currentTimeMillis() - last > ms || now) {
+            block()
+            last = System.currentTimeMillis()
+        }
+    }
+}

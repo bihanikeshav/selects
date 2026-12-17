@@ -40,7 +40,7 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     if (todo.isEmpty()) return@withContext Result.success()
                     val title = "Checking focus and light"
                     val foreground = begin(title, 0, todo.size, Work.LOOK_NOTIFICATION)
-                    val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
+                    val deadline = deadline(foreground)
                     val pool = Executors.newFixedThreadPool(THREADS, Gentle.threads("looks"))
                     var done = 0
                     try {
@@ -63,7 +63,7 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                  }.awaitAll() })
                                 done += some.size
                                 if (done / 20 != (done - some.size) / 20 || done == todo.size) report(foreground, title, done, todo.size, Work.LOOK_NOTIFICATION)
-                                Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else title, done, todo.size, Work.LOOK_NOTIFICATION) }
+                                restReporting(foreground, title, done, todo.size, System.currentTimeMillis() - began, deadline, notification = Work.LOOK_NOTIFICATION)
                             }
                         }
                     } finally {

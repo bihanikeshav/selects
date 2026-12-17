@@ -294,7 +294,7 @@ class PhotoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
             report(foreground, title, done, ids.size, Work.VIDEO_NOTIFICATION)
             setProgress(workDataOf(VideoShrinkWorker.DONE to done, VideoShrinkWorker.TOTAL to ids.size))
             // The owner waits for this: it stops only when the phone is hot.
-            if (done < photos.size) Heat.rest(applicationContext, 0, stop = { isStopped }) { hot -> report(foreground, if (hot) Heat.WAITING else title, done, ids.size, Work.VIDEO_NOTIFICATION) }
+            if (done < photos.size) restReporting(foreground, title, done, ids.size, 0, stop = { isStopped }, notification = Work.VIDEO_NOTIFICATION)
         }
         val left = log.count(LEFT)
         log.close()
