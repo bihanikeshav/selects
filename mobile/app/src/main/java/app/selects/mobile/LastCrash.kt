@@ -89,10 +89,18 @@ object LastCrash {
 
     /** An error of ours and Android's record of the same crash become one entry, with our stack. */
     internal fun merge(ours: List<Entry>, system: List<Pair<Entry, Boolean>>): List<Entry> {
+        // Closest pairs first, so two crashes close together each get their own stack.
+        val pairs =
+            system.indices.filter { system[it].second }
+                .flatMap { s -> ours.indices.map { o -> Triple(s, o, kotlin.math.abs(system[s].first.at - ours[o].at)) } }
+                .filter { it.third < 10_000 }
+                .sortedBy { it.third }
+        val matchOf = HashMap<Int, Int>()
         val used = HashSet<Int>()
+        for ((s, o, _) in pairs) if (s !in matchOf && o !in used) { matchOf[s] = o; used += o }
         val joined =
-            system.map { (entry, crash) ->
-                val match = if (crash) ours.indices.firstOrNull { it !in used && kotlin.math.abs(entry.at - ours[it].at) < 10_000 } else null
+            system.mapIndexed { s, (entry, _) ->
+                val match = matchOf[s]
                 if (match == null) entry
                 else {
                     used += match

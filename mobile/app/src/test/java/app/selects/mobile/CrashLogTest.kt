@@ -40,4 +40,21 @@ class CrashLogTest {
         // An error Android did not record stays on its own.
         assertEquals(3, LastCrash.merge(ours, system.drop(1) + (LastCrash.Entry(5_000_000, "Error in the app", "", null) to true)).size)
     }
+
+    @Test
+    fun twoCrashesCloseTogetherEachGetTheirOwnStack() {
+        val ours = listOf(
+            LastCrash.Entry(1_000_000, "Error in the app", "first", "stack 1"),
+            LastCrash.Entry(1_005_000, "Error in the app", "second", "stack 2"),
+        )
+        // Newest first, as Android lists them; both are within ten seconds of both errors.
+        val system = listOf(
+            LastCrash.Entry(1_006_000, "Error in the app", "", null) to true,
+            LastCrash.Entry(1_001_000, "Error in the app", "", null) to true,
+        )
+        val merged = LastCrash.merge(ours, system)
+        assertEquals(2, merged.size)
+        assertEquals("stack 2", merged.single { it.at == 1_006_000L }.trace)
+        assertEquals("stack 1", merged.single { it.at == 1_001_000L }.trace)
+    }
 }
