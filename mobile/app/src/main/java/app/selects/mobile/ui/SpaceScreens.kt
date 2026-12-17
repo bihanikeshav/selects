@@ -2,8 +2,8 @@ package app.selects.mobile.ui
 
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
-import app.selects.mobile.DayMonthYear
-import app.selects.mobile.count
+import app.selects.mobile.util.DayMonthYear
+import app.selects.mobile.util.count
 import app.selects.mobile.ui.design.ChipRow
 import app.selects.mobile.ui.design.MenuChip
 import app.selects.mobile.ui.design.head
@@ -76,7 +76,7 @@ import app.selects.mobile.Replacements
 import app.selects.mobile.Video
 import app.selects.mobile.VideoMoments
 import app.selects.mobile.Videos
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.ButtonKind

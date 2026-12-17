@@ -1,6 +1,6 @@
 package app.selects.mobile.ui
 
-import app.selects.mobile.count
+import app.selects.mobile.util.count
 import app.selects.mobile.ui.design.head
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListScope
@@ -9,7 +9,7 @@ import androidx.compose.runtime.remember
 import app.selects.mobile.GroupKind
 import app.selects.mobile.Saved
 import app.selects.mobile.UiState
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.PushedPage
 import app.selects.mobile.ui.design.RowValue

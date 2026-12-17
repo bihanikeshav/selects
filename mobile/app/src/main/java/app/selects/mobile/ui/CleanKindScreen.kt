@@ -47,13 +47,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.count
+import app.selects.mobile.util.count
 import app.selects.mobile.Cleanup
 import app.selects.mobile.CleanupGroup
 import app.selects.mobile.Photo
 import app.selects.mobile.PhotoSignals
 import app.selects.mobile.TripSpan
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.ButtonKind
