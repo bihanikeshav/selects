@@ -13,6 +13,8 @@ import androidx.work.workDataOf
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.selects.mobile.work.Work
+import app.selects.mobile.work.tryForeground
 
 /**
  * Debug builds only. Encodes one video with given settings into cache/probe/ for measuring on a

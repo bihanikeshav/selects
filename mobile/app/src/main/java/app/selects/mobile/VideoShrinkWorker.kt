@@ -38,6 +38,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import app.selects.mobile.work.JobLog
+import app.selects.mobile.work.Work
+import app.selects.mobile.work.begin
+import app.selects.mobile.work.report
+import app.selects.mobile.work.restReporting
 
 /**
  * Makes smaller copies (1080p, 720p or 480p) of big videos with the phone's hardware encoder (HEVC), next to the originals

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.work
 
 import android.content.Context
 import android.content.Intent

@@ -10,15 +10,15 @@ import android.util.Size
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import app.selects.mobile.begin
-import app.selects.mobile.report
-import app.selects.mobile.Throttle
+import app.selects.mobile.work.begin
+import app.selects.mobile.work.report
+import app.selects.mobile.work.Throttle
 import app.selects.mobile.Folders
-import app.selects.mobile.restReporting
+import app.selects.mobile.work.restReporting
 import app.selects.mobile.MediaAccess
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.SmallCopy
-import app.selects.mobile.Work
+import app.selects.mobile.work.Work
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max
@@ -66,7 +66,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             // Focus, light and the photo models waited for this pass: one heavy job at a time.
             if (it != Result.retry()) {
                 app.selects.mobile.LookWorker.start(applicationContext)
-                if (Faces.smartsWaiting.getAndSet(false)) app.selects.mobile.Work.smarts(applicationContext)
+                if (Faces.smartsWaiting.getAndSet(false)) app.selects.mobile.work.Work.smarts(applicationContext)
             }
         }
 
@@ -100,9 +100,9 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
                 val title = "Finding people"
                 val foreground = begin(title, 0, todo.size, Faces.NOTIFICATION)
-                val deadline = app.selects.mobile.deadline(foreground)
+                val deadline = app.selects.mobile.work.deadline(foreground)
                 val pipeline = FacePipeline.open(context, installed) ?: return@withContext Result.success()
-                val inferExecutor = Executors.newSingleThreadExecutor(app.selects.mobile.Gentle.threads("faces-infer"))
+                val inferExecutor = Executors.newSingleThreadExecutor(app.selects.mobile.work.Gentle.threads("faces-infer"))
                 val inferThread = inferExecutor.asCoroutineDispatcher()
                 var decodeNs = 0L
                 val started = System.nanoTime()
@@ -175,7 +175,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val ready = Channel<Prepared>(Channel.UNLIMITED)
         // Bounds decoded previews held in memory (up to 12 MB each at 2048 px).
         // While the owner is using the app: one photo at a time, low priority, with a pause.
-        val gentle = app.selects.mobile.Gentle.appVisible()
+        val gentle = app.selects.mobile.work.Gentle.appVisible()
         val permits = Semaphore(if (gentle) 1 else AHEAD)
         val decode = Dispatchers.IO.limitedParallelism(if (gentle) 1 else DECODERS)
         fun load(photo: Pending, found: List<Detection>? = null, foundLong: Int = 0) =

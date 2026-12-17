@@ -6,6 +6,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
 import org.junit.Test
 import org.junit.runner.RunWith
+import app.selects.mobile.work.SMARTS_WORK
+import app.selects.mobile.work.Work
 
 /**
  * Starts the real model pass (SmartsWorker through WorkManager) and lets it run for a while, for

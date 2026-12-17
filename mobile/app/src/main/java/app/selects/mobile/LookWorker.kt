@@ -20,6 +20,12 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import app.selects.mobile.work.Gentle
+import app.selects.mobile.work.Work
+import app.selects.mobile.work.begin
+import app.selects.mobile.work.report
+import app.selects.mobile.work.deadline
+import app.selects.mobile.work.restReporting
 
 /**
  * Measures focus, shake and exposure ([Looks]) in every tracked photo, once. Runs after the faces

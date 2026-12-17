@@ -6,13 +6,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.selects.mobile.LastCrash
-import app.selects.mobile.ANALYSIS_WORK
+import app.selects.mobile.work.ANALYSIS_WORK
 import app.selects.mobile.Folders
 import app.selects.mobile.MediaAccess
 import app.selects.mobile.PhotoStore
-import app.selects.mobile.SCAN_WORK
-import app.selects.mobile.SMARTS_WORK
-import app.selects.mobile.Work
+import app.selects.mobile.work.SCAN_WORK
+import app.selects.mobile.work.SMARTS_WORK
+import app.selects.mobile.work.Work
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.work
 
 import android.app.ActivityManager
 import android.os.Process
