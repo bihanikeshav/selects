@@ -73,6 +73,6 @@ object Smarts {
     fun imageModelsReady(context: Context): Boolean {
         val store = ModelStore(context)
         val catalog = store.catalog() ?: return false
-        return NEEDED_IMAGE_MODELS.all { id -> catalog.models.firstOrNull { it.id == id }?.let { installedModel(store, it) } != null }
+        return NEEDED_IMAGE_MODELS.all { id -> store.installedModel(catalog, id) != null }
     }
 }

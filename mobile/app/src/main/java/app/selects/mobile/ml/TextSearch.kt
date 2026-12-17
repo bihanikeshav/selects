@@ -41,8 +41,7 @@ object TextSearch {
     /** The installed text model and its file, or null when it is not downloaded. */
     fun installed(context: Context): Pair<ModelSpec, File>? {
         val store = ModelStore(context)
-        val spec = store.catalog()?.models?.firstOrNull { it.id == Smarts.SIGLIP_TEXT } ?: return null
-        return Smarts.installedModel(store, spec)
+        return store.installedModel(store.catalog(), Smarts.SIGLIP_TEXT)
     }
 
     @Synchronized

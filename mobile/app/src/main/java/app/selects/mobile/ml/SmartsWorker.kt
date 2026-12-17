@@ -59,7 +59,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val folders = Folders.tracked(context) ?: Folders.defaults(photos.catalog())
                 val models = ModelStore(context)
                 val catalog = models.catalog()
-                fun installed(id: String) = catalog?.models?.firstOrNull { it.id == id }?.let { Smarts.installedModel(models, it) }
+                fun installed(id: String) = models.installedModel(catalog, id)
                 val imageFiles = Smarts.IMAGE_MODELS.mapNotNull { id -> installed(id) }
                 if (imageFiles.isEmpty()) {
                     // Focus and light need no model.
