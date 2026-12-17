@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.util
 
 import java.time.format.DateTimeFormatter
 import java.util.Locale

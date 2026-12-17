@@ -15,7 +15,7 @@ import androidx.compose.ui.Modifier
 import app.selects.mobile.ByTrip
 import app.selects.mobile.TripSection
 import app.selects.mobile.TripSpan
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Chip
 import app.selects.mobile.ui.design.ChipRow
 import app.selects.mobile.ui.design.SectionHeader

@@ -67,7 +67,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import app.selects.mobile.Photo
 import app.selects.mobile.Players
 import app.selects.mobile.Replacements
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.Chip

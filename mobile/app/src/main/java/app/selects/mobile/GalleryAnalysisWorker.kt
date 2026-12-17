@@ -15,6 +15,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import app.selects.mobile.util.formatBytes
 
 /**
  * Detail, exposure and similarity signals for cleanup and album covers.
@@ -217,10 +218,3 @@ internal object PhotoAnalysis {
         }
     }
 }
-
-fun formatBytes(bytes: Long): String =
-    when {
-        bytes >= 1_073_741_824 -> "%.1f GB".format(bytes / 1_073_741_824.0)
-        bytes >= 1_048_576 -> "%.0f MB".format(bytes / 1_048_576.0)
-        else -> "${bytes / 1024} KB"
-    }

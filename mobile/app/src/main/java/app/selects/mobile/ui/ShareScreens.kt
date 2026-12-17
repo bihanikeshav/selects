@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import app.selects.mobile.count
+import app.selects.mobile.util.count
 import app.selects.mobile.Album
 import app.selects.mobile.FriendBundle
 import app.selects.mobile.InstaFrames

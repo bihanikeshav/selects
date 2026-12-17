@@ -32,7 +32,7 @@ import app.selects.mobile.AppSettings
 import app.selects.mobile.HomeTown
 import app.selects.mobile.OfflinePlaces
 import app.selects.mobile.UiState
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.Updates
 import app.selects.mobile.ml.ModelRow
 import app.selects.mobile.ml.ModelStatus
