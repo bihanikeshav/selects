@@ -13,6 +13,9 @@ import kotlinx.coroutines.withContext
 import app.selects.mobile.db.LookRow
 import app.selects.mobile.db.LookStore
 import app.selects.mobile.db.Photo
+import app.selects.mobile.look.Levels
+import app.selects.mobile.look.LookNote
+import app.selects.mobile.look.LookNotes
 
 /** Sorts trips and loose photos into piles, with the model results each photo needs cached. */
 internal class TripSorter(core: LibraryCore, private val zone: ZoneId) : LibraryPart(core) {

@@ -1,7 +1,9 @@
-package app.selects.mobile
+package app.selects.mobile.look
 
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import app.selects.mobile.PhotoSignals
+import app.selects.mobile.Roles
 
 /** What kind of photo it is, where that changes how it is judged. */
 enum class PhotoType(val label: String) {

@@ -63,7 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.LookNote
+import app.selects.mobile.look.LookNote
 import app.selects.mobile.db.Photo
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone

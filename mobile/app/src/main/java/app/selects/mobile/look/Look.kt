@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.look
 
 import kotlin.math.ln
 import kotlin.math.max
