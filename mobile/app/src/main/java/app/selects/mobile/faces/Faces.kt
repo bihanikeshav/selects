@@ -51,7 +51,7 @@ data class Me(val person: Person, val confirmed: Boolean)
  */
 object Faces {
     const val WORK = "selects-faces"
-    const val NOTIFICATION = 4
+    const val NOTIFICATION = 6
 
     /** Faces smaller than this are passers-by: kept with a box, but not counted. */
     const val COUNT_PX = 28
