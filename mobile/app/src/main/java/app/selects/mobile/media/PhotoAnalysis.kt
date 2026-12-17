@@ -2,8 +2,8 @@ package app.selects.mobile.media
 
 import android.graphics.Bitmap
 import app.selects.mobile.gallery.SmallCopy
-import app.selects.mobile.VisualFingerprint
-import app.selects.mobile.VisualSignature
+import app.selects.mobile.cleanup.VisualFingerprint
+import app.selects.mobile.cleanup.VisualSignature
 
 /** Reads pixels from a bounded preview. Never writes to the original. */
 internal object PhotoAnalysis {

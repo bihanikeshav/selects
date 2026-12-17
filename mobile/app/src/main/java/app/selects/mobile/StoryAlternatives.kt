@@ -13,6 +13,7 @@ import app.selects.mobile.cull.Roles
 import app.selects.mobile.cull.Selection
 import app.selects.mobile.cull.Stack
 import app.selects.mobile.cull.Verdict
+import app.selects.mobile.cleanup.Cleanup
 
 /**
  * Other photos that could stand in for one story frame, best first, so the owner can swap a frame

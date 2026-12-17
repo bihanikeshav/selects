@@ -14,7 +14,7 @@ import app.selects.mobile.db.LookRow
 import app.selects.mobile.db.LookStore
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.PhotoStore
-import app.selects.mobile.Cleanup
+import app.selects.mobile.cleanup.Cleanup
 import app.selects.mobile.cull.Culling
 import app.selects.mobile.cull.FaceSig
 import app.selects.mobile.cull.PhotoSignals

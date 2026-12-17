@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.gallery.AlbumSources
 import app.selects.mobile.media.Quality
-import app.selects.mobile.VisualSignature
+import app.selects.mobile.cleanup.VisualSignature
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

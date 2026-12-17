@@ -10,6 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.gallery.AlbumSources
+import app.selects.mobile.cleanup.Cleanup
 
 /** Dumps every lookalike match on a real library. Skipped unless SELECTS_DB is set. */
 @RunWith(RobolectricTestRunner::class)

@@ -357,8 +357,8 @@ private fun PreviewHeader(taken: Long, detail: String, dismiss: () -> Unit, acti
 
 /** A cleared photo large, or a cleared video playing, with its date, size and days left. */
 @Composable
-private fun ClearedPreview(item: app.selects.mobile.ClearedItem, dismiss: () -> Unit, deleteForGood: () -> Unit, restore: () -> Unit) {
-    val left = app.selects.mobile.Cleared.daysLeft(item)
+private fun ClearedPreview(item: app.selects.mobile.cleanup.ClearedItem, dismiss: () -> Unit, deleteForGood: () -> Unit, restore: () -> Unit) {
+    val left = app.selects.mobile.cleanup.Cleared.daysLeft(item)
     val days = "${count(left, "day")} left"
     val actions: @Composable RowScope.() -> Unit = {
         SelectsIconButton(Icons.Outlined.DeleteForever, "Delete for good", deleteForGood, tint = Selects.colors.onPhoto)
@@ -595,11 +595,11 @@ fun RawScreen(
 /** Recently cleared: what is in the phone's trash, with the days left, and Restore. */
 @Composable
 fun ClearedScreen(
-    items: List<app.selects.mobile.ClearedItem>,
+    items: List<app.selects.mobile.cleanup.ClearedItem>,
     contentPadding: PaddingValues,
     back: () -> Unit,
-    deleteForGood: (List<app.selects.mobile.ClearedItem>) -> Unit = {},
-    restore: (List<app.selects.mobile.ClearedItem>) -> Unit = {},
+    deleteForGood: (List<app.selects.mobile.cleanup.ClearedItem>) -> Unit = {},
+    restore: (List<app.selects.mobile.cleanup.ClearedItem>) -> Unit = {},
     /** Chosen from the start, for screenshots. */
     start: Set<Long> = emptySet(),
     trips: List<TripSpan> = emptyList(),
@@ -608,14 +608,14 @@ fun ClearedScreen(
     val page =
         rememberTripPage(
             "cleared", items, trips, listOf(Order.TRIP, Order.TAKEN, Order.LEAVING), { it.taken }, { it.bytes },
-            leaving = { it.expires }, inTrip = compareBy<app.selects.mobile.ClearedItem> { it.taken }.thenBy { it.uri },
+            leaving = { it.expires }, inTrip = compareBy<app.selects.mobile.cleanup.ClearedItem> { it.taken }.thenBy { it.uri },
         )
     // By address: a photo and a video can carry the same number.
     var picked by remember { mutableStateOf(items.filter { it.id in start }.map { it.uri }.toSet()) }
-    var shown by remember { mutableStateOf<app.selects.mobile.ClearedItem?>(null) }
+    var shown by remember { mutableStateOf<app.selects.mobile.cleanup.ClearedItem?>(null) }
     val cleared = page.items
     val chosen = cleared.filter { it.uri in picked }
-    fun chooseAll(some: List<app.selects.mobile.ClearedItem>) {
+    fun chooseAll(some: List<app.selects.mobile.cleanup.ClearedItem>) {
         val uris = some.mapTo(HashSet()) { it.uri }
         picked = if (picked.containsAll(uris)) picked - uris else picked + uris
     }
@@ -664,7 +664,7 @@ fun ClearedScreen(
         }
         head(formatBytes(cleared.sumOf { it.bytes }), "${count(cleared.size, "file")}. Android deletes them after 30 days.")
         orderChips(page, (if (chosen.size == cleared.size) "Choose none" else "Choose all") to { chooseAll(cleared) })
-        val rows: Rows<app.selects.mobile.ClearedItem> = { some ->
+        val rows: Rows<app.selects.mobile.cleanup.ClearedItem> = { some ->
             tileRows(some, { it.uri }, captioned = false) { item ->
                 val on = item.uri in picked
                 PhotoTile(
@@ -674,7 +674,7 @@ fun ClearedScreen(
                     selected = on,
                     onClick = { picked = if (on) picked - item.uri else picked + item.uri },
                     onLongClick = { shown = item },
-                    badge = { Badge("%,dd left".format(app.selects.mobile.Cleared.daysLeft(item))) },
+                    badge = { Badge("%,dd left".format(app.selects.mobile.cleanup.Cleared.daysLeft(item))) },
                     overlay = {
                         // The tick of a chosen one takes this corner.
                         if (item.video && !on)

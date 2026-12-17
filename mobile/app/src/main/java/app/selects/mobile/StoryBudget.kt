@@ -2,6 +2,7 @@ package app.selects.mobile
 
 import app.selects.mobile.util.dot
 import app.selects.mobile.db.Photo
+import app.selects.mobile.cleanup.CleanupGroup
 
 /**
  * "Keep the story, not every photo": for each trip, the photos that tell it (its Best and the ones

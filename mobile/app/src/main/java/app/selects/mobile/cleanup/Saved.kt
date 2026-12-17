@@ -1,10 +1,11 @@
-package app.selects.mobile
+package app.selects.mobile.cleanup
 
 import android.content.Context
 import android.content.SharedPreferences
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
+import app.selects.mobile.Replacements
 
 /**
  * Everything Selects has freed, ever: kept on the phone, shown on the totals page. An original

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cleanup
 
 import android.content.Context
 import app.selects.mobile.db.Photo
