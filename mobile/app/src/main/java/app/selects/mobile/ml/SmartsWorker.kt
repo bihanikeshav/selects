@@ -9,6 +9,7 @@ import androidx.work.WorkerParameters
 import app.selects.mobile.begin
 import app.selects.mobile.report
 import app.selects.mobile.Folders
+import app.selects.mobile.Gentle
 import app.selects.mobile.Heat
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.Work
@@ -115,9 +116,9 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         }
                         .onFailure { Log.w(TAG, "${spec.id} failed to open: ${it.message}") }
                 }
-                val inferExecutor = Executors.newSingleThreadExecutor(background("smarts-infer"))
+                val inferExecutor = Executors.newSingleThreadExecutor(Gentle.threads("smarts-infer"))
                 val inferThread = inferExecutor.asCoroutineDispatcher()
-                val decodeThreads = Executors.newFixedThreadPool(DECODERS, background("smarts-decode")).asCoroutineDispatcher()
+                val decodeThreads = Executors.newFixedThreadPool(DECODERS, Gentle.threads("smarts-decode")).asCoroutineDispatcher()
                 try {
                     if (loaded.isEmpty()) return@withContext Result.success()
                     val needs = SmartNeeds(Smarts.QUALITY in loaded, Smarts.AESTHETIC in loaded, Smarts.SIGLIP_IMAGE in loaded)
@@ -135,7 +136,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         if (batch.isEmpty()) break
                         // While the owner is using the app, read gently: one photo at a time with a
                         // pause, so scrolling and swiping keep every frame.
-                        val gentle = appVisible(context)
+                        val gentle = Gentle.appVisible(context)
                         val began = System.currentTimeMillis()
                         val rows = runBatch(batch, loaded, prompts, key, inferThread, decodeThreads, gentle, stats)
                         smarts.save(rows)
@@ -172,7 +173,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                                 smarts.missing(BATCH + receivedSkip.size, emptyList(), received, receivedNeeds).filter { it.id !in receivedSkip }.take(BATCH)
                             if (batch.isEmpty()) break
                             val began = System.currentTimeMillis()
-                            val rows = runBatch(batch, siglip, prompts, key, inferThread, decodeThreads, appVisible(context), stats)
+                            val rows = runBatch(batch, siglip, prompts, key, inferThread, decodeThreads, Gentle.appVisible(context), stats)
                             smarts.save(rows)
                             rows.filter { !it.failed && it.smart.embedding == null }.forEach { receivedSkip += it.id }
                             receivedDone += batch.size
@@ -250,7 +251,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     }
                 } finally {
                     pool.trySend(item.buffers)
-                    if (gentle) kotlinx.coroutines.delay(GENTLE_PAUSE_MS)
+                    if (gentle) kotlinx.coroutines.delay(Gentle.PAUSE_MS)
                 }
             }
         }
@@ -305,22 +306,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         return pooled.take(count)
     }
 
-    /** Threads that never compete with drawing the screen. */
-    private fun background(name: String) = java.util.concurrent.ThreadFactory { task ->
-        Thread({
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND + android.os.Process.THREAD_PRIORITY_LESS_FAVORABLE)
-            task.run()
-        }, name)
-    }
-
-    private fun appVisible(context: Context): Boolean {
-        val info = android.app.ActivityManager.RunningAppProcessInfo()
-        android.app.ActivityManager.getMyMemoryState(info)
-        return info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-    }
-
     companion object {
-        const val GENTLE_PAUSE_MS = 60L
         const val TAG = "SelectsSmarts"
         const val KEY = "smarts"
         /** Progress of reading received images for Clean up. */
