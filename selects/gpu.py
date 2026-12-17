@@ -9,12 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-# insightface / faster-whisper depend on the CPU ``onnxruntime`` wheel, which
-# overwrites ``onnxruntime-gpu``. ``selects doctor --fix`` reinstalls these.
-GPU_ORT_PACKAGES = (
-    "onnxruntime-gpu[cuda,cudnn]>=1.24",
-    "nvidia-cublas~=13.0",
-)
+# Windows runs models on DirectML. insightface / faster-whisper depend on the
+# CPU ``onnxruntime`` wheel, which overwrites ``onnxruntime-directml`` (both
+# install the ``onnxruntime`` module). ``selects doctor --fix`` reinstalls it.
+GPU_ORT_PACKAGES = ("onnxruntime-directml>=1.24",)
 
 # Friendly names for the execution providers we prioritise in onnx_rt.
 _PROVIDER_LABELS = {
@@ -134,16 +132,32 @@ def cpu_ort_hiding_nvidia() -> bool:
         return True
 
 
+def cpu_ort_on_windows() -> bool:
+    """Windows, but this ORT build has no DirectML provider (the CPU wheel won)."""
+    import sys
+
+    if sys.platform != "win32":
+        return False
+    try:
+        from selects.ml.onnx_rt import available_providers
+
+        return "DmlExecutionProvider" not in available_providers()
+    except Exception:
+        return True
+
+
 def repair_gpu_runtime() -> None:
-    """Uninstall the CPU ``onnxruntime`` wheel and install the CUDA extras.
+    """Uninstall the CPU ``onnxruntime`` wheel and reinstall DirectML (Windows).
 
     insightface and faster-whisper depend on ``onnxruntime``, which pip
-    installs *over* ``onnxruntime-gpu``. After ``pip install selects[ml]``
-    NVIDIA machines often have a CPU-only ORT until this runs.
+    installs *over* ``onnxruntime-directml`` (same module). After
+    ``pip install selects[ml]`` Windows may have a CPU-only ORT until this runs.
     """
     import subprocess
     import sys
 
+    if sys.platform != "win32":
+        raise RuntimeError("Only needed on Windows: other systems use the onnxruntime wheel")
     uninstall = subprocess.run(
         [sys.executable, "-m", "pip", "uninstall", "-y", "onnxruntime"],
         check=False,
@@ -151,11 +165,14 @@ def repair_gpu_runtime() -> None:
     if uninstall.returncode != 0:
         raise RuntimeError("pip uninstall onnxruntime failed")
     install = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--upgrade", *GPU_ORT_PACKAGES],
+        # --force-reinstall: removing the CPU wheel also removed files the
+        # DirectML wheel shares with it. --no-deps: those are already present.
+        [sys.executable, "-m", "pip", "install", "--upgrade", "--force-reinstall",
+         "--no-deps", *GPU_ORT_PACKAGES],
         check=False,
     )
     if install.returncode != 0:
-        raise RuntimeError("pip install onnxruntime-gpu failed")
+        raise RuntimeError("pip install onnxruntime-directml failed")
     from selects.ml import onnx_rt
 
     onnx_rt._GPU_DLLS_READY = False

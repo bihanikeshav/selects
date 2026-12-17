@@ -39,9 +39,10 @@ media = [
 ]
 ml = [
   # All models run on ONNX Runtime — no torch/transformers at runtime.
+  # Windows uses DirectML (any DX12 GPU, no CUDA install needed).
   # insightface and faster-whisper depend on the CPU ``onnxruntime`` wheel,
-  # which overwrites ``onnxruntime-gpu``. Keep the GPU extra last, and run
-  # ``selects doctor --fix`` after install on NVIDIA Windows.
+  # which can overwrite ``onnxruntime-directml`` (same module name). Run
+  # ``selects doctor --fix`` after install on Windows if no GPU is used.
   "sentencepiece>=0.2",       # SigLIP 2 Gemma tokenizer
   "huggingface-hub>=0.23",    # fetch ONNX / CTranslate2 weights from HF
   "faster-whisper>=1.0",      # Whisper via CTranslate2 (CUDA or int8 CPU)
@@ -51,8 +52,7 @@ ml = [
   "hdbscan>=0.8.33",
   "umap-learn>=0.5.5",
   "requests>=2.31",
-  "onnxruntime-gpu[cuda,cudnn]>=1.24; sys_platform == 'win32'",
-  "nvidia-cublas~=13.0; sys_platform == 'win32'",
+  "onnxruntime-directml>=1.24; sys_platform == 'win32'",
   "onnxruntime>=1.17; sys_platform != 'win32'",
 ]
 dev = [

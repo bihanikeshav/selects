@@ -125,10 +125,11 @@ def test_repair_gpu_runtime_runs_pip(monkeypatch):
         return _R()
 
     monkeypatch.setattr("subprocess.run", fake_run)
+    monkeypatch.setattr("sys.platform", "win32")
     repair_gpu_runtime()
     flat = [" ".join(c) for c in cmds]
     assert any("uninstall" in line and "onnxruntime" in line for line in flat)
-    assert any("onnxruntime-gpu" in line for line in flat)
+    assert any("onnxruntime-directml" in line and "--force-reinstall" in line for line in flat)
     assert GPU_ORT_PACKAGES[0].split("[")[0] in " ".join(flat)
 
 
@@ -137,3 +138,30 @@ def test_cpu_ort_hiding_nvidia_false_without_gpu(monkeypatch):
     from selects.gpu import cpu_ort_hiding_nvidia
 
     assert cpu_ort_hiding_nvidia() is False
+
+
+def test_windows_hint_when_the_cpu_wheel_replaced_directml(monkeypatch):
+    from selects.gpu import cpu_ort_on_windows
+
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setattr(
+        "selects.ml.onnx_rt.available_providers", lambda: ["CPUExecutionProvider"]
+    )
+    assert cpu_ort_on_windows() is True
+    monkeypatch.setattr(
+        "selects.ml.onnx_rt.available_providers",
+        lambda: ["DmlExecutionProvider", "CPUExecutionProvider"],
+    )
+    assert cpu_ort_on_windows() is False
+    monkeypatch.setattr("sys.platform", "linux")
+    assert cpu_ort_on_windows() is False
+
+
+def test_directml_is_chosen_before_cpu(monkeypatch):
+    from selects.ml import onnx_rt
+
+    monkeypatch.setattr(
+        onnx_rt, "available_providers",
+        lambda: ["DmlExecutionProvider", "CPUExecutionProvider"],
+    )
+    assert onnx_rt.select_providers() == ["DmlExecutionProvider", "CPUExecutionProvider"]

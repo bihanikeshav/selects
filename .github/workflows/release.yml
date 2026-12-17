@@ -66,6 +66,16 @@ jobs:
           # umap (working AI instead of ImportError-ing on first use) and
           # pywebview (the native desktop window).
           pip install ".[ml,desktop]" pyinstaller  # non-editable: avoids PEP 660 editable-hook issues
+      - name: Keep DirectML ONNX Runtime (Windows)
+        if: runner.os == 'Windows'
+        # insightface/faster-whisper pull the CPU onnxruntime wheel, which can
+        # overwrite onnxruntime-directml (same module). Put DirectML back and
+        # fail the build if the bundle would ship without it.
+        shell: bash
+        run: |
+          pip uninstall -y onnxruntime
+          pip install --force-reinstall --no-deps "onnxruntime-directml>=1.24"
+          python -c "import onnxruntime as o; p = o.get_available_providers(); print(p); assert 'DmlExecutionProvider' in p"
       - name: Fetch darktable for bundling (Windows)
         if: runner.os == 'Windows'
         # Silent-installs darktable into vendor/darktable (Inno Setup, no extra
