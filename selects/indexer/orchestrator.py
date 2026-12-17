@@ -9,7 +9,16 @@ from sqlalchemy import delete, func, select, update
 
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
-from selects.db.models import FaceEmbedding, Person, PhotoPerson, PipelineState, Photo, Video
+from selects.db.models import (
+    AestheticScore,
+    FaceEmbedding,
+    Person,
+    PhotoPerson,
+    PipelineState,
+    Photo,
+    StageMark,
+    Video,
+)
 from selects.decode import decode, has_rotation
 from selects.decode.video import decode_first_frame, probe
 from selects.indexer.exif import read_exif
@@ -416,6 +425,11 @@ def _ingest_photo(
             # trigger several GB of model inference again.
             if p.sha256 != sha:
                 _reset_pipeline(s, p.id)
+            else:
+                # The preview was rebuilt: let a failed classical pass retry.
+                ps = s.get(PipelineState, p.id)
+                if ps is not None:
+                    ps.error = None
 
         p.sha256 = sha
         p.mtime = st.st_mtime
@@ -467,6 +481,13 @@ def _ingest_video(
 
 
 def _reset_pipeline(s, photo_id: int) -> None:
+    # New picture: score it again and let stages that found nothing retry.
+    s.execute(
+        update(AestheticScore)
+        .where(AestheticScore.photo_id == photo_id)
+        .values(ap25_score=None)
+    )
+    s.execute(delete(StageMark).where(StageMark.photo_id == photo_id))
     ps = s.get(PipelineState, photo_id)
     if ps is None:
         s.add(PipelineState(photo_id=photo_id))

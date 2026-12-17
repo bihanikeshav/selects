@@ -79,6 +79,9 @@ def run_classical_stage(cfg: FolderConfig, on_progress: ProgressCb = None) -> in
             s.query(Photo, PipelineState)
             .join(PipelineState, Photo.id == PipelineState.photo_id)
             .filter(PipelineState.classical_done.is_(False))
+            # A photo that failed keeps its error and is not tried on every
+            # run; re-indexing a changed file clears the error.
+            .filter(PipelineState.error.is_(None))
             .all()
         )
         # Detach for use outside session

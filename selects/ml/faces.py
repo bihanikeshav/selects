@@ -16,10 +16,16 @@ from selects.classical.faces import detect_faces
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import ClassicalScore, FaceEmbedding, Photo
+from selects.db.stage_marks import mark, marked_ids
 from selects.ml.face_attributes import compute_face_attributes
 from selects.util import chunked
 
 log = logging.getLogger(__name__)
+
+# Raise when the face model changes, to read photos again where it found no
+# usable face before.
+FACE_VERSION = 1
+_STAGE = "face_embed"
 
 
 def run_face_embedding_stage(
@@ -45,6 +51,7 @@ def run_face_embedding_stage(
             r[0]
             for r in s.query(FaceEmbedding.photo_id).distinct().all()
         }
+        done_ids |= marked_ids(s, _STAGE, FACE_VERSION)
         pending_ids = sorted(face_photo_ids - done_ids)
         id_to_preview: dict[int, str | None] = {}
         for chunk in chunked(pending_ids):
@@ -82,11 +89,12 @@ def run_face_embedding_stage(
                 img = np.asarray(im.convert("RGB"), dtype=np.uint8)
 
             faces = detect_faces(img)
-            if not faces:
-                # classical said there were faces, but re-run finds none — skip
-                continue
 
             with session_scope(Session) as s:
+                if not any(face.embedding is not None for face in faces):
+                    # classical said there were faces, but this run found none
+                    # with an embedding: remember it so it is not read again.
+                    mark(s, _STAGE, FACE_VERSION, [photo_id])
                 for face_index, face in enumerate(faces):
                     if face.embedding is None:
                         log.warning(

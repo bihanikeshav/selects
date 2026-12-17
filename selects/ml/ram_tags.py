@@ -17,7 +17,8 @@ from PIL import Image
 
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
-from selects.db.models import Photo, PhotoTag
+from selects.db.models import Photo, PhotoTag, StageMark
+from selects.db.stage_marks import mark, marked_ids
 from selects.ml.onnx_rt import model_session, repo_file
 from selects.util import chunked
 
@@ -99,6 +100,10 @@ def _infer_tags(image_path: str, top_n: int = 15) -> list[str]:
 # Public entry point                                                            #
 # ──────────────────────────────────────────────────────────────────────────── #
 
+# Raise when the tagger changes, to try photos again that got no tags.
+RAM_VERSION = 1
+
+
 def run_ram_tagging_stage(
     cfg: FolderConfig,
     on_progress: Callable[[int, int, str], None] | None = None,
@@ -119,6 +124,7 @@ def run_ram_tagging_stage(
         if rerun:
             # Delete existing RAM tags so we re-run everything
             s.query(PhotoTag).filter(PhotoTag.source == "ram").delete()
+            s.query(StageMark).filter(StageMark.stage == "ram_tag").delete()
             s.flush()
 
         # Photos with at least one embedding (means they're indexed)
@@ -131,6 +137,9 @@ def run_ram_tagging_stage(
         already_done: set[int] = {
             r[0] for r in s.query(PhotoTag.photo_id).filter(PhotoTag.source == "ram").all()
         }
+
+        # Photos RAM++ already read and found nothing to tag.
+        already_done |= marked_ids(s, "ram_tag", RAM_VERSION)
 
         todo_ids = sorted(indexed_ids - already_done)
 
@@ -163,6 +172,7 @@ def run_ram_tagging_stage(
     for batch_start in range(0, total, batch_size):
         batch = photo_rows_list[batch_start:batch_start + batch_size]
         tag_rows: list[tuple[int, str]] = []  # (photo_id, tag)
+        no_tags: list[int] = []
 
         for photo_id, photo_path, preview_path in batch:
             # Prefer preview (smaller) for inference; fall back to original
@@ -173,6 +183,8 @@ def run_ram_tagging_stage(
 
             try:
                 tags = _infer_tags(abs_path, top_n=top_n)
+                if not tags:
+                    no_tags.append(photo_id)
             except Exception as exc:
                 log.warning("RAM++ failed on photo %d (%s): %s", photo_id, abs_path, exc)
                 tags = []
@@ -190,6 +202,7 @@ def run_ram_tagging_stage(
 
         # Write batch to DB
         with session_scope(Session) as s:
+            mark(s, "ram_tag", RAM_VERSION, no_tags)
             for photo_id, tag in tag_rows:
                 # Use merge/upsert pattern: delete first then insert
                 existing = (

@@ -426,6 +426,24 @@ class PipelineState(Base):
     )
 
 
+class StageMark(Base):
+    """A stage looked at this photo and has nothing more to do for it.
+
+    For photos where a stage stores no output row (no tags found, no face
+    embeddings, a preview that will not load), so it is not tried again on
+    every run. ``version`` is the stage's version when it ran; raising the
+    stage's version tries those photos again.
+    """
+
+    __tablename__ = "stage_marks"
+
+    photo_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("photos.id", ondelete="CASCADE"), primary_key=True
+    )
+    stage: Mapped[str] = mapped_column(String(32), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+
 class Embedding(Base):
     """SigLIP image embedding + IQA score for a photo."""
 
