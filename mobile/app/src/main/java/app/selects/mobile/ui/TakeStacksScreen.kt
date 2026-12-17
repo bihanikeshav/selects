@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
+import app.selects.mobile.count
 import app.selects.mobile.Cleanup
 import app.selects.mobile.CleanupGroup
 import app.selects.mobile.Photo
@@ -206,7 +207,7 @@ fun TakeStacksScreen(
                     item(key = "empty") { EmptyState(Icons.Outlined.TaskAlt, "All clear", "Nothing left to review.") }
                     return@PushedPage
                 }
-                head(formatBytes(going.sumOf { it.bytes }), "%,d photo%s, %,d moment%s. %s".format(going.size, if (going.size == 1) "" else "s", stacks.size, if (stacks.size == 1) "" else "s", stacksIntro(kind)))
+                head(formatBytes(going.sumOf { it.bytes }), "${count(going.size, "photo")}, ${count(stacks.size, "moment")}. ${stacksIntro(kind)}")
                 orderChips(
                     page,
                     "One by one" to

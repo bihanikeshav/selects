@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -62,6 +61,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.Album
+import app.selects.mobile.PlaceHit
+import app.selects.mobile.nameIndex
+import app.selects.mobile.placeIndex
 import app.selects.mobile.PersonCard
 import app.selects.mobile.Photo
 import app.selects.mobile.UiState
@@ -89,9 +91,8 @@ import kotlinx.coroutines.withContext
 import app.selects.mobile.ui.design.SearchField
 import app.selects.mobile.ui.design.bleed
 import app.selects.mobile.ui.design.scrolledUnder
-
-/** Photos taken in one place, as search shows it. */
-private class PlaceHit(val name: String, val photos: List<Photo>)
+import app.selects.mobile.ui.design.withGutter
+import app.selects.mobile.ui.design.fullItem
 
 /** Why the photo grid is empty or partial, said plainly. */
 private enum class PhotoNote { NO_MODEL, NOT_READ, FAILED, NONE_FOUND }
@@ -200,7 +201,7 @@ fun SearchScreen(
             columns = GridCells.Fixed(Columns),
             state = grid,
             contentPadding =
-                PaddingValues(start = Space.Gutter, end = Space.Gutter, top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding()),
+                inner.withGutter(),
             horizontalArrangement = Arrangement.spacedBy(Space.Grid),
             verticalArrangement = Arrangement.spacedBy(Space.Grid),
             modifier = Modifier.fillMaxSize(),
@@ -213,7 +214,7 @@ fun SearchScreen(
             val headers = Headers()
             if (shown.people.isNotEmpty()) {
                 header(headers, "People", count = shown.people.size)
-                full("people") { PeopleRow(shown.people, state.meId, openPerson) }
+                fullItem("people") { PeopleRow(shown.people, state.meId, openPerson) }
             }
             if (shown.places.isNotEmpty()) {
                 header(headers, "Places", count = shown.places.size)
@@ -223,7 +224,7 @@ fun SearchScreen(
             }
             if (shown.trips.isNotEmpty()) {
                 header(headers, "Trips", count = shown.trips.size)
-                shown.trips.forEach { album -> full("trip-${album.key}") { TripResult(album) { openAlbum(album) } } }
+                shown.trips.forEach { album -> fullItem("trip-${album.key}") { TripResult(album) { openAlbum(album) } } }
             }
             val photos = shown.photos
             if (photos.isNotEmpty()) {
@@ -240,7 +241,7 @@ fun SearchScreen(
             }
             val nothing = shown.people.isEmpty() && shown.places.isEmpty() && shown.trips.isEmpty() && shown.words.isEmpty()
             if (shown.note == PhotoNote.NONE_FOUND && nothing)
-                full("none") {
+                fullItem("none") {
                     EmptyState(Icons.Outlined.SearchOff, "No results", "Nothing matches \"${shown.query}\".", Modifier.bleed().padding(top = Space.s), page = false)
                 }
             else {
@@ -253,7 +254,7 @@ fun SearchScreen(
                         null -> if (shown.searching && photos.isEmpty()) "Searching photos" else null
                     }
                 if (note != null)
-                    full("note") {
+                    fullItem("note") {
                         Text(note, style = Selects.type.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.l))
                     }
             }
@@ -280,22 +281,19 @@ private fun SearchBar(topInset: Dp, scrolledUnder: Boolean, searching: Boolean, 
     }
 }
 
-private fun LazyGridScope.full(key: String, content: @Composable () -> Unit) =
-    item(key = key, span = { GridItemSpan(maxLineSpan) }) { content() }
-
 /** Counts section headers, so the first one sits close under the bar and the rest keep the section rhythm. */
 private class Headers(var n: Int = 0)
 
 private fun LazyGridScope.header(headers: Headers, text: String, count: Int? = null, meta: String? = null) {
     val top = if (headers.n++ == 0) Space.xs else Space.Section
-    full("h-$text") { SectionHeader(text, Modifier.bleed(), count = count, meta = meta, top = top) }
+    fullItem("h-$text") { SectionHeader(text, Modifier.bleed(), count = count, meta = meta, top = top) }
 }
 
 /** Places three to a row, every one the same tile: a square cover photo, the name and how many. */
 private fun LazyGridScope.places(places: List<PlaceHit>, open: (PlaceHit) -> Unit) {
     val covers = coverOrder(places)
     places.chunked(PlacesPerRow).forEach { row ->
-        full("places-${row.first().name}") {
+        fullItem("places-${row.first().name}") {
             Row(Modifier.padding(bottom = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 row.forEach { place -> PlaceCard(place, covers[place.name].orEmpty(), Modifier.weight(1f)) { open(place) } }
                 repeat(PlacesPerRow - row.size) { Spacer(Modifier.weight(1f)) }
@@ -319,14 +317,14 @@ private fun LazyGridScope.explore(
     val headers = Headers()
     if (people.isNotEmpty()) {
         header(headers, "People")
-        full("people") { PeopleRow(people.take(20), meId, openPerson) }
+        fullItem("people") { PeopleRow(people.take(20), meId, openPerson) }
     }
     if (places.isNotEmpty()) {
         header(headers, "Places")
         places(places, pick)
     } else if (placesLoading) {
         header(headers, "Places")
-        full("places-loading") {
+        fullItem("places-loading") {
             Row(Modifier.padding(bottom = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 repeat(PlacesPerRow) {
                     Column(Modifier.weight(1f)) {
@@ -338,7 +336,7 @@ private fun LazyGridScope.explore(
             }
         }
     }
-    full("hint") {
+    fullItem("hint") {
         Text(
             if (modelInstalled) "Type what is in the photo, for example \"sunset\" or \"dog\". You can add a name or place: \"Asha beach\"."
             else "Search people, places and trips. To search photos, download the text model in Settings, Diagnostics.",
@@ -465,35 +463,6 @@ private fun TripResult(album: Album, open: () -> Unit) {
         leading = { RowThumb(album.covers.firstOrNull()) },
         onClick = open,
     )
-}
-
-/** Town name to the photos taken there (newest first), from GPS and from trip place names. */
-private fun placeIndex(corpus: List<Photo>, albums: List<Album>, placeOf: (Photo) -> String?): Map<String, PlaceHit> {
-    val names = HashMap<Long, String?>()
-    val byPlace = LinkedHashMap<String, Pair<String, LinkedHashSet<Photo>>>()
-    fun add(name: String, photos: Collection<Photo>) {
-        val clean = name.removePrefix("Near ").trim()
-        if (clean.length < 2) return
-        byPlace.getOrPut(clean.lowercase(Locale.ROOT)) { clean to LinkedHashSet() }.second.addAll(photos)
-    }
-    corpus.forEach { photo ->
-        val lat = photo.latitude ?: return@forEach
-        val lon = photo.longitude ?: return@forEach
-        // Lookups are shared by photos within about a kilometre.
-        val cell = (Math.round(lat * 100) shl 32) xor (Math.round(lon * 100) and 0xffffffffL)
-        val name = if (cell in names) names[cell] else runCatching { placeOf(photo) }.getOrNull().also { names[cell] = it }
-        name?.let { add(it, listOf(photo)) }
-    }
-    albums.forEach { album -> album.group.place?.split(',', '&', '·')?.forEach { add(it, album.photos) } }
-    return byPlace.mapValues { (_, v) -> PlaceHit(v.first, v.second.sortedByDescending { it.taken }) }
-}
-
-/** Lowercase names, first names and "me" to person ids. */
-private fun nameIndex(people: List<PersonCard>, meId: Long?): Map<String, Set<Long>> {
-    val out = HashMap<String, MutableSet<Long>>()
-    people.forEach { card -> if (card.person.named) PhotoSearch.nameKeys(card.person.name).forEach { out.getOrPut(it) { LinkedHashSet() } += card.person.id } }
-    if (meId != null) out.getOrPut("me") { LinkedHashSet() } += meId
-    return out
 }
 
 /** One search. [partial] shows people, places and trips at once, before the photos are ranked. */

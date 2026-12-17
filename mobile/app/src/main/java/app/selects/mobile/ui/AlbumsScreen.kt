@@ -54,11 +54,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.selects.mobile.count
 import app.selects.mobile.Album
 import app.selects.mobile.AppSettings
 import app.selects.mobile.GroupKind
 import app.selects.mobile.Photo
-import app.selects.mobile.TripCull
 import app.selects.mobile.UiState
 import app.selects.mobile.WorldMap
 import app.selects.mobile.ui.design.ButtonKind
@@ -367,14 +367,6 @@ fun glance(album: Album, state: UiState): Glance {
 /** The trip's picture: the same one on its card, its page and everywhere else, also before the photos are sorted. */
 fun coverOf(album: Album, state: UiState): Photo? = glance(album, state).picks.firstOrNull() ?: album.covers.firstOrNull()
 
-/** One line on what is left to do in a trip. */
-fun cullLine(cull: TripCull?): String? =
-    when {
-        cull == null -> null
-        cull.toReview > 0 -> "%,d to review".format(cull.toReview)
-        else -> "All reviewed"
-    }
-
 /** A trip to one place: its best photo with the name and dates on it. One size for every trip. */
 @Composable
 private fun TripCard(album: Album, glance: Glance, open: () -> Unit) {
@@ -410,7 +402,7 @@ private fun TripCard(album: Album, glance: Glance, open: () -> Unit) {
 }
 
 private fun datesAndPhotos(album: Album): String =
-    listOfNotNull(album.group.dateLabel.takeIf { it != album.title }, "%,d photo%s".format(album.photos.size, if (album.photos.size == 1) "" else "s")).joinToString(" · ")
+    listOfNotNull(album.group.dateLabel.takeIf { it != album.title }, count(album.photos.size, "photo")).joinToString(" · ")
 
 /** The best photo of up to three of a journey's places, the one with the most good photos first. */
 internal fun journeyCovers(places: List<Pair<Album, Glance>>): List<Photo> {

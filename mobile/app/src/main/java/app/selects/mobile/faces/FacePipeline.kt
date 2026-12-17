@@ -21,8 +21,8 @@ class FacePipeline(
     val embed: Engine,
     val attrib: Engine?,
 ) : AutoCloseable {
-    /** Accumulated nanoseconds: detect (incl. input), embed, attrib; the face count; photos read again sharper. */
-    val stats = LongArray(5)
+    /** What this pipeline has done so far, for the run log. */
+    val stats = FaceTimes()
 
     /** Faces in one preview: detection, then identity and eyes for each face. */
     fun read(bitmap: Bitmap): List<NewFace> = withSoftware(bitmap) { faces(it, detect(it)) }
@@ -33,7 +33,7 @@ class FacePipeline(
             val t = System.nanoTime()
             val (input, scale) = FaceCrops.detectorInput(software, detectSize)
             val out = detect.run(input)
-            FaceGeometry.decode(out, detectSize / FaceGeometry.STRIDE, scale, DETECT_THRESHOLD).also { stats[0] += System.nanoTime() - t }
+            FaceGeometry.decode(out, detectSize / FaceGeometry.STRIDE, scale, DETECT_THRESHOLD).also { stats.detectNs += System.nanoTime() - t }
         }
 
     /**
@@ -64,14 +64,14 @@ class FacePipeline(
                     if (px >= EMBED_PX) {
                         val t = System.nanoTime()
                         embedding = FaceClustering.unit(embed.run(FaceCrops.aligned(software, d, 112)).copyOf())
-                        stats[1] += System.nanoTime() - t
+                        stats.embedNs += System.nanoTime() - t
                     }
                     if (px >= EYES_PX && attrib != null) {
                         val t = System.nanoTime()
                         attributes = attrib.run(FaceCrops.square(software, d, 128, ATTRIB_SCALE))
-                        stats[2] += System.nanoTime() - t
+                        stats.attribNs += System.nanoTime() - t
                     }
-                    stats[3]++
+                    stats.faces++
                     val left = d.left.coerceIn(0f, w)
                     val top = d.top.coerceIn(0f, h)
                     NewFace(
@@ -93,7 +93,7 @@ class FacePipeline(
         }
 
     private inline fun <T> withSoftware(bitmap: Bitmap, block: (Bitmap) -> T): T {
-        val software = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
+        val software = app.selects.mobile.SmallCopy.software(bitmap)
         try {
             return block(software)
         } finally {
@@ -138,10 +138,25 @@ class FacePipeline(
         /** The attribute model's crop: the detector box, this much larger. */
         const val ATTRIB_SCALE = 1.0f
 
+        private const val CHIPS_AGAIN = "chips_again_kept"
+
         /** Opens the installed face models; null without the detector or the embedding model. */
         fun open(context: Context, installed: Map<String, Pair<ModelSpec, File>>): FacePipeline? {
+            // The chips were turned off for the face models when the phone went down while two passes
+            // closed and reopened them within a second. They now stay loaded (see Kept): both chips are
+            // tried once more, and the guard turns one off again if the phone goes down while loading.
+            val prefs = context.getSharedPreferences("faces", 0)
+            if (!prefs.getBoolean(CHIPS_AGAIN, false)) {
+                listOf(FaceModels.DETECT, FaceModels.EMBED, FaceModels.ATTRIB).forEach {
+                    app.selects.mobile.ml.NpuGuard.reenable(context, it)
+                    app.selects.mobile.ml.NpuGuard.reenable(context, it + app.selects.mobile.ml.NpuGuard.GPU)
+                }
+                prefs.edit().putBoolean(CHIPS_AGAIN, true).apply()
+            }
             fun load(id: String): Engine? {
                 val (spec, file) = installed[id] ?: return null
+                // The AI chip first, as measured fastest for this chip (recognition about 15 ms a face there, about
+                // 240 ms on the graphics chip). The models stay loaded between passes (see Kept).
                 return runCatching { Engines.open(context, spec, file) }
                     .onSuccess { Log.i(TAG, "$id ${spec.version} on ${it.accelerator} in %.0f ms".format(it.loadMs)) }
                     .onFailure { Log.w(TAG, "$id failed to open: ${it.message}") }
@@ -153,4 +168,13 @@ class FacePipeline(
             return FacePipeline(detect, size, embed, load(FaceModels.ATTRIB))
         }
     }
+}
+
+/** Accumulated nanoseconds of detection (with its input), identity and eyes; faces found; photos read again sharper. */
+class FaceTimes {
+    var detectNs = 0L
+    var embedNs = 0L
+    var attribNs = 0L
+    var faces = 0L
+    var sharper = 0L
 }

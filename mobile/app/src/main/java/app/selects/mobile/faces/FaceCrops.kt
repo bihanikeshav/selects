@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import app.selects.mobile.ml.ImageInput
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -27,17 +28,8 @@ object FaceCrops {
         val argb = IntArray(w * h)
         scaled.getPixels(argb, 0, w, 0, 0, w, h)
         if (scaled !== bitmap) scaled.recycle()
-        val plane = size * size
-        val out = FloatArray(3 * plane)
-        for (y in 0 until h) {
-            val row = y * size
-            for (x in 0 until w) {
-                val p = argb[y * w + x]
-                out[row + x] = ((p shr 16) and 255) / 255f
-                out[plane + row + x] = ((p shr 8) and 255) / 255f
-                out[2 * plane + row + x] = (p and 255) / 255f
-            }
-        }
+        val out = FloatArray(3 * size * size)
+        ImageInput.planes(argb, w, h, out, plane = size * size, stride = size)
         return out to scale
     }
 
@@ -124,14 +116,8 @@ object FaceCrops {
         val h = bitmap.height
         val argb = IntArray(w * h)
         bitmap.getPixels(argb, 0, w, 0, 0, w, h)
-        val plane = w * h
-        val out = FloatArray(3 * plane)
-        for (i in argb.indices) {
-            val p = argb[i]
-            out[i] = ((p shr 16) and 255) / 255f
-            out[plane + i] = ((p shr 8) and 255) / 255f
-            out[2 * plane + i] = (p and 255) / 255f
-        }
+        val out = FloatArray(3 * w * h)
+        ImageInput.planes(argb, w, h, out)
         return out
     }
 }

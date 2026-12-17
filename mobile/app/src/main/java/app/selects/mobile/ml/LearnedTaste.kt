@@ -5,7 +5,6 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import kotlin.math.exp
-import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -157,16 +156,6 @@ object LearnedTaste {
         }
         return FloatArray(dim) { w[it].toFloat() }
     }
-
-    /** Mean loss of [w] on the labels, for checks. */
-    fun loss(w: FloatArray, pairs: List<Pair<FloatArray, FloatArray>>, labels: List<Label>): Double =
-        pairs.indices.sumOf { i ->
-            var z = 0.0
-            for (j in w.indices) z += w[j] * (pairs[i].first[j] - pairs[i].second[j])
-            val p = sigmoid(z).coerceIn(1e-9, 1 - 1e-9)
-            val t = if (labels[i].tie) 0.5 else 1.0
-            -(t * ln(p) + (1 - t) * ln(1 - p))
-        } / pairs.size.coerceAtLeast(1)
 
     private fun sigmoid(z: Double) = if (z >= 0) 1 / (1 + exp(-z)) else exp(z).let { it / (1 + it) }
 

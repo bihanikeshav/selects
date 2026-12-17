@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import app.selects.mobile.count
 import app.selects.mobile.PersonCard
 import app.selects.mobile.Photo
 import app.selects.mobile.formatBytes
@@ -103,7 +104,7 @@ fun OnlyThemScreen(
             item(key = "empty") { EmptyState(Icons.Outlined.Person, "No photos", "Photos that show only $name are listed here.") }
             return@PushedPage
         }
-        head("%,d photo%s".format(photos.size, if (photos.size == 1) "" else "s"), "Only $name is in them.") { FaceAvatar(card.cover, card.face, 64.dp) }
+        head(count(photos.size, "photo"), "Only $name is in them.") { FaceAvatar(card.cover, card.face, 64.dp) }
         item(key = "status") {
             // What to do next, in one line that never changes height.
             Text(

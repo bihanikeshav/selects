@@ -31,6 +31,8 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         withContext(Dispatchers.IO) {
             val context = applicationContext
             if (Work.paused(context)) return@withContext Result.success()
+            // Faces are measured once found: the face pass starts this again when it is done.
+            if (app.selects.mobile.faces.Faces.running(context)) return@withContext Result.success()
             PhotoStore(context).use { store ->
                 FaceStore(context).use { faces ->
                     val looks = LookStore(store)
@@ -46,7 +48,8 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             while (done < todo.size) {
                                 ensureActive()
                                 if (Work.paused(context)) break
-                                if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
+                                // Out of time: the rest is queued after this pass, under the charger rule as it is now.
+                                if (System.currentTimeMillis() > deadline) return@withContext Result.success().also { start(context) }
                                 // One at a time while the app is on the screen.
                                 val some = todo.subList(done, minOf(todo.size, done + if (Gentle.appVisible(context)) 1 else THREADS * 4))
                                 val began = System.currentTimeMillis()

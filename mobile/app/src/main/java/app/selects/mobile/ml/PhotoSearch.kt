@@ -3,7 +3,6 @@ package app.selects.mobile.ml
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /**
  * Photo embeddings packed for fast scoring: one signed byte per value plus one scale per photo,
@@ -109,13 +108,7 @@ object PhotoSearch {
         require(vectors.isNotEmpty())
         val out = FloatArray(vectors[0].size)
         vectors.forEach { v -> for (i in out.indices) out[i] += v[i] }
-        var sum = 0.0
-        for (x in out) sum += x * x
-        if (sum > 0) {
-            val inv = (1 / sqrt(sum)).toFloat()
-            for (i in out.indices) out[i] *= inv
-        }
-        return out
+        return SmartsStore.unit(out)
     }
 
     /**

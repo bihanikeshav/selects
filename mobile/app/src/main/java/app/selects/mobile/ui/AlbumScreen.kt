@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.selects.mobile.DayMonthYear
 import app.selects.mobile.Album
 import app.selects.mobile.Photo
 import app.selects.mobile.ui.design.Chip
@@ -80,7 +81,6 @@ fun AlbumScreen(
     BackHandler(filter != "All") { filter = "All" }
     val list = rememberLazyListState()
     val topInset = contentPadding.calculateTopPadding()
-    val months = remember { java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH) }
 
     GlassScaffold(
         contentPadding,
@@ -139,7 +139,7 @@ fun AlbumScreen(
                 Modifier.align(Alignment.TopEnd).padding(top = inner.calculateTopPadding() + Space.xs, bottom = inner.calculateBottomPadding()),
             ) { index ->
                 rows.getOrNull(index - HeadItems)?.first()?.takeIf { it.taken > 0 }?.let {
-                    java.time.Instant.ofEpochMilli(it.taken).atZone(java.time.ZoneId.systemDefault()).format(months)
+                    java.time.Instant.ofEpochMilli(it.taken).atZone(java.time.ZoneId.systemDefault()).format(DayMonthYear)
                 }
             }
         }

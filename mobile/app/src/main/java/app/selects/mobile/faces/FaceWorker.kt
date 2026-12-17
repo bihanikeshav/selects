@@ -18,7 +18,6 @@ import app.selects.mobile.MediaAccess
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.SmallCopy
 import app.selects.mobile.Work
-import app.selects.mobile.tryForeground
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max
@@ -37,7 +36,7 @@ import kotlinx.coroutines.withContext
  * Reads each photo once (again only when its file changes) through [FacePipeline]: the cached
  * 512 px thumbnail, and a 2048 px preview only for photos with small faces (about a third of trip
  * photos). Previews are decoded
- * on four threads ahead of one inference thread; models load once per run. Faces are saved per batch; people are updated every few hundred photos and refined
+ * on two threads ahead of one inference thread; models load once per run. Faces are saved per batch; people are updated every few hundred photos and refined
  * at the end, so the People list fills in while the pass runs. Stops when paused; waits for the
  * charger when the owner asked for that (a constraint set by [Faces.start]).
  */
@@ -58,7 +57,18 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     /** Focus is judged on faces, so it is measured once they are found. */
-    override suspend fun doWork(): Result = find().also { if (it == Result.success()) app.selects.mobile.LookWorker.start(applicationContext) }
+    override suspend fun doWork(): Result =
+        run {
+            Faces.reading.incrementAndGet()
+            try { find() } finally { Faces.reading.decrementAndGet() }
+        }.also {
+            // Focus, light and the photo models waited for this pass: one heavy job at a time.
+            if (it != Result.retry()) {
+                app.selects.mobile.LookWorker.start(applicationContext)
+                // Queued after the pass that stood aside, which may not have ended yet.
+                if (Faces.takeSmartsWaiting(applicationContext)) app.selects.mobile.Work.smarts(applicationContext, after = true)
+            }
+        }
 
     private suspend fun find(): Result =
         withContext(Dispatchers.IO) {
@@ -126,7 +136,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     val t = System.nanoTime()
                     cluster(faces, refine = true)
                     val clusterMs = (System.nanoTime() - t) / 1e6
-                    report(context, processed, (System.nanoTime() - started), decodeNs, clusterMs, pipeline, faces)
+                    logRun(context, processed, (System.nanoTime() - started), decodeNs, clusterMs, pipeline, faces)
                     Result.success()
                 } finally {
                     inferThread.close()
@@ -175,16 +185,20 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             launch(decode) {
                 permits.acquire()
                 val t = System.nanoTime()
+                // A photo whose small copy is only the tiny one from inside the file is read once, sharp.
+                var sharp = false
                 val bitmap =
                     try {
-                        if (found != null) preview(applicationContext, photo.uri.toUri()) else thumbnail(applicationContext, photo.uri.toUri())
+                        if (found != null) preview(applicationContext, photo.uri.toUri())
+                        else firstLook(applicationContext, photo.uri.toUri(), photo.aspect).also { sharp = it.second }.first
                     } catch (error: kotlinx.coroutines.CancellationException) {
                         throw error
                     } catch (error: Exception) {
                         Log.w(TAG, "Could not read ${photo.uri}: ${error.message}")
                         null
                     }
-                ready.send(Prepared(photo, bitmap, System.nanoTime() - t, found, foundLong))
+                if (sharp) ready.send(Prepared(photo, bitmap, System.nanoTime() - t, emptyList(), 1))
+                else ready.send(Prepared(photo, bitmap, System.nanoTime() - t, found, foundLong))
             }
         batch.forEach { load(it) }
         val rows = ArrayList<PhotoFaces>(batch.size)
@@ -201,7 +215,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     }
                     if (!item.detail && !SmallCopy.sameShape(bitmap.width, bitmap.height, item.photo.aspect)) {
                         // This small copy is cut or has bars: a place in it is another place in the photo.
-                        pipeline.stats[4]++
+                        pipeline.stats.sharper++
                         load(item.photo, emptyList(), 1)
                         continue
                     }
@@ -223,7 +237,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             rows += PhotoFaces(item.photo.id, item.photo.modified, emptyList(), failed = true)
                         }
                         faces == null -> {
-                            pipeline.stats[4]++
+                            pipeline.stats.sharper++
                             load(item.photo, thumbFaces, max(bitmap.width, bitmap.height))
                         }
                         else -> rows += PhotoFaces(item.photo.id, item.photo.modified, faces)
@@ -237,14 +251,14 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         rows to decodeNs
     }
 
-    private fun report(context: Context, photos: Int, wallNs: Long, decodeNs: Long, clusterMs: Double, pipeline: FacePipeline, store: FaceStore) {
+    private fun logRun(context: Context, photos: Int, wallNs: Long, decodeNs: Long, clusterMs: Double, pipeline: FacePipeline, store: FaceStore) {
         if (photos == 0) return
         val s = pipeline.stats
-        val faces = s[3].coerceAtLeast(1)
+        val faces = s.faces.coerceAtLeast(1)
         val line =
-            "photos=$photos faces=${s[3]} people=${store.people().size} sharper=${s[4]} wall=%.1fms/photo decode=%.1fms/photo(%d threads) detect=%.1fms/photo embed=%.2fms/face attrib=%.2fms/face cluster=%.0fms %s".format(
-                wallNs / 1e6 / photos, decodeNs / 1e6 / photos, DECODERS, s[0] / 1e6 / photos,
-                s[1] / 1e6 / faces, s[2] / 1e6 / faces, clusterMs, pipeline.describe(),
+            "photos=$photos faces=${s.faces} people=${store.people().size} sharper=${s.sharper} wall=%.1fms/photo decode=%.1fms/photo(%d threads) detect=%.1fms/photo embed=%.2fms/face attrib=%.2fms/face cluster=%.0fms %s".format(
+                wallNs / 1e6 / photos, decodeNs / 1e6 / photos, DECODERS, s.detectNs / 1e6 / photos,
+                s.embedNs / 1e6 / faces, s.attribNs / 1e6 / faces, clusterMs, pipeline.describe(),
             )
         Log.i(TAG, line)
         context.getSharedPreferences("faces", 0).edit().putString("last_run", line).putLong("last_run_at", System.currentTimeMillis()).apply()
@@ -260,8 +274,8 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         /** Android keeps thumbnails of this size cached: a few ms to load. */
         const val THUMBNAIL = 512
         const val BATCH = 32
-        const val DECODERS = 4
-        const val AHEAD = 8
+        const val DECODERS = 2
+        const val AHEAD = 4
         const val CLUSTER_EVERY = 400
 
         /** Faces at least this big (px in a 1024 preview), confident and frontal shape people. */
@@ -285,6 +299,21 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         /** Android's cached thumbnail (about 512 px), orientation applied. */
         fun thumbnail(context: Context, uri: Uri): Bitmap = SmallCopy.load(context, uri, THUMBNAIL)
+
+        /**
+         * The first picture of a photo, and whether it is already the sharp one. Android's small copy
+         * when it is a real one; when it is only the tiny copy from inside the file (or another shape),
+         * the photo itself read once at [PREVIEW] px, instead of at [THUMBNAIL] and then again at [PREVIEW].
+         */
+        fun firstLook(context: Context, uri: Uri, aspect: Double): Pair<Bitmap, Boolean> {
+            if (Build.VERSION.SDK_INT >= 29 && MediaAccess.direct(uri)) {
+                val quick = runCatching { context.contentResolver.loadThumbnail(uri, Size(THUMBNAIL, THUMBNAIL), null) }.getOrNull()
+                if (quick != null && SmallCopy.usable(quick.width, quick.height, THUMBNAIL, aspect)) return quick to false
+                quick?.recycle()
+                runCatching { SmallCopy.decode(context, uri, PREVIEW) }.getOrNull()?.let { return it to true }
+            }
+            return thumbnail(context, uri) to false
+        }
 
         /** A preview of about [PREVIEW] px on the longer side, orientation applied. */
         fun preview(context: Context, uri: Uri): Bitmap {

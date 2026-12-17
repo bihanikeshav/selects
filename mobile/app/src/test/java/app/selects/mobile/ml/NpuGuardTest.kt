@@ -82,7 +82,8 @@ class NpuGuardTest {
     @Test
     fun markerIsCommittedBeforeTheCompile() {
         NpuGuard.compile(context, "clip") {
-            assertTrue(context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).getBoolean("npu_attempt:clip", false))
+            val marker = context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).getString("npu_attempt:clip", null)
+            assertEquals(android.os.Process.myPid(), NpuGuard.attempt(marker)?.pid)
         }
     }
 
@@ -121,5 +122,48 @@ class NpuGuardTest {
     @Test
     fun theSpeedTestWaitsForPhotoAndFaceReading() {
         assertTrue(BUSY_WORK.containsAll(listOf(app.selects.mobile.SMARTS_WORK, app.selects.mobile.faces.Faces.WORK)))
+    }
+
+    @Test
+    fun closedForMemoryWhileLoadingLeavesTheChipOn() {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        val shadow = org.robolectric.Shadows.shadowOf(am)
+        fun exit(pid: Int, reason: Int) =
+            shadow.addApplicationExitInfo(org.robolectric.shadows.ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder().setPid(pid).setReason(reason).setTimestamp(pid.toLong()).build())
+        exit(101, android.app.ApplicationExitInfo.REASON_LOW_MEMORY)
+        exit(102, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE)
+        context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).edit()
+            .putInt("npu_attempt:face-detect", 101)
+            .putInt("npu_attempt:face-embed", 102)
+            .putInt("npu_attempt:clip", 103)
+            .commit()
+        NpuGuard.newProcess()
+        // Android closed it for memory: not the chip. A native crash, or no record at all (the phone went down): the chip.
+        assertFalse(NpuGuard.unsafe(context, "face-detect"))
+        assertTrue(NpuGuard.unsafe(context, "face-embed"))
+        assertTrue(NpuGuard.unsafe(context, "clip"))
+    }
+
+    @Test
+    fun theExitIsTheOneAfterTheAttempt() {
+        val low = android.app.ApplicationExitInfo.REASON_LOW_MEMORY
+        val crash = android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+        val attempt = NpuGuard.Attempt(101, 1_000L)
+        // An earlier process with the same id was closed for memory; this one crashed.
+        assertEquals(crash, NpuGuard.reason(attempt, listOf(NpuGuard.Exit(101, 2_000L, crash), NpuGuard.Exit(101, 500L, low))))
+        // Only the earlier process left a record: no word on this one, so the chip is blamed.
+        assertEquals(null, NpuGuard.reason(attempt, listOf(NpuGuard.Exit(101, 500L, low))))
+        assertTrue(NpuGuard.blameChip(NpuGuard.reason(attempt, listOf(NpuGuard.Exit(101, 500L, low)))))
+        assertEquals(null, NpuGuard.reason(null, listOf(NpuGuard.Exit(101, 2_000L, low))))
+        assertEquals(101, NpuGuard.attempt("101@1000")?.pid)
+        assertEquals(1_000L, NpuGuard.attempt("101@1000")?.at)
+        assertEquals(null, NpuGuard.attempt(true))
+    }
+
+    @Test
+    fun chipsTurnedOffStayOff() {
+        context.getSharedPreferences("npu_guard", Context.MODE_PRIVATE).edit().putStringSet("npu_unsafe", setOf("face-detect" + NpuGuard.GPU)).commit()
+        NpuGuard.newProcess()
+        assertTrue(NpuGuard.unsafe(context, "face-detect" + NpuGuard.GPU))
     }
 }

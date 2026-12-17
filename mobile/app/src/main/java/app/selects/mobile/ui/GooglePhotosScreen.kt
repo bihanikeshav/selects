@@ -2,6 +2,7 @@ package app.selects.mobile.ui
 
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
+import app.selects.mobile.count
 import app.selects.mobile.ui.design.head
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,9 +81,9 @@ const val GOOGLE_KEEP = "keep"
 const val GOOGLE_REMOVE = "remove"
 const val GOOGLE_WAIT = "wait"
 
-private fun photos(count: Int) = "%,d photo%s".format(count, if (count == 1) "" else "s")
+private fun photos(n: Int) = count(n, "photo")
 
-private fun videos(count: Int) = "%,d video%s".format(count, if (count == 1) "" else "s")
+private fun videos(n: Int) = count(n, "video")
 
 /** "12 photos and 2 videos". */
 private fun things(list: List<Photo>): String {

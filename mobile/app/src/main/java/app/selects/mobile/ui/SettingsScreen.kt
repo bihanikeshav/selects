@@ -77,6 +77,7 @@ fun SettingsScreen(
     openTotals: () -> Unit = {},
     openJobs: () -> Unit = {},
     working: String? = null,
+    openCrashes: () -> Unit = {},
 ) {
     var clearing by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -216,6 +217,7 @@ fun SettingsScreen(
                     Toggle("Only work while charging", null, charging) {
                         charging = it
                         AppSettings.setChargingOnly(context, it)
+                        app.selects.mobile.Work.matchCharging(context)
                     }
                     ListRow("Background work", trailing = { working?.let { RowValue(it) }; RowChevron() }, onClick = openJobs)
                 }
@@ -229,6 +231,7 @@ fun SettingsScreen(
                 InsetGroup(Modifier.padding(top = Space.l)) {
                     ListRow("Your totals", trailing = { RowValue(formatBytes(state.totals.bytes)); RowChevron() }, onClick = openTotals)
                     ListRow("Diagnostics", subtitle = "Models, speed and checks", onClick = openAdvanced)
+                    ListRow("Crash log", subtitle = "Each time the app crashed or was closed", onClick = openCrashes)
                 }
             }
         }

@@ -1,7 +1,6 @@
 package app.selects.mobile.ml
 
 import android.app.Application
-import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
@@ -67,9 +66,8 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             work.getWorkInfosByTagFlow(ModelDownloads.TAG).collect {
                 downloads = it
+                // A finished download changes the installed version: read again each time.
                 rebuild()
-                // A finished download changes the installed version.
-                if (it.any { info -> info.state == WorkInfo.State.SUCCEEDED }) rebuild()
             }
         }
         viewModelScope.launch {
@@ -205,7 +203,8 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
             }
         testing -= id
         result
-            .onSuccess { store.saveSpeed(id, it) }
+            // A model still loaded from earlier reports no load time: the one measured when it loaded stays.
+            .onSuccess { r -> store.saveSpeed(id, if (r.loadMs > 0) r else r.copy(loadMs = store.speed(id)?.takeIf { it.accelerator == r.accelerator }?.loadMs ?: 0.0)) }
             .onFailure { error -> mutable.update { it.copy(message = "${spec.name}: ${error.message}") } }
         rebuild()
         health()
@@ -222,9 +221,10 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
                         }
                     val infos = work.getWorkInfosForUniqueWork(SCAN_WORK).get() + work.getWorkInfosForUniqueWork(ANALYSIS_WORK).get()
                     val busy = infos.any { !it.state.isFinished } || analysing()
-                    val speeds = store.catalog()?.models.orEmpty().mapNotNull { store.speed(it.id) }
+                    val catalog = store.catalog()
+                    val speeds = catalog?.models.orEmpty().mapNotNull { store.speed(it.id) }
                     val unsafe = NpuGuard.unsafeModels(app)
-                    val names = store.catalog()?.models.orEmpty().associate { it.id to it.name }
+                    val names = catalog?.models.orEmpty().associate { it.id to it.name }
                     val npu =
                         when {
                             !Engines.qualcomm() -> "Not a Qualcomm chip: models use the GPU or CPU"
@@ -233,7 +233,7 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
                             else -> "Not tested yet"
                         }
                     listOf(
-                        HealthRow("Chip", store.catalog()?.chip ?: Engines.chip()),
+                        HealthRow("Chip", catalog?.chip ?: Engines.chip()),
                         HealthRow("Memory", "${Device.current(app).ramGb} GB"),
                         HealthRow("Last crash", LastCrash.line(app) ?: "None"),
                         HealthRow("Qualcomm NPU", npu, speeds.any { it.accelerator == "NPU" }.takeIf { speeds.isNotEmpty() }),

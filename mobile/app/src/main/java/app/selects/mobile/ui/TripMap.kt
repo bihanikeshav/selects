@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.selects.mobile.count
 import app.selects.mobile.Album
 import app.selects.mobile.Photo
 import app.selects.mobile.PlaceId
@@ -416,7 +417,7 @@ fun TripMapView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "%,d trip%s".format(shown.size, if (shown.size == 1) "" else "s") + if (been.isNotEmpty()) " · " + Visited.line(been) else "",
+                        count(shown.size, "trip") + if (been.isNotEmpty()) " · " + Visited.line(been) else "",
                         style = Selects.type.labelLarge,
                         color = scheme.onSurface,
                         maxLines = 1,

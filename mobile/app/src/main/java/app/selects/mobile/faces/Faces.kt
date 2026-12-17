@@ -51,7 +51,7 @@ data class Me(val person: Person, val confirmed: Boolean)
  */
 object Faces {
     const val WORK = "selects-faces"
-    const val NOTIFICATION = 4
+    const val NOTIFICATION = 6
 
     /** Faces smaller than this are passers-by: kept with a box, but not counted. */
     const val COUNT_PX = 28
@@ -67,16 +67,17 @@ object Faces {
      * pass is kept. Waits for the charger when the owner asked for that; does nothing while paused
      * or until the face models are installed.
      */
-    fun start(context: Context) {
+    fun start(context: Context, after: Boolean = false) {
         if (Work.paused(context)) return
         // Without the models there are no faces to wait for: the rest of the photo can be measured now.
         if (!FaceModels.ready(context)) return app.selects.mobile.LookWorker.start(context)
         WorkManager.getInstance(context)
             .enqueueUniqueWork(
                 WORK,
-                ExistingWorkPolicy.KEEP,
+                // [after]: queued behind a pass that is running now.
+                if (after) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<FaceWorker>()
-                    .setConstraints(Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build())
+                    .setConstraints(charging(context))
                     .build(),
             )
     }
@@ -84,16 +85,50 @@ object Faces {
     /**
      * Reads only the photos whose faces have to be found again ([FaceStore.readAgain]), at once: until
      * then their faces are shown in the wrong place. They are few, so the charger is not waited for.
+     * False when there is nothing to read again, and nothing was queued.
      */
-    fun again(context: Context) {
-        if (Work.paused(context) || !FaceModels.ready(context)) return
-        if (FaceStore(context).use { it.waitingAgain() } == 0) return
+    fun again(context: Context): Boolean {
+        if (Work.paused(context) || !FaceModels.ready(context)) return false
+        if (FaceStore(context).use { it.waitingAgain() } == 0) return false
         WorkManager.getInstance(context)
-            .beginUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<FaceWorker>().setInputData(androidx.work.workDataOf(FaceWorker.AGAIN to true)).build())
+            .beginUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<FaceWorker>().setInputData(androidx.work.workDataOf(FaceWorker.AGAIN to true)).addTag(AGAIN_TAG).build())
             // Then whatever was still to be read, as usual.
-            .then(OneTimeWorkRequestBuilder<FaceWorker>().setConstraints(Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()).build())
+            .then(OneTimeWorkRequestBuilder<FaceWorker>().setConstraints(charging(context)).build())
             .enqueue()
+        return true
     }
+
+    /** Marks a repair pass, so a change of the charger rule leaves it as it is. */
+    const val AGAIN_TAG = "faces-again"
+
+    /** On the charger only, when the owner asked for that. */
+    private fun charging(context: Context) = Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()
+
+    /** A face pass is reading photos now. The other heavy jobs wait for it, then it starts them. */
+    @Suppress("UNUSED_PARAMETER")
+    fun running(context: Context): Boolean = reading.get() > 0
+
+    /** Face passes reading photos in this process; cleared before a pass starts the jobs that waited. */
+    internal val reading = java.util.concurrent.atomic.AtomicInteger()
+
+    /*
+     * The photo models stood aside for a face pass, which starts them again when it ends. Only then:
+     * the photo models start a face pass when they end, and the two would start each other for ever.
+     * Saved, so a pass that is ended with the app and run again still starts them.
+     */
+    private const val SMARTS_WAITING = "smarts_waiting"
+    private val waitingLock = Any()
+
+    private fun tasks(context: Context) = context.applicationContext.getSharedPreferences("tasks", Context.MODE_PRIVATE)
+
+    /** The photo models stood aside for a face pass. */
+    internal fun smartsWait(context: Context) = synchronized(waitingLock) { tasks(context).edit().putBoolean(SMARTS_WAITING, true).commit() }
+
+    /** Whether the photo models stood aside; the answer is given once. */
+    internal fun takeSmartsWaiting(context: Context): Boolean =
+        synchronized(waitingLock) {
+            tasks(context).getBoolean(SMARTS_WAITING, false).also { if (it) tasks(context).edit().remove(SMARTS_WAITING).commit() }
+        }
 
     fun stop(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
@@ -162,7 +197,7 @@ object Faces {
 
     fun hidden(context: Context): List<Person> = FaceStore(context).use { it.hiddenPeople() }
 
-    /** Pairs of people who are probably one person: (a, b, how alike). */
+    /** Photos with only people the owner marked strangers in them. See [FaceStore.strangerPhotos]. */
     fun strangerPhotos(context: Context): List<Long> = FaceStore(context).use { it.strangerPhotos() }
 
     fun setCover(context: Context, personId: Long, photoId: Long) = FaceStore(context).use { it.setCover(personId, photoId) }

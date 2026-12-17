@@ -16,6 +16,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 
@@ -59,14 +60,15 @@ object Work {
     /**
      * Reads photos with the on-device models (quality, aesthetics, SigLIP embedding and tags).
      * Safe to call often: an already queued or running pass is kept, and a pass with nothing to
-     * read finishes at once. Waits for the charger when the person asked for that.
+     * read finishes at once. Waits for the charger when the person asked for that. [after]: a pass
+     * that is still running is not enough, as it stood aside; this one runs after it.
      */
-    fun smarts(context: Context) {
+    fun smarts(context: Context, after: Boolean = false) {
         if (paused(context)) return
         WorkManager.getInstance(context)
             .enqueueUniqueWork(
                 SMARTS_WORK,
-                ExistingWorkPolicy.KEEP,
+                if (after) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<app.selects.mobile.ml.SmartsWorker>()
                     .setConstraints(
                         androidx.work.Constraints.Builder()
@@ -75,6 +77,69 @@ object Work {
                     )
                     .build(),
             )
+    }
+
+    /**
+     * A queued job keeps the charger rule it was queued with. When "Only work while charging" changes,
+     * and when the app opens, jobs waiting under the other rule are queued again with this one. A job
+     * that is running is left alone; one queued after it is queued again after it. A face repair
+     * ([app.selects.mobile.faces.Faces.again]) never waits for the charger and is kept as it is.
+     * One check at a time, each reading the setting as it is then, so the last change wins.
+     */
+    fun matchCharging(context: Context) {
+        val appContext = context.applicationContext
+        reconciler.execute {
+            runCatching {
+                val manager = WorkManager.getInstance(appContext)
+                val charging = AppSettings.chargingOnly(appContext)
+                val faces = app.selects.mobile.faces.Faces
+                class Job(val name: String, val start: (Boolean) -> Unit)
+                val jobs = listOf(
+                    Job(SMARTS_WORK) { after -> smarts(appContext, after) },
+                    Job(LookWorker.WORK) { _ -> LookWorker.start(appContext) },
+                    Job(faces.WORK) { after -> faces.start(appContext, after) },
+                )
+                for (job in jobs) {
+                    val infos = manager.getWorkInfosForUniqueWork(job.name).get()
+                    val queued = infos.map { Queued(it.state, it.constraints.requiresCharging(), faces.AGAIN_TAG in it.tags) }
+                    when (val fix = chargingFix(queued, charging)) {
+                        Fix.NONE -> continue
+                        Fix.AFTER -> {
+                            infos.filter { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }.forEach { manager.cancelWorkById(it.id).result.get() }
+                            job.start(true)
+                        }
+                        Fix.AGAIN, Fix.REPLACE -> {
+                            // The repair is queued again as it was: it waits for nothing, the pass after it for the charger.
+                            if (fix == Fix.AGAIN && faces.again(appContext)) continue
+                            manager.cancelUniqueWork(job.name).result.get()
+                            job.start(false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private val reconciler = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "match-charging").apply { isDaemon = true } }
+
+    /** One queued request of a job: its state, whether it waits for the charger, and whether it is a face repair. */
+    internal data class Queued(val state: WorkInfo.State, val charging: Boolean, val again: Boolean = false)
+
+    internal enum class Fix { NONE, REPLACE, AFTER, AGAIN }
+
+    /**
+     * What to do about a job's requests so they wait for the charger only when [charging]: nothing;
+     * queue it again; queue again what waits behind a running request, after it; or, with a face
+     * repair still waiting, queue the repair again (it waits for nothing) and the pass after it.
+     */
+    internal fun chargingFix(queued: List<Queued>, charging: Boolean): Fix {
+        val waiting = queued.filter { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
+        if (waiting.none { !it.again && it.charging != charging }) return Fix.NONE
+        return when {
+            queued.any { it.state == WorkInfo.State.RUNNING } -> Fix.AFTER
+            waiting.any { it.again } -> Fix.AGAIN
+            else -> Fix.REPLACE
+        }
     }
 
     fun pause(context: Context) {

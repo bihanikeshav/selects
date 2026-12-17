@@ -23,9 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -123,6 +121,8 @@ import app.selects.mobile.ui.design.TopBarHeight
 import app.selects.mobile.ui.design.largeTitleHeight
 import app.selects.mobile.ui.design.TileCaption
 import app.selects.mobile.ui.design.bleed
+import app.selects.mobile.ui.design.withGutter
+import app.selects.mobile.ui.design.fullItem
 
 /** Frames in a story: two to twenty. */
 private val FrameRange = 2..20
@@ -342,12 +342,12 @@ fun StoryScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
             state = grid,
-            contentPadding = PaddingValues(start = Space.Gutter, end = Space.Gutter, top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding()),
+            contentPadding = inner.withGutter(),
             horizontalArrangement = Arrangement.spacedBy(Space.Related),
             verticalArrangement = Arrangement.spacedBy(Space.s),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+            fullItem("head") {
                 Column {
                     LargeTitle("${album.title} story", Modifier.bleed())
                     Text(
@@ -407,7 +407,7 @@ fun StoryScreen(
                 }
             }
             if (tripVideos.isNotEmpty())
-                item(span = { GridItemSpan(maxLineSpan) }, key = "clips") {
+                fullItem("clips") {
                     Column(Modifier.bleed()) {
                         SectionHeader("Clips", meta = "tap to add or remove", top = Space.l)
                         LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
@@ -432,7 +432,7 @@ fun StoryScreen(
                     }
                 }
             if (inTrip.isNotEmpty())
-                item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
+                fullItem("who") {
                     Column(Modifier.bleed()) {
                         SectionHeader("Who's in it", meta = "tap to add or leave out", top = Space.l)
                         LazyRow(contentPadding = PaddingValues(horizontal = Space.Gutter), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -488,13 +488,13 @@ fun StoryScreen(
                         }
                     }
                 }
-            item(span = { GridItemSpan(maxLineSpan) }, key = "frames") {
+            fullItem("frames") {
                 SectionHeader(if (reel) "In order" else "Frames", Modifier.bleed(), meta = "tap one to change", top = Space.l)
             }
             // One slot per frame, by position: a placeholder until its pick lands, so nothing moves.
             val shown = slides
             if (shown != null && shown.isEmpty())
-                item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
+                fullItem("none") {
                     EmptyState(Icons.Outlined.Slideshow, "No frames yet", "This trip has no photos to use.", Modifier.bleed(), page = false)
                 }
             else
@@ -833,53 +833,4 @@ private fun share(context: android.content.Context, photos: List<Photo>) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     context.startActivity(Intent.createChooser(intent, "Share story"))
-}
-
-/** The Stories tab: every trip, its strongest photo, one tap to its story. */
-@Composable
-fun StoriesTab(state: app.selects.mobile.UiState, contentPadding: PaddingValues, open: (Album) -> Unit) {
-    val trips = state.albums.filter { it.group.kind == app.selects.mobile.GroupKind.TRIP }
-    val grid = rememberLazyGridState()
-    val scheme = MaterialTheme.colorScheme
-    GlassScaffold(
-        contentPadding,
-        topBar = {
-            GlassTopBar("Stories", topInset = contentPadding.calculateTopPadding(), scrolledUnder = grid.scrolledUnder(), showTitle = grid.scrolledPast(0, contentPadding.calculateTopPadding() + TopBarHeight, largeTitleHeight()))
-        },
-    ) { inner ->
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            state = grid,
-            contentPadding = PaddingValues(start = Space.Gutter, end = Space.Gutter, top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding()),
-            horizontalArrangement = Arrangement.spacedBy(Space.s),
-            verticalArrangement = Arrangement.spacedBy(Space.m),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
-                Column {
-                    LargeTitle("Stories", Modifier.bleed())
-                    Text(
-                        "Makes a post from each trip.",
-                        style = Selects.type.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier.padding(top = Space.xxs, bottom = Space.xs),
-                    )
-                }
-            }
-            if (trips.isEmpty())
-                item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                    EmptyState(Icons.Outlined.Slideshow, "No trips yet", "Trips are made from photos with a location.", Modifier.bleed())
-                }
-            itemsIndexed(trips, key = { _, a -> a.key }) { _, album ->
-                val cover = coverOf(album, state)
-                Column(Modifier.clip(Corners.Card).clickable { open(album) }) {
-                    if (cover != null) PhotoTile(cover, Modifier.fillMaxWidth(), aspect = 4f / 5f, shape = Corners.Card, size = 512)
-                    else SkeletonBlock(Modifier.fillMaxWidth().aspectRatio(4f / 5f))
-                    Text(album.title, style = Selects.type.titleMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.xs))
-                    Text(album.group.dateLabel, style = Selects.type.labelMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-    }
 }

@@ -15,6 +15,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import app.selects.mobile.TripDay
+import app.selects.mobile.topPlaces
+import app.selects.mobile.tripDays
 import app.selects.mobile.ui.design.rememberReducedMotion
 import android.text.format.Formatter
 import androidx.compose.animation.animateContentSize
@@ -145,10 +148,7 @@ fun TripScreen(
     var place by rememberSaveable { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
-    val places =
-        remember(cull) {
-            cull?.best.orEmpty().mapNotNull { placeOf(it.photo) }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(8)
-        }
+    val places = remember(cull) { topPlaces(cull?.best.orEmpty(), placeOf) }
     fun List<Verdict>.at(): List<Verdict> = if (place == null) this else filter { placeOf(it.photo) == place }
     // The strongest first: what opens the page is the best the trip has.
     val best = remember(cull) { cull?.strongest.orEmpty() }.at()
@@ -688,25 +688,4 @@ private fun rejectedSummary(rejected: List<Verdict>): String {
         }
     return kinds.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(3).joinToString(", ") { it.key }
         .replaceFirstChar { it.uppercase() }
-}
-
-private class TripDay(val title: String, val date: String?, val photos: List<Photo>)
-
-/** "Day 3, Luxor" and "21 Mar": photos grouped by calendar day, named by where most were taken. */
-private fun tripDays(photos: List<Photo>, placeOf: (Photo) -> String?): List<TripDay> {
-    val zone = java.time.ZoneId.systemDefault()
-    val sorted = photos.sortedBy { it.taken }
-    val start = sorted.firstOrNull { it.taken > 0 }?.let { java.time.Instant.ofEpochMilli(it.taken).atZone(zone).toLocalDate() }
-    return sorted
-        .groupBy { if (it.taken > 0) java.time.Instant.ofEpochMilli(it.taken).atZone(zone).toLocalDate() else null }
-        .map { (date, items) ->
-            val n = if (date != null && start != null) java.time.temporal.ChronoUnit.DAYS.between(start, date) + 1 else null
-            val located = items.filter { it.latitude != null }
-            val step = (located.size / 12).coerceAtLeast(1)
-            val place =
-                located.filterIndexed { i, _ -> i % step == 0 }.mapNotNull(placeOf).groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
-            val title = (if (n != null) "Day $n" else "No date") + (place?.let { ", $it" } ?: "")
-            val dateText = date?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH))
-            TripDay(title, dateText, items)
-        }
 }

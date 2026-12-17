@@ -190,6 +190,10 @@ class ModelStore(private val context: Context) {
         return File(dir(spec.id, version), spec.main).takeIf { it.isFile }
     }
 
+    /** Model [id] of [catalog] as installed here, see [Smarts.installedModel]. */
+    fun installedModel(catalog: Catalog?, id: String): Pair<ModelSpec, File>? =
+        catalog?.models?.firstOrNull { it.id == id }?.let { Smarts.installedModel(this, it) }
+
     fun markInstalled(spec: ModelSpec) {
         File(root, spec.id).mkdirs()
         File(root, "${spec.id}/installed").writeText(spec.version)

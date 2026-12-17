@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.selects.mobile.count
 import app.selects.mobile.Cleanup
 import app.selects.mobile.CleanupGroup
 import app.selects.mobile.Photo
@@ -87,8 +88,6 @@ private fun ordered(set: CleanupGroup, keeperOf: Map<String, Long>): Pair<Photo,
 }
 
 private fun setKey(set: CleanupGroup) = "s" + (set.keeper?.id ?: set.candidates.first().id)
-
-private fun plural(n: Int, one: String, many: String) = if (n == 1) one else many
 
 /**
  * One kind of clutter on its own page. Keep-first: nothing starts ticked except exact copies.
@@ -379,7 +378,7 @@ fun RegretCheck(
     val going = batch.filter { it.id in cleared }
     Column(Modifier.fillMaxWidth()) {
         Text(
-            "Move %,d %s to trash?".format(going.size, plural(going.size, "photo", "photos")),
+            "Move ${count(going.size, "photo")} to trash?",
             style = Selects.type.numericTitle,
             color = scheme.onSurface,
             maxLines = 1,

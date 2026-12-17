@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -114,6 +113,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.selects.mobile.ui.design.withGutter
+import app.selects.mobile.ui.design.fullItem
 
 private val avatars =
     object : LruCache<Long, ImageBitmap>(200) {
@@ -270,14 +271,14 @@ fun PeopleScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
             state = grid,
-            contentPadding = PaddingValues(start = Space.Gutter, end = Space.Gutter, top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding()),
+            contentPadding = inner.withGutter(),
             horizontalArrangement = Arrangement.spacedBy(Space.s),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "title") { LargeTitle(title, Modifier.bleed()) }
-            if (!state.peopleLoaded) item(span = { GridItemSpan(maxLineSpan) }, key = "loading") { LoadingState("Loading people", Modifier.bleed()) }
+            fullItem("title") { LargeTitle(title, Modifier.bleed()) }
+            if (!state.peopleLoaded) fullItem("loading") { LoadingState("Loading people", Modifier.bleed()) }
             else if (state.people.isNotEmpty() || state.hiddenPeople.isNotEmpty())
-            item(span = { GridItemSpan(maxLineSpan) }, key = "intro") {
+            fullItem("intro") {
                 PageIntro(
                     when {
                         state.people.isEmpty() -> ""
@@ -288,11 +289,11 @@ fun PeopleScreen(
                 )
             }
             if (state.peopleLoaded && state.people.isEmpty() && state.hiddenPeople.isEmpty())
-                item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                fullItem("empty") {
                     EmptyState(Icons.Outlined.Face, "No faces yet", "Faces are listed after your photos are analysed.", Modifier.bleed())
                 }
             if (me != null && !state.meConfirmed && !selecting)
-                item(span = { GridItemSpan(maxLineSpan) }, key = "me") {
+                fullItem("me") {
                     ListRow(
                         "Is this you?",
                         Modifier.bleed().padding(top = Space.s).animateItem(),
@@ -302,7 +303,7 @@ fun PeopleScreen(
                     )
                 }
             if (state.people.isNotEmpty() && !selecting)
-                item(span = { GridItemSpan(maxLineSpan) }, key = "without") {
+                fullItem("without") {
                     ListRow(
                         "Clear photos without someone",
                         Modifier.bleed().padding(top = Space.xs).animateItem(),
@@ -312,7 +313,7 @@ fun PeopleScreen(
                     )
                 }
             if (!state.guesses.isNullOrEmpty() && !selecting)
-                item(span = { GridItemSpan(maxLineSpan) }, key = "who") {
+                fullItem("who") {
                     ListRow(
                         "Check faces",
                         Modifier.bleed().animateItem(),
@@ -322,9 +323,9 @@ fun PeopleScreen(
                     )
                 }
             if (state.artHints.isNotEmpty() && !selecting)
-                item(span = { GridItemSpan(maxLineSpan) }, key = "art") { ArtSection(state.artHints, open, markArt, keepPeople, Modifier.animateItem()) }
+                fullItem("art") { ArtSection(state.artHints, open, markArt, keepPeople, Modifier.animateItem()) }
             if (state.people.isNotEmpty() || !state.peopleLoaded)
-                item(span = { GridItemSpan(maxLineSpan) }, key = "everyone") {
+                fullItem("everyone") {
                     SectionHeader("Everyone", Modifier.bleed(), count = state.people.size.takeIf { state.peopleLoaded }, top = Space.l)
                 }
             if (!state.peopleLoaded)
@@ -360,7 +361,7 @@ fun PeopleScreen(
                 )
             }
             if (state.hiddenPeople.isNotEmpty() && !selecting) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "hidden-head") {
+                fullItem("hidden-head") {
                     SectionHeader(
                         "Hidden",
                         Modifier.bleed(),
@@ -546,13 +547,13 @@ fun PersonScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = grid,
-            contentPadding = PaddingValues(start = Space.Gutter, end = Space.Gutter, top = inner.calculateTopPadding(), bottom = inner.calculateBottomPadding()),
+            contentPadding = inner.withGutter(),
             horizontalArrangement = Arrangement.spacedBy(Space.Grid),
             verticalArrangement = Arrangement.spacedBy(Space.Grid),
             modifier = Modifier.fillMaxSize().pinchColumns(columns, pinch) { columns = it },
         ) {
             // The face and name are item 0: the bar's small title appears once they have gone under it.
-            item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+            fullItem("head") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FaceAvatar(card.cover, card.face, AvatarSize.Header)
                     Column(Modifier.weight(1f).padding(start = Space.m)) {
@@ -568,7 +569,7 @@ fun PersonScreen(
                     }
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }, key = "actions") {
+            fullItem("actions") {
                 Column(Modifier.padding(bottom = Space.s)) {
                     if (!settled || away) Row(horizontalArrangement = Arrangement.spacedBy(Space.xs), modifier = Modifier.padding(top = Space.m)) {
                         if (!settled) SelectsButton("This is me", setMe, kind = ButtonKind.Secondary, size = ButtonSize.S)

@@ -595,3 +595,6 @@ fun PushedPage(
         }
     }
 }
+
+/** A page's padding with the side gutters, for grids that bleed their headers. */
+fun PaddingValues.withGutter(): PaddingValues = PaddingValues(start = Space.Gutter, end = Space.Gutter, top = calculateTopPadding(), bottom = calculateBottomPadding())

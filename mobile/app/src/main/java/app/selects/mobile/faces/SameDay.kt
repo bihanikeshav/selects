@@ -62,8 +62,5 @@ internal class SameDay(known: List<Face>, private val taken: Map<Long, Long>) {
         /** Less alike, the owner is asked. Looked at one by one, nearly all of some 40 were right. */
         const val ASK = 0.22f
         const val ASK_LEAD = 0.05f
-
-        /** This far ahead, the name is offered as a guess. */
-        const val GUESS_LEAD = 0.10f
     }
 }

@@ -103,4 +103,7 @@ object SmallCopy {
             }
         }.orEmpty()
     }
+
+    /** [bitmap] as one whose pixels can be read: a hardware bitmap is copied, anything else returned as it is. */
+    fun software(bitmap: Bitmap): Bitmap = if (bitmap.config == Bitmap.Config.HARDWARE) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
 }
