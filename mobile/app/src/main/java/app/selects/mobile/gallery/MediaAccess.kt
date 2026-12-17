@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.gallery
 
 import android.Manifest
 import android.app.Activity

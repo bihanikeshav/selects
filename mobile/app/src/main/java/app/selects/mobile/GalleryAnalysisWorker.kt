@@ -24,6 +24,9 @@ import app.selects.mobile.work.deadline
 import app.selects.mobile.work.restReporting
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.PhotoStore
+import app.selects.mobile.gallery.Folders
+import app.selects.mobile.gallery.MediaAccess
+import app.selects.mobile.gallery.SmallCopy
 
 /**
  * Detail, exposure and similarity signals for cleanup and album covers.

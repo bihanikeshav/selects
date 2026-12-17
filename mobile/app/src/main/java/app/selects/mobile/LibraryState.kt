@@ -2,6 +2,8 @@ package app.selects.mobile
 
 import app.selects.mobile.db.JobProgress
 import app.selects.mobile.db.Photo
+import app.selects.mobile.gallery.FolderInfo
+import app.selects.mobile.gallery.GalleryDates
 
 /** One album card: the grouping result plus how it reads on screen. */
 data class Album(

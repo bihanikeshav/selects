@@ -628,14 +628,14 @@ class FaceStoreTest {
 
     @Test
     fun aSmallCopyThatWasCutIsNoticed() {
-        assertTrue(app.selects.mobile.SmallCopy.sameShape(512, 384, 4032.0 / 3024))
-        assertTrue(app.selects.mobile.SmallCopy.sameShape(255, 191, 4032.0 / 3024))
-        assertFalse("black bars", app.selects.mobile.SmallCopy.sameShape(160, 120, 6000.0 / 4000))
-        assertFalse("cut", app.selects.mobile.SmallCopy.sameShape(376, 504, 2268.0 / 4032))
-        assertTrue("not known", app.selects.mobile.SmallCopy.sameShape(512, 512, 0.0))
-        assertFalse("the one inside a camera's file", app.selects.mobile.SmallCopy.usable(160, 120, 512, 4.0 / 3))
-        assertTrue(app.selects.mobile.SmallCopy.usable(512, 384, 640, 4.0 / 3))
-        assertTrue("a small one was asked for", app.selects.mobile.SmallCopy.usable(160, 120, 120, 4.0 / 3))
+        assertTrue(app.selects.mobile.gallery.SmallCopy.sameShape(512, 384, 4032.0 / 3024))
+        assertTrue(app.selects.mobile.gallery.SmallCopy.sameShape(255, 191, 4032.0 / 3024))
+        assertFalse("black bars", app.selects.mobile.gallery.SmallCopy.sameShape(160, 120, 6000.0 / 4000))
+        assertFalse("cut", app.selects.mobile.gallery.SmallCopy.sameShape(376, 504, 2268.0 / 4032))
+        assertTrue("not known", app.selects.mobile.gallery.SmallCopy.sameShape(512, 512, 0.0))
+        assertFalse("the one inside a camera's file", app.selects.mobile.gallery.SmallCopy.usable(160, 120, 512, 4.0 / 3))
+        assertTrue(app.selects.mobile.gallery.SmallCopy.usable(512, 384, 640, 4.0 / 3))
+        assertTrue("a small one was asked for", app.selects.mobile.gallery.SmallCopy.usable(160, 120, 120, 4.0 / 3))
     }
 
     @Test

@@ -6,6 +6,7 @@ import android.util.Size
 import androidx.core.net.toUri
 import java.io.File
 import app.selects.mobile.db.Photo
+import app.selects.mobile.gallery.SmallCopy
 
 /** How far the photos that may lead a trip lean. Read from thumbnails, once per version of a photo, and kept in a small file. */
 object Levels {

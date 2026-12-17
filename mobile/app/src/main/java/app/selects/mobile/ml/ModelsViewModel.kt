@@ -7,8 +7,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.selects.mobile.LastCrash
 import app.selects.mobile.work.ANALYSIS_WORK
-import app.selects.mobile.Folders
-import app.selects.mobile.MediaAccess
+import app.selects.mobile.gallery.Folders
+import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.work.SCAN_WORK
 import app.selects.mobile.work.SMARTS_WORK

@@ -1,7 +1,7 @@
 package app.selects.mobile.ml
 
 import android.graphics.Bitmap
-import app.selects.mobile.SmallCopy
+import app.selects.mobile.gallery.SmallCopy
 
 /** Turns a thumbnail into what an image model expects: centre crop, RGB 0..1, in its layout. */
 object ImageInput {

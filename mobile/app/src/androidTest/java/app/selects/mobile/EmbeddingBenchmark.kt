@@ -14,6 +14,7 @@ import java.nio.FloatBuffer
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import app.selects.mobile.gallery.MediaAccess
 
 /**
  * How long would it take to embed every photo with a small CLIP model on this phone?

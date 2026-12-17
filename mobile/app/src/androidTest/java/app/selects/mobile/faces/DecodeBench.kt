@@ -7,8 +7,8 @@ import android.util.Size
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import app.selects.mobile.MediaAccess
-import app.selects.mobile.SmallCopy
+import app.selects.mobile.gallery.MediaAccess
+import app.selects.mobile.gallery.SmallCopy
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Test

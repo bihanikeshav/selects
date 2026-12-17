@@ -24,6 +24,8 @@ import app.selects.mobile.work.report
 import app.selects.mobile.work.restReporting
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.db.TextStore
+import app.selects.mobile.gallery.AlbumSource
+import app.selects.mobile.gallery.AlbumSources
 
 /**
  * Reads the text in photos of information with ML Kit's on-device recogniser (about a tenth of a

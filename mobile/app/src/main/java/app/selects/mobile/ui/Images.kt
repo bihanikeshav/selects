@@ -29,7 +29,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.core.net.toUri
-import app.selects.mobile.MediaAccess
+import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.db.Photo
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +72,7 @@ object Images {
                 val uri = photo.uri.toUri()
                 val bitmap =
                     if (Build.VERSION.SDK_INT >= 29 && MediaAccess.video(uri)) context.contentResolver.loadThumbnail(uri, Size(size, size), null)
-                    else if (MediaAccess.direct(uri)) app.selects.mobile.SmallCopy.load(context, uri, size, photo.aspect)
+                    else if (MediaAccess.direct(uri)) app.selects.mobile.gallery.SmallCopy.load(context, uri, size, photo.aspect)
                     else decode(context, photo, size)
                 bitmap.asImageBitmap().also { thumbnails.put(key, it) }
             } catch (_: Exception) {
