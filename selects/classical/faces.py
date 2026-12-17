@@ -32,6 +32,51 @@ class Face:
     pose: Optional[np.ndarray] = field(default=None, compare=False)             # (pitch, yaw, roll) deg
 
 
+def _dml_buffalo_root(root: Path, det: int) -> Optional[Path]:
+    """An InsightFace root whose buffalo_l detector has its input fixed for DirectML.
+
+    Only det_10g.onnx changes (input [1, 3, det, det] instead of dynamic); the
+    other models are hard links (copies where linking fails). Rebuilt when the
+    originals change. None when it cannot be made; the caller then uses CPU.
+    """
+    src = root / "models" / "buffalo_l"
+    dst_root = src.parent / f"buffalo_l-dml-{det}"
+    dst = dst_root / "models" / "buffalo_l"
+    try:
+        import onnx
+
+        models = sorted(src.glob("*.onnx"))
+        if not any(m.name == "det_10g.onnx" for m in models):
+            return None
+        newest = max(m.stat().st_mtime for m in models)
+        stamp = dst / ".made"
+        if stamp.is_file() and stamp.stat().st_mtime >= newest:
+            return dst_root
+        dst.mkdir(parents=True, exist_ok=True)
+        for m in models:
+            out = dst / m.name
+            out.unlink(missing_ok=True)
+            if m.name == "det_10g.onnx":
+                model = onnx.load(str(m))
+                dims = model.graph.input[0].type.tensor_type.shape.dim
+                for d, v in zip(dims, (1, 3, det, det)):
+                    d.ClearField("dim_param")
+                    d.dim_value = v
+                onnx.save(model, str(out))
+            else:
+                try:
+                    out.hardlink_to(m)
+                except OSError:
+                    import shutil
+
+                    shutil.copy2(m, out)
+        stamp.write_text("ok", encoding="utf-8")
+        return dst_root
+    except Exception as exc:
+        log.info("DirectML face models unavailable: %s", exc)
+        return None
+
+
 def _get_detector():
     if _detector_failed:
         return None
@@ -54,33 +99,38 @@ def _load_detector():
 
         from selects.ml.model_assets import insightface_root
 
-        # Same GPU stack as the rest of the app, except DirectML — buffalo_l's
-        # SCRFD detector throws on DML Reshape. CUDA/CoreML still used.
-        try:
-            from selects.ml.onnx_rt import select_providers
-
-            providers = [
-                p for p in select_providers() if p != "DmlExecutionProvider"
-            ] or ["CPUExecutionProvider"]
-        except Exception:
-            providers = ["CPUExecutionProvider"]
-        try:
-            app = FaceAnalysis(
-                name="buffalo_l",
-                root=str(insightface_root()),
-                providers=providers,
-            )
-        except Exception:
-            app = FaceAnalysis(
-                name="buffalo_l",
-                root=str(insightface_root()),
-                providers=["CPUExecutionProvider"],
-            )
         # det_size drives small-face recall: at 640x640 distant/small faces vanish.
         # 1280x1280 recovers them (slower). det_thresh 0.4 (< default 0.5) keeps more
         # low-confidence faces. Both overridable via env for tuning.
         det = int(os.environ.get("SELECTS_FACE_DET_SIZE", "1280"))
         thr = float(os.environ.get("SELECTS_FACE_DET_THRESH", "0.4"))
+        try:
+            from selects.ml.onnx_rt import select_providers
+
+            providers = select_providers()
+        except Exception:
+            providers = ["CPUExecutionProvider"]
+        root = str(insightface_root())
+        if "DmlExecutionProvider" in providers:
+            # SCRFD's dynamic input makes DirectML fail on its Reshapes; a copy with
+            # the input fixed at det_size (the canvas InsightFace always pads to)
+            # runs about 7x faster than CPU with the same faces and embeddings.
+            dml_root = _dml_buffalo_root(Path(root), det)
+            if dml_root is None:
+                providers = [p for p in providers if p != "DmlExecutionProvider"]
+            else:
+                root = str(dml_root)
+        try:
+            app = FaceAnalysis(name="buffalo_l", root=root, providers=providers)
+            app.prepare(ctx_id=0, det_size=(det, det), det_thresh=thr)
+            log.info("face models on %s", providers[0])
+        except Exception as exc:
+            log.warning("face models on %s failed (%s); using CPU", providers[0], type(exc).__name__)
+            app = FaceAnalysis(
+                name="buffalo_l",
+                root=str(insightface_root()),
+                providers=["CPUExecutionProvider"],
+            )
         try:
             app.prepare(ctx_id=0, det_size=(det, det), det_thresh=thr)
         except Exception:
