@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.trips
 
 import app.selects.mobile.util.distanceKm
 import android.content.Context

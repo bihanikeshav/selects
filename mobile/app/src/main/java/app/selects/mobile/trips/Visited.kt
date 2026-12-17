@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.trips
 
 import android.content.Context
 import kotlin.math.PI
@@ -6,6 +6,7 @@ import kotlin.math.cosh
 import kotlin.math.floor
 import app.selects.mobile.util.count
 import app.selects.mobile.db.Photo
+import app.selects.mobile.Album
 
 /** A country, or one of its states. [country] is its two-letter code, or its name where it has none. */
 data class PlaceId(val country: String, val state: String? = null) {

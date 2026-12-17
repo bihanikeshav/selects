@@ -33,6 +33,8 @@ import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Verdict
 import app.selects.mobile.cleanup.Cleared
 import app.selects.mobile.cleanup.ClearedLog
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.SmartGroup
 
 /**
  * What differs between Android versions, on a real one: reading the gallery, saving to it, the chip

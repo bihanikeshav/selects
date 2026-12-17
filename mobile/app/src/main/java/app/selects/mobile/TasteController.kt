@@ -10,6 +10,7 @@ import app.selects.mobile.cull.TasteOutcome
 import app.selects.mobile.cull.TasteRound
 import app.selects.mobile.cull.TasteRounds
 import app.selects.mobile.cull.TasteTeacher
+import app.selects.mobile.trips.GroupKind
 
 /** Teaching the owner's taste: the rounds of photos to like, what was learned, and taking it back. */
 internal class TasteController(core: LibraryCore, private val sorter: TripSorter) : LibraryPart(core) {

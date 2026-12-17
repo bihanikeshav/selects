@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import app.selects.mobile.db.Photo
 import app.selects.mobile.media.PhotoShrink
 import app.selects.mobile.cull.Pile
+import app.selects.mobile.trips.GroupKind
 
 /** A trip or album, and the screens opened from it: review, bursts, story, taste, friends. */
 @Composable

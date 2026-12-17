@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.trips
 
 import app.selects.mobile.ui.Pin
 import app.selects.mobile.ui.cluster
@@ -8,6 +8,7 @@ import java.util.zip.GZIPInputStream
 import org.junit.Assert.*
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.Album
 
 class WorldMapTest {
     private val map = WorldMap.read(GZIPInputStream(File("src/main/assets/map.bin").inputStream()))

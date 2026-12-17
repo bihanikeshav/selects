@@ -13,6 +13,12 @@ import org.robolectric.annotation.Config
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.gallery.AlbumNaming
 import app.selects.mobile.gallery.BorrowedPlaces
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.JourneyNaming
+import app.selects.mobile.trips.OfflinePlaces
+import app.selects.mobile.trips.SmartGrouping
+import app.selects.mobile.trips.Visited
+import app.selects.mobile.trips.WorldMap
 
 /**
  * Prints the albums the app would make for a real library, without a device.

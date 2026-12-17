@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.trips
 
 import android.content.Context
 import java.io.ByteArrayInputStream

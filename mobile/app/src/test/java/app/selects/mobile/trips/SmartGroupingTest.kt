@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.trips
 
 import app.selects.mobile.util.dateRange
 import java.time.LocalDate

@@ -52,7 +52,7 @@ import app.selects.mobile.cleanup.Cleanup
 import app.selects.mobile.cleanup.CleanupGroup
 import app.selects.mobile.db.Photo
 import app.selects.mobile.cull.PhotoSignals
-import app.selects.mobile.TripSpan
+import app.selects.mobile.trips.TripSpan
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone

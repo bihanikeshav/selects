@@ -62,6 +62,13 @@ import app.selects.mobile.cleanup.Cleanup
 import app.selects.mobile.cleanup.CleanupGroup
 import app.selects.mobile.cleanup.ClearedItem
 import app.selects.mobile.cleanup.Saved
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.JourneyNaming
+import app.selects.mobile.trips.OfflinePlaces
+import app.selects.mobile.trips.SmartGroup
+import app.selects.mobile.trips.SmartGrouping
+import app.selects.mobile.trips.TripSpan
+import app.selects.mobile.trips.WorldMap
 
 /**
  * Renders the main screens with real photos to PNG files, so the design can be checked without a

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.trips
 
 import java.time.LocalDateTime
 import java.time.ZoneId

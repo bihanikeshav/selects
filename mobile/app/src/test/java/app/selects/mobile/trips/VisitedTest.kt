@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.trips
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -15,6 +15,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.Photo
+import app.selects.mobile.Album
+import app.selects.mobile.LastCrash
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

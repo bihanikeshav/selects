@@ -40,7 +40,7 @@ import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.CountingActionBar
 import app.selects.mobile.ui.design.EmptyState
-import app.selects.mobile.TripSpan
+import app.selects.mobile.trips.TripSpan
 import app.selects.mobile.ui.design.GlassSheet
 import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.PhotoTile
