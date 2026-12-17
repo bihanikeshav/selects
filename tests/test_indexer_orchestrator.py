@@ -374,3 +374,89 @@ def test_prune_handles_more_rows_than_sqlite_allows_bound_variables(tmp_path):
             assert s.query(Photo).count() == 1
             assert Path(s.query(Photo).one().path).name == "keep.jpg"
         assert "1200 missing file(s) removed" in messages
+
+
+def test_unreadable_file_is_not_retried_until_it_changes(tmp_path):
+    from selects.watcher import detect_candidates
+
+    shutil.copy(FIXTURES_DIR / "small.jpg", tmp_path / "ok.jpg")
+    bad = tmp_path / "bad.jpg"
+    bad.write_bytes(b"not a jpeg")
+    cfg = get_folder_config(tmp_path)
+    index_folder(cfg)
+
+    assert detect_candidates(cfg) == []
+    messages: list[str] = []
+    index_folder(cfg, on_progress=lambda _i, _t, name: messages.append(name))
+    assert not [m for m in messages if "could not be read" in m]
+
+    bad.write_bytes(b"still not a jpeg, but changed")
+    assert detect_candidates(cfg) == [bad]
+
+
+def test_touched_file_with_same_content_is_not_seen_as_new(tmp_path, monkeypatch):
+    import os
+
+    from selects.indexer import orchestrator
+    from selects.watcher import detect_candidates
+
+    dest = tmp_path / "img.jpg"
+    shutil.copy(FIXTURES_DIR / "small.jpg", dest)
+    cfg = get_folder_config(tmp_path)
+    index_folder(cfg)
+
+    st = dest.stat()
+    os.utime(dest, (st.st_atime, st.st_mtime + 100))
+    assert detect_candidates(cfg) == [dest]
+    assert index_folder(cfg) == 0
+    assert detect_candidates(cfg) == []
+
+    # Unchanged size + mtime: the file is not read again to hash it.
+    hashed: list = []
+    real = orchestrator.sha256_of
+    monkeypatch.setattr(orchestrator, "sha256_of", lambda p: hashed.append(p) or real(p))
+    assert index_folder(cfg) == 0
+    assert hashed == []
+
+
+def test_locked_file_is_tried_again_next_run(tmp_path, monkeypatch):
+    """A file that fails for a passing reason (locked, disk full) is not set
+    aside as unreadable; the next run ingests it."""
+    from selects.indexer import orchestrator
+
+    shutil.copy(FIXTURES_DIR / "small.jpg", tmp_path / "img.jpg")
+    cfg = get_folder_config(tmp_path)
+    real = orchestrator._ingest_photo
+
+    def locked(*_a, **_k):
+        raise PermissionError(13, "file in use")
+
+    monkeypatch.setattr(orchestrator, "_ingest_photo", locked)
+    assert index_folder(cfg) == 0
+    assert orchestrator.load_failed_files(cfg) == {}
+
+    monkeypatch.setattr(orchestrator, "_ingest_photo", real)
+    assert index_folder(cfg) == 1
+
+
+def test_rebuilt_preview_lets_the_aesthetic_stage_try_again(tmp_path):
+    from selects.db.models import StageMark
+    from selects.db.stage_marks import mark
+
+    shutil.copy(FIXTURES_DIR / "small.jpg", tmp_path / "img.jpg")
+    cfg = get_folder_config(tmp_path)
+    index_folder(cfg)
+    Session = init_db(cfg.db_path)
+    with session_scope(Session) as s:
+        photo = s.query(Photo).one()
+        mark(s, "aesthetic", 1, [photo.id])
+        mark(s, "face_embed", 1, [photo.id])
+        preview = cfg.state_dir / photo.preview_path
+    preview.unlink()
+
+    index_folder(cfg)
+
+    assert preview.is_file()
+    with session_scope(Session) as s:
+        stages = {m.stage for m in s.query(StageMark).all()}
+    assert stages == {"face_embed"}

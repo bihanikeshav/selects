@@ -29,7 +29,7 @@ def test_doctor_runs_and_reports():
 def test_doctor_fix_calls_repair(monkeypatch):
     called = []
     monkeypatch.setattr("selects.gpu.repair_gpu_runtime", lambda: called.append(True))
-    monkeypatch.setattr("selects.gpu.cpu_ort_hiding_nvidia", lambda: False)
+    monkeypatch.setattr("selects.gpu.cpu_ort_on_windows", lambda: False)
     runner = CliRunner()
     result = runner.invoke(main, ["doctor", "--fix"])
     assert result.exit_code == 0

@@ -21,6 +21,27 @@ def _make_jpeg(path: Path, size=(64, 48)) -> None:
 
 
 class TestExportPhotosCopy:
+    def test_stop_ends_export_after_current_file(self, tmp_path: Path) -> None:
+        src_dir = tmp_path / "src"
+        src_dir.mkdir()
+        items = []
+        for i in range(3):
+            p = src_dir / f"{i}.jpg"
+            _make_jpeg(p)
+            items.append(ExportItem(photo_id=i, path=p))
+        done: list[int] = []
+
+        out = tmp_path / "out"
+        result = export_photos(
+            items, out, mode="copy",
+            progress=lambda cur, _total: done.append(cur),
+            should_cancel=lambda: len(done) >= 1,
+        )
+
+        assert result.cancelled
+        assert result.count == 1
+        assert sorted(f.name for f in out.iterdir()) == ["0.jpg"]
+
     def test_copies_files_flat(self, tmp_path: Path) -> None:
         src_dir = tmp_path / "src"
         src_dir.mkdir()

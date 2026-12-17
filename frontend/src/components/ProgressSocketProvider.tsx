@@ -20,6 +20,12 @@ export interface ProgressMsg {
   total: number;
   message?: string;
   type?: string;
+  /** Which job sent it: "media" for video edits and exports; absent for indexing. */
+  kind?: string;
+  /** Media job type ("export", "proxy", "audio"). */
+  job?: string;
+  /** Set on a job's last frame ("done", "failed", "cancelled"). */
+  final?: string;
 }
 
 /** What a `useProgressSocket` caller registers with the provider. */
@@ -128,6 +134,9 @@ export function ProgressSocketProvider({ children }: { children: ReactNode }) {
             total: raw.total ?? 0,
             message: raw.message,
             type: raw.type,
+            kind: raw.kind,
+            job: raw.job,
+            final: raw.final,
           };
           fanOut((s) => s.onMessage(msg));
         } catch {

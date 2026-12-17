@@ -510,3 +510,50 @@ def test_process_releases_both_guards_when_the_thread_cannot_start(tmp_path, mon
     assert manager.indexing is False
     assert client.get("/api/libraries/status").json()["indexing"] is False
     assert client.get("/api/videos/process/status").json()["running"] is False
+
+
+def test_process_runs_on_the_library_it_started_in(tmp_path, monkeypatch):
+    """The routes get a config that follows the active library; the run must
+    keep the library that was active when it started, and switching is refused
+    while it runs."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from selects.server.library_manager import (
+        ActiveConfigProxy,
+        LibraryBusyError,
+        LibraryManager,
+    )
+    from selects.server.video_routes import register_video_routes
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    manager = LibraryManager(registry_path=tmp_path / "libraries.json")
+    manager.add_library("A", str(a))
+    id_b = manager.add_library("B", str(b))["id"]
+    running, release = threading.Event(), threading.Event()
+    seen: list = []
+
+    def fake_stage(cfg, cb=None, should_cancel=None):
+        running.set()
+        release.wait(timeout=10)
+        seen.append(cfg.folder)
+
+    monkeypatch.setattr("selects.server.video_routes.run_video_stage", fake_stage)
+    app = FastAPI()
+    register_video_routes(app, ActiveConfigProxy(manager), None, manager)
+    client = TestClient(app)
+    try:
+        assert client.post("/api/videos/process").json() == {"started": True}
+        assert running.wait(timeout=10)
+        with pytest.raises(LibraryBusyError):
+            manager.activate(id_b)
+    finally:
+        release.set()
+    for _ in range(200):
+        if not manager.indexing:
+            break
+        time.sleep(0.02)
+    assert seen == [a.resolve()] or seen == [a]
+    manager.activate(id_b)  # free again once the run ended

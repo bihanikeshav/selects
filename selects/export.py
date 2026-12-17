@@ -61,6 +61,7 @@ class ExportResult:
     bytes: int
     path: str
     skipped: list[dict]
+    cancelled: bool = False
 
 
 def _clean_name(name: str) -> str:
@@ -180,6 +181,7 @@ def export_photos(
     structure: Structure = "flat",
     zip_name: str = "export.zip",
     progress: Optional[Callable[[int, int], None]] = None,
+    should_cancel: Optional[Callable[[], bool]] = None,
 ) -> ExportResult:
     """Copy or zip *items* into *target*.
 
@@ -195,6 +197,10 @@ def export_photos(
     Missing source files are skipped (not fatal) and reported in
     ``ExportResult.skipped``. Returns counts + total bytes copied and the
     resolved output path (folder or zip file).
+
+    ``should_cancel`` is checked before each file; when it returns True the
+    export stops and the result has ``cancelled=True``. Files already written
+    stay (a zip is closed and valid, holding the files so far).
     """
     items = list(items)
     target = Path(target)
@@ -212,8 +218,12 @@ def export_photos(
         count = 0
         total_bytes = 0
         taken_arcnames: set[str] = set()
+        cancelled = False
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
             for i, item in enumerate(items):
+                if should_cancel is not None and should_cancel():
+                    cancelled = True
+                    break
                 if not item.path.exists():
                     skipped.append({"photo_id": item.photo_id, "reason": "missing"})
                     continue
@@ -226,13 +236,20 @@ def export_photos(
                     skipped.append({"photo_id": item.photo_id, "reason": str(exc)})
                 if progress:
                     progress(i + 1, total)
-        return ExportResult(count=count, bytes=total_bytes, path=str(zip_path), skipped=skipped)
+        return ExportResult(
+            count=count, bytes=total_bytes, path=str(zip_path), skipped=skipped,
+            cancelled=cancelled,
+        )
 
     # mode == "copy"
     target = _ensure_dest_dir(target)
     count = 0
     total_bytes = 0
+    cancelled = False
     for i, item in enumerate(items):
+        if should_cancel is not None and should_cancel():
+            cancelled = True
+            break
         if not item.path.exists():
             skipped.append({"photo_id": item.photo_id, "reason": "missing"})
             continue
@@ -247,7 +264,10 @@ def export_photos(
         if progress:
             progress(i + 1, total)
 
-    return ExportResult(count=count, bytes=total_bytes, path=str(target), skipped=skipped)
+    return ExportResult(
+        count=count, bytes=total_bytes, path=str(target), skipped=skipped,
+        cancelled=cancelled,
+    )
 
 
 # --------------------------------------------------------------------------- #

@@ -121,7 +121,7 @@ right-click → Open on macOS, or More info → Run anyway on Windows.)
 uv tool install "selects[ml]"  # or: pip install "selects[ml]"
 pip install selects            # base app + web GUI + CLI, no on-device AI
 pip install "selects[ml,desktop]"  # AI + a native desktop window instead of a browser tab
-selects doctor --fix           # NVIDIA: restore the CUDA wheel (insightface installs CPU ORT)
+selects doctor --fix           # Windows only: restore DirectML if doctor shows CPU
 selects serve                  # open the web UI (port 8000; honors SELECTS_WEB_PORT)
 selects index /path/to/trip    # or run headless from the CLI
 ```
@@ -131,19 +131,20 @@ RAM++ is an ONNX graph from the `selects-onnx` repo — it is already part of `[
 
 ### Platform support
 
-Windows `[ml]` installs ``onnxruntime-gpu[cuda,cudnn]`` plus ``nvidia-cublas`` (CUDA 13).
-insightface and faster-whisper also depend on the CPU ``onnxruntime`` wheel, which pip
-installs *over* the GPU build — run ``selects doctor --fix`` after install on NVIDIA.
+Windows `[ml]` installs ``onnxruntime-directml``: any DX12 GPU (NVIDIA, AMD, Intel), no
+CUDA install needed. insightface and faster-whisper also depend on the CPU ``onnxruntime``
+wheel, which pip can install *over* the DirectML build. If `selects doctor` shows CPU on
+Windows, run ``selects doctor --fix``.
 macOS uses the default ``onnxruntime`` package (CoreML when present). Linux `[ml]` is CPU
 unless you install ``onnxruntime-gpu`` yourself.
 
-SigLIP 2, RAM++, and HyperIQA load on CUDA → DirectML → CoreML → CPU and fall back if a
-provider rejects an op. faster-whisper uses CTranslate2 CUDA when present, otherwise int8
+SigLIP 2, RAM++, and HyperIQA load on CUDA (if installed) → DirectML → CoreML → CPU, and
+each model falls back to CPU on its own if a provider rejects an op. faster-whisper uses CTranslate2 CUDA when present, otherwise int8
 CPU. `selects doctor` and the **Models** page show which provider this machine selected.
 
 | Platform | Photo scoring | Notes |
 |---|---|---|
-| Windows (x64) | CUDA, then CPU | `selects doctor --fix` after `[ml]` on NVIDIA |
+| Windows (x64) | DirectML, then CPU | `selects doctor --fix` if it shows CPU |
 | macOS (Apple Silicon) | CoreML, then CPU | bundled in the CPU `onnxruntime` wheel |
 | macOS (Intel) | CPU | — |
 | Linux (x64) | CPU extra; CUDA if you install `onnxruntime-gpu` | |
@@ -233,7 +234,7 @@ sidecars for every format and defaults to dry-run.
 - [x] Export (copy/zip + XMP), trip recap, watch folder
 - [x] Video highlights, clip/moment cull, local transcripts, Models page
 - [x] CPU desktop builds for Windows, macOS, Linux + PyPI package
-- [x] CUDA / CoreML GPU path (Windows `onnxruntime-gpu` + `selects doctor --fix`)
+- [x] DirectML / CoreML GPU path (Windows `onnxruntime-directml` + `selects doctor --fix`)
 - [x] [Android app](#selects-for-android): trips, best photos, clean up, smaller videos, people and search, all on the phone
 
 **Planned**

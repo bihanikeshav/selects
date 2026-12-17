@@ -12,14 +12,65 @@ from typing import Callable
 import numpy as np
 from PIL import Image
 
-from selects.classical.faces import detect_faces
+from selects.classical.faces import detect_faces, has_face_model
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import ClassicalScore, FaceEmbedding, Photo
+from selects.db.stage_marks import mark, marked_ids
 from selects.ml.face_attributes import compute_face_attributes
 from selects.util import chunked
 
 log = logging.getLogger(__name__)
+
+# Raise when the face model changes, to read photos again where it found no
+# usable face before.
+FACE_VERSION = 1
+_STAGE = "face_embed"
+
+
+def store_faces(s, photo_id: int, img: np.ndarray, faces) -> int:
+    """Store the face rows for one photo from ``detect_faces`` output.
+
+    Shared by the classical pass (which already ran the detector on the same
+    preview) and this stage (backfill for photos without rows). Returns the
+    number of rows added. When InsightFace found no face with an embedding,
+    the photo is marked so this stage does not read it again; Haar boxes
+    (no face model yet) are not marked, so they are read again once it loads.
+    """
+    added = 0
+    for face_index, face in enumerate(faces):
+        if face.embedding is None:
+            log.debug(
+                "face_embed: photo %s face %d has no embedding", photo_id, face_index,
+            )
+            continue
+        attrs = compute_face_attributes(
+            img_w=img.shape[1],
+            img_h=img.shape[0],
+            bbox_w=face.w,
+            bbox_h=face.h,
+            kps=face.kps,
+            landmark_2d_106=face.landmark_2d_106,
+            pose=face.pose,
+        )
+        s.add(FaceEmbedding(
+            photo_id=photo_id,
+            face_index=face_index,
+            embedding=face.embedding.astype(np.float16).tobytes(),
+            bbox_x=face.x,
+            bbox_y=face.y,
+            bbox_w=face.w,
+            bbox_h=face.h,
+            confidence=face.confidence,
+            eyes_open=attrs.eyes_open,
+            yaw=attrs.yaw,
+            pitch=attrs.pitch,
+            face_area_ratio=attrs.area_ratio,
+        ))
+        added += 1
+    if not added and has_face_model():
+        mark(s, _STAGE, FACE_VERSION, [photo_id])
+    return added
 
 
 def run_face_embedding_stage(
@@ -45,6 +96,7 @@ def run_face_embedding_stage(
             r[0]
             for r in s.query(FaceEmbedding.photo_id).distinct().all()
         }
+        done_ids |= marked_ids(s, _STAGE, FACE_VERSION)
         pending_ids = sorted(face_photo_ids - done_ids)
         id_to_preview: dict[int, str | None] = {}
         for chunk in chunked(pending_ids):
@@ -82,43 +134,9 @@ def run_face_embedding_stage(
                 img = np.asarray(im.convert("RGB"), dtype=np.uint8)
 
             faces = detect_faces(img)
-            if not faces:
-                # classical said there were faces, but re-run finds none — skip
-                continue
 
             with session_scope(Session) as s:
-                for face_index, face in enumerate(faces):
-                    if face.embedding is None:
-                        log.warning(
-                            "face_embed: photo %s face %d has no embedding (insightface returned None)",
-                            photo_id, face_index,
-                        )
-                        continue
-                    blob = face.embedding.astype(np.float16).tobytes()
-                    attrs = compute_face_attributes(
-                        img_w=img.shape[1],
-                        img_h=img.shape[0],
-                        bbox_w=face.w,
-                        bbox_h=face.h,
-                        kps=face.kps,
-                        landmark_2d_106=face.landmark_2d_106,
-                        pose=face.pose,
-                    )
-                    fe = FaceEmbedding(
-                        photo_id=photo_id,
-                        face_index=face_index,
-                        embedding=blob,
-                        bbox_x=face.x,
-                        bbox_y=face.y,
-                        bbox_w=face.w,
-                        bbox_h=face.h,
-                        confidence=face.confidence,
-                        eyes_open=attrs.eyes_open,
-                        yaw=attrs.yaw,
-                        pitch=attrs.pitch,
-                        face_area_ratio=attrs.area_ratio,
-                    )
-                    s.add(fe)
+                store_faces(s, photo_id, img, faces)
 
             processed += 1
 

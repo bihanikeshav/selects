@@ -12,7 +12,8 @@ from selects.classical.exposure import exposure_score
 from selects.classical.faces import detect_faces
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
-from selects.db.models import ClassicalScore, PipelineState, Photo
+from selects.db.models import ClassicalScore, FaceEmbedding, PipelineState, Photo
+from selects.util import is_transient_error
 
 
 class PipelineCancelled(Exception):
@@ -79,6 +80,9 @@ def run_classical_stage(cfg: FolderConfig, on_progress: ProgressCb = None) -> in
             s.query(Photo, PipelineState)
             .join(PipelineState, Photo.id == PipelineState.photo_id)
             .filter(PipelineState.classical_done.is_(False))
+            # A photo that failed keeps its error and is not tried on every
+            # run; re-indexing a changed file clears the error.
+            .filter(PipelineState.error.is_(None))
             .all()
         )
         # Detach for use outside session
@@ -97,6 +101,9 @@ def run_classical_stage(cfg: FolderConfig, on_progress: ProgressCb = None) -> in
             raise
         except Exception as exc:
             log.warning("classical stage failed on photo %s: %s", photo_id, exc)
+            if is_transient_error(exc):
+                # A locked preview or a busy database: try again next run.
+                continue
             with session_scope(Session) as s:
                 ps = s.get(PipelineState, photo_id)
                 if ps:
@@ -140,6 +147,14 @@ def _score_one(cfg: FolderConfig, Session, photo_id: int, preview_path: str) -> 
         if ps:
             ps.classical_done = True
             s.add(ps)
+        # The detector just ran on the same preview the face stage reads, with
+        # embeddings: store the faces now instead of detecting them again.
+        if faces and s.query(FaceEmbedding.id).filter(
+            FaceEmbedding.photo_id == photo_id
+        ).first() is None:
+            from selects.ml.faces import store_faces
+
+            store_faces(s, photo_id, img, faces)
 
 
 def _load_preview(cfg: FolderConfig, preview_path: str) -> np.ndarray:

@@ -52,8 +52,18 @@ def register_model_routes(
                         "current": total,
                         "total": total,
                         "message": "done",
+                        "final": "done",
                     }
                 )
+            except Exception as exc:
+                publish({
+                    "stage": "models",
+                    "current": 0,
+                    "total": 0,
+                    "message": f"Download failed: {exc}",
+                    "final": "failed",
+                })
+                raise
             finally:
                 with lock:
                     state["downloading"] = False
@@ -79,8 +89,18 @@ def register_model_routes(
                         "current": 1,
                         "total": 1,
                         "message": "done",
+                        "final": "done",
                     }
                 )
+            except Exception as exc:
+                publish({
+                    "stage": "models",
+                    "current": 0,
+                    "total": 0,
+                    "message": f"Download failed: {exc}",
+                    "final": "failed",
+                })
+                raise
             finally:
                 with lock:
                     state["downloading"] = False

@@ -20,8 +20,14 @@ from PIL import Image
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import AestheticScore, Photo
+from selects.util import is_transient_error
 
 log = logging.getLogger(__name__)
+
+# Raise when the model or its input changes, to score photos again whose
+# preview could not be scored before.
+AESTHETIC_VERSION = 1
+_STAGE = "aesthetic"
 
 _IMG_SIZE = 224
 _MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -89,11 +95,26 @@ def score_images(images: list[Image.Image]) -> np.ndarray:
 def run_aesthetic_stage(
     cfg: FolderConfig,
     on_progress: Callable[[int, int, str], None] | None = None,
+    rescore: bool = False,
 ) -> int:
-    """Write HyperIQA scores into ``AestheticScore.ap25_score``. Returns count."""
+    """Write HyperIQA scores into ``AestheticScore.ap25_score``. Returns count.
+
+    Only photos without a score are scored; ``rescore=True`` scores every photo
+    again (for a new model).
+    """
+    from selects.db.stage_marks import mark, marked_ids
+
     Session = init_db(cfg.db_path)
     with session_scope(Session) as s:
-        rows = s.query(Photo.id, Photo.preview_path).all()
+        q = s.query(Photo.id, Photo.preview_path)
+        if not rescore:
+            q = q.outerjoin(AestheticScore, AestheticScore.photo_id == Photo.id).filter(
+                AestheticScore.ap25_score.is_(None)
+            )
+        rows = q.all()
+        if not rescore:
+            skip = marked_ids(s, _STAGE, AESTHETIC_VERSION)
+            rows = [r for r in rows if r[0] not in skip]
     if not rows:
         return 0
     try:
@@ -109,6 +130,7 @@ def run_aesthetic_stage(
     total = len(rows)
     processed = 0
     batch: list[tuple[int, Image.Image]] = []
+    unreadable: list[int] = []
 
     def flush() -> None:
         nonlocal processed
@@ -127,16 +149,22 @@ def run_aesthetic_stage(
 
     for pid, preview_path in rows:
         if not preview_path:
+            unreadable.append(pid)
             continue
         path = cfg.state_dir / preview_path
         try:
             img = Image.open(path).convert("RGB")
         except Exception as exc:
             log.warning("hyperiqa: could not load preview for %s: %s", pid, exc)
+            if not is_transient_error(exc):
+                unreadable.append(pid)
             continue
         batch.append((pid, img))
         if len(batch) >= 8:
             flush()
     flush()
+    if unreadable:
+        with session_scope(Session) as s:
+            mark(s, _STAGE, AESTHETIC_VERSION, unreadable)
     log.info("aesthetic stage: scored %d photos", processed)
     return processed

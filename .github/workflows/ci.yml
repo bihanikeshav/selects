@@ -68,13 +68,14 @@ jobs:
           # and clustering — all in the [ml] extra. Install it so tests don't
           # ModuleNotFoundError.
           pip install -e ".[ml,dev]"
-      - name: Keep CUDA ONNX Runtime on Windows
+      - name: Keep DirectML ONNX Runtime on Windows
         if: runner.os == 'Windows'
         # insightface/faster-whisper install the CPU onnxruntime wheel on top of
-        # onnxruntime-gpu. Put the GPU wheel back so Windows CI matches NVIDIA.
+        # onnxruntime-directml (same module). Put the DirectML wheel back so
+        # Windows CI matches the shipped app.
         run: |
           pip uninstall -y onnxruntime
-          pip install "onnxruntime-gpu>=1.24"
+          pip install --force-reinstall --no-deps "onnxruntime-directml>=1.24"
       - name: Run tests
         run: pytest -q
 

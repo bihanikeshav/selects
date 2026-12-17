@@ -6,7 +6,7 @@ from selects.indexer.walker import FileKind
 
 from .heic import decode_heic
 from .jpeg import _try_nvimg, decode_jpeg
-from .raw import decode_raw_preview
+from .raw import decode_raw_preview, raw_size
 
 
 def decode(path: Path, kind: FileKind) -> np.ndarray:
@@ -18,6 +18,19 @@ def decode(path: Path, kind: FileKind) -> np.ndarray:
     if kind == FileKind.RAW:
         return decode_raw_preview(path)
     raise ValueError(f"decode() does not handle {kind}; use video.decode_video_frame")
+
+
+def image_size(path: Path, kind: FileKind, img: np.ndarray) -> tuple[int, int]:
+    """(width, height) of the photo itself, the way up it is shown.
+
+    For RAW files *img* may be an embedded preview or a half-size decode, so
+    the size comes from the RAW header instead.
+    """
+    if kind == FileKind.RAW:
+        size = raw_size(path)
+        if size is not None:
+            return size
+    return img.shape[1], img.shape[0]
 
 
 def has_rotation(path: Path, kind: FileKind) -> bool:

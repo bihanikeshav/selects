@@ -113,3 +113,45 @@ def test_edit_cannot_reference_another_source(tmp_path: Path):
         json={"recipe": {"source_sha256": "b" * 64}},
     )
     assert response.status_code == 409
+
+
+def _publishing_client(tmp_path: Path, monkeypatch, proxy_result):
+    import time
+
+    import selects.server.media_routes as media_routes
+
+    frames: list[dict] = []
+    monkeypatch.setattr(media_routes, "generate_proxy", proxy_result)
+    client, sha = _client(tmp_path)
+    app = FastAPI()
+    register_media_routes(app, get_folder_config(tmp_path), publish=frames.append)
+    client = TestClient(app)
+    assert client.post(f"/api/videos/{sha}/proxy").status_code == 202
+    deadline = time.time() + 5
+    while time.time() < deadline and not any(f.get("final") for f in frames):
+        time.sleep(0.02)
+    return frames
+
+
+def test_media_job_sends_a_last_frame_when_it_fails(tmp_path: Path, monkeypatch):
+    def fail(*_a, **_k):
+        raise RuntimeError("no ffmpeg")
+
+    frames = _publishing_client(tmp_path, monkeypatch, fail)
+    assert frames[-1]["final"] == "failed"
+    assert frames[-1]["kind"] == "media" and frames[-1]["job"] == "proxy"
+
+
+def test_media_job_sends_a_last_frame_when_it_ends(tmp_path: Path, monkeypatch):
+    from types import SimpleNamespace
+
+    out = tmp_path / "proxy.mp4"
+    out.write_bytes(b"x")
+
+    def ok(*_a, progress=None, **_k):
+        progress(SimpleNamespace(fraction=0.5))
+        return SimpleNamespace(success=True, path=out, cancelled=False, error=None)
+
+    frames = _publishing_client(tmp_path, monkeypatch, ok)
+    assert [f.get("final") for f in frames] == [None, "done"]
+    assert frames[0]["current"] == 50

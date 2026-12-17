@@ -302,6 +302,12 @@ def register_video_routes(
                 state["running"] = False
             raise HTTPException(409, detail="an indexing run is already in progress")
 
+        # Resolve the library once: *cfg* may follow the active library, and
+        # the run must stay on the library it started in.
+        run_cfg = cfg
+        if manager is not None and manager.active_cfg is not None:
+            run_cfg = manager.active_cfg
+
         def worker() -> None:
             def cb(i: int, total: int, name: str) -> None:
                 if publish is not None:
@@ -309,10 +315,12 @@ def register_video_routes(
 
             try:
                 run_video_stage(
-                    cfg,
+                    run_cfg,
                     cb,
                     should_cancel=manager.should_cancel if manager is not None else None,
                 )
+                if publish is not None:
+                    publish({"stage": "done", "current": 1, "total": 1, "message": "Videos done"})
             except PipelineCancelled:
                 # Same frame shape the pipeline runner publishes, so the UI's
                 # single "cancelled" handler clears the pill either way. Not an
@@ -327,6 +335,14 @@ def register_video_routes(
             except Exception as e:  # noqa: BLE001 — surfaced via /process/status
                 with lock:
                     state["error"] = str(e)
+                if publish is not None:
+                    publish({
+                        "stage": "error",
+                        "current": 0,
+                        "total": 0,
+                        "message": str(e),
+                        "final": "failed",
+                    })
             finally:
                 if manager is not None:
                     manager.end_indexing()

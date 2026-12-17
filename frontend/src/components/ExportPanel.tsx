@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  cancelExport,
   getExportStatus,
   previewXmp,
   startExport,
@@ -50,6 +51,7 @@ export default function ExportPanel({ source, onClose }: Props) {
   const [starting, setStarting] = useState(false);
   const [exportErr, setExportErr] = useState<string | null>(null);
   const pollRef = useRef<number | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
 
   // --- xmp state ---
   const [preview, setPreview] = useState<XmpPreviewResponse | null>(null);
@@ -71,6 +73,7 @@ export default function ExportPanel({ source, onClose }: Props) {
     setJob(null);
     try {
       const res = await startExport({ target: target.trim(), mode, source, structure });
+      setJobId(res.job_id);
       if (pollRef.current !== null) window.clearInterval(pollRef.current);
       pollRef.current = window.setInterval(async () => {
         try {
@@ -125,13 +128,25 @@ export default function ExportPanel({ source, onClose }: Props) {
   }, [source, force, loadPreview]);
 
   const pct = job && job.total > 0 ? Math.round((job.current / job.total) * 100) : 0;
+  // The job id lives only in this panel, so closing it mid-export would lose
+  // Stop. Keep the panel open until the export ends or its status fails.
+  const exporting =
+    starting || (jobId !== null && exportErr === null && (job === null || job.status === "running"));
+  const dismiss = () => {
+    if (!exporting) onClose();
+  };
 
   return (
-    <div className="export-panel" onClick={onClose}>
+    <div className="export-panel" onClick={dismiss}>
       <div className="export-panel-card" onClick={(e) => e.stopPropagation()}>
         <div className="export-panel-head">
           <h2 className="export-panel-title">Export</h2>
-          <button className="export-panel-close" onClick={onClose} aria-label="Close">
+          <button
+            className="export-panel-close"
+            onClick={dismiss}
+            disabled={exporting}
+            aria-label="Close"
+          >
             ✕
           </button>
         </div>
@@ -196,6 +211,7 @@ export default function ExportPanel({ source, onClose }: Props) {
                   {job.status === "running" && `${job.current} / ${job.total} (${pct}%)`}
                   {job.status === "error" && `Failed: ${job.error}`}
                   {job.status === "done" && "Done"}
+                  {job.status === "cancelled" && `Stopped. ${job.result?.count ?? 0} copied.`}
                 </div>
               </div>
             )}
@@ -218,6 +234,16 @@ export default function ExportPanel({ source, onClose }: Props) {
               >
                 {starting || job?.status === "running" ? "Exporting…" : "Start export"}
               </button>
+              {job?.status === "running" && jobId && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    cancelExport(jobId).catch((e) => setExportErr(String(e)));
+                  }}
+                >
+                  Stop
+                </button>
+              )}
             </div>
           </>
         )}

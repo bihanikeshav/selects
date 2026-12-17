@@ -1,8 +1,10 @@
 """Shared ONNX Runtime helpers.
 
 Picks the best execution provider available in the *installed* onnxruntime so a
-single ``.onnx`` model runs GPU-accelerated on Windows (CUDA), macOS (CoreML)
-and Linux/NVIDIA (CUDA), falling back to CPU everywhere.
+single ``.onnx`` model runs GPU-accelerated on Windows (DirectML, the shipped
+``onnxruntime-directml`` wheel), macOS (CoreML) and Linux/NVIDIA (CUDA, when
+the user installs ``onnxruntime-gpu``), falling back to CPU everywhere — per
+model, when a provider rejects an op (see :class:`_ResilientSession`).
 
 Packaging-agnostic on purpose: we intersect a priority list with
 ``onnxruntime.get_available_providers()``, so swapping the bundled runtime
@@ -104,6 +106,17 @@ def _preload_gpu_dlls() -> None:
     with _GPU_DLLS_LOCK:
         if _GPU_DLLS_READY:
             return
+        try:
+            import onnxruntime as ort
+
+            has_cuda = "CUDAExecutionProvider" in ort.get_available_providers()
+        except Exception:
+            has_cuda = False
+        if not has_cuda:
+            # DirectML / CoreML / CPU builds need no CUDA DLLs (and must not
+            # import torch for them).
+            _GPU_DLLS_READY = True
+            return
         dirs = cuda_dll_dirs()
         if not dirs:
             # Last resort: importing torch loads CUDA 13 DLLs from torch/lib.
@@ -143,7 +156,7 @@ HF_ONNX_REPO = "bihanikeshav/selects-onnx"
 
 # First available wins. CPU is always appended as the last-resort fallback.
 _EP_PRIORITY: tuple[str, ...] = (
-    "CUDAExecutionProvider",    # NVIDIA (Linux / Windows, onnxruntime-gpu)
+    "CUDAExecutionProvider",    # NVIDIA, only if onnxruntime-gpu is installed
     "DmlExecutionProvider",     # any DX12 GPU (Windows, onnxruntime-directml)
     "CoreMLExecutionProvider",  # Apple Silicon GPU / ANE (macOS)
     "CPUExecutionProvider",
@@ -170,6 +183,98 @@ def select_providers(prefer: Sequence[str] | None = None) -> list[str]:
     return chosen
 
 
+def _open(ort, path: str, providers: list[str]):
+    """Open a session with full graph optimisation, one level lower if that fails.
+
+    onnxruntime 1.24's CPU provider cannot initialise the SigLIP 2 fp16 graphs
+    with every fusion on (SimplifiedLayerNormFusion asks for a cast it never
+    inserted). The extended level gives the same embeddings, so a CPU-only
+    machine, or a GPU model that fell back to CPU, can still search.
+    """
+    def attempt(level):
+        so = ort.SessionOptions()
+        so.graph_optimization_level = level
+        return ort.InferenceSession(path, sess_options=so, providers=providers)
+
+    try:
+        return attempt(ort.GraphOptimizationLevel.ORT_ENABLE_ALL)
+    except Exception as exc:
+        if providers[0] != "CPUExecutionProvider":
+            raise
+        log.warning("ONNX session %s failed with every optimisation on (%s); retrying with fewer",
+                    Path(path).name, type(exc).__name__)
+        return attempt(ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED)
+
+
+def dml_path(path: str) -> str:
+    """The graph DirectML should load: a copy without Reshape ``allowzero=1``, if needed.
+
+    DirectML rejects Reshape nodes with allowzero=1, which the torch dynamo
+    exporter writes on every view (HyperIQA has 10). allowzero only differs from
+    0 when the target shape holds a 0, which an image batch never does, so the
+    copy computes the same results. It is written once beside the original as
+    ``<name>.dml.onnx``; weights stay in the original's external data file, so the
+    downloaded files and their checksums are untouched. Any problem returns the
+    original path and the session falls back to CPU as before.
+    """
+    src = Path(path)
+    dst = src.with_name(src.stem + ".dml.onnx")
+    try:
+        if dst.is_file() and dst.stat().st_mtime >= src.stat().st_mtime:
+            return str(dst)
+        import onnx
+
+        model = onnx.load(str(src), load_external_data=False)
+        fixed = 0
+        for node in model.graph.node:
+            if node.op_type == "Reshape":
+                for attr in node.attribute:
+                    if attr.name == "allowzero" and attr.i == 1:
+                        attr.i = 0
+                        fixed += 1
+        if not fixed:
+            return path
+        tmp = dst.with_name(dst.name + ".tmp")
+        onnx.save(model, str(tmp))
+        tmp.replace(dst)
+        log.info("Wrote %s for DirectML (%d reshapes)", dst.name, fixed)
+        return str(dst)
+    except Exception as exc:
+        log.debug("DirectML copy of %s skipped: %s", src.name, exc)
+        return path
+
+
+# DirectML sessions whose run failed. Never released: see _ResilientSession.run.
+_DML_FAILED_SESSIONS: list = []
+
+
+def _dml_marker(path: str) -> Path:
+    return Path(path).with_name(Path(path).name + ".dml-failed")
+
+
+def _dml_stamp(path: str) -> str:
+    import onnxruntime as ort
+
+    st = Path(path).stat()
+    return f"{ort.__version__} {st.st_size} {int(st.st_mtime)}"
+
+
+def _dml_failed_before(path: str) -> bool:
+    """True if this model file failed on this onnxruntime's DirectML before."""
+    try:
+        return _dml_marker(path).read_text(encoding="utf-8").strip() == _dml_stamp(path)
+    except Exception:
+        return False
+
+
+def _note_dml_failure(path: str) -> None:
+    """Remember the failure; a new model file or onnxruntime tries the GPU again."""
+    try:
+        _dml_marker(path).write_text(_dml_stamp(path), encoding="utf-8")
+    except Exception as exc:
+        log.debug("could not note DirectML failure for %s: %s", Path(path).name, exc)
+
+
 class _ResilientSession:
     """ORT session that falls back to CPU when the GPU provider fails at runtime.
 
@@ -184,7 +289,9 @@ class _ResilientSession:
         self._path = path
         self._providers = providers
         self._sess = None       # active underlying InferenceSession
-        self._cpu_only = False
+        # A model that already failed on DirectML here starts on CPU: loading it on
+        # the GPU again would only fail again, and that session can never be freed.
+        self._cpu_only = "DmlExecutionProvider" in providers and _dml_failed_before(path)
         self._build_lock = threading.Lock()
         self._run_lock = threading.Lock()
 
@@ -192,16 +299,15 @@ class _ResilientSession:
         import onnxruntime as ort
 
         _preload_gpu_dlls()
-        so = ort.SessionOptions()
-        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         candidates = ["CPUExecutionProvider"] if cpu_only else list(self._providers)
         if "CPUExecutionProvider" not in candidates:
             candidates.append("CPUExecutionProvider")
         last_err: Exception | None = None
         for index, wanted in enumerate(candidates):
             provs = candidates[index:]
+            path = dml_path(self._path) if wanted == "DmlExecutionProvider" else self._path
             try:
-                s = ort.InferenceSession(self._path, sess_options=so, providers=provs)
+                s = _open(ort, path, provs)
             except Exception as exc:
                 last_err = exc
                 log.warning(
@@ -244,6 +350,13 @@ class _ResilientSession:
                     self._providers, Path(self._path).name, type(exc).__name__,
                 )
                 self._cpu_only = True
+                failed = self._sess
+                if failed is not None and "DmlExecutionProvider" in failed.get_providers():
+                    # Freeing a DirectML session after a failed run corrupts the shared
+                    # device: the next DirectML run anywhere in the process then crashes
+                    # with an access violation. Keep it alive and note the failure.
+                    _DML_FAILED_SESSIONS.append(failed)
+                    _note_dml_failure(self._path)
                 self._sess = self._build(True)
                 return self._sess.run(output_names, input_feed, run_options)
 
@@ -300,11 +413,10 @@ def runtime_info() -> dict:
         "gpu_without_cuda": primary in {"DmlExecutionProvider", "CoreMLExecutionProvider"},
         "using_cuda": primary == "CUDAExecutionProvider",
         "note": (
-            "ONNX Runtime uses CUDA if the GPU wheel is installed and CUDA 13 "
-            "DLLs are visible (torch/lib or nvidia-cublas). DirectML/CoreML "
-            "are GPU paths that do not need CUDA. insightface and "
-            "faster-whisper pull the CPU onnxruntime wheel — reinstall "
-            "onnxruntime-gpu after them if CUDA disappears."
+            "Windows uses DirectML (any DX12 GPU, no CUDA). A model that "
+            "DirectML cannot run falls back to CPU on its own. insightface "
+            "and faster-whisper pull the CPU onnxruntime wheel; run "
+            "`selects doctor --fix` if the GPU disappears."
         ),
     }
 

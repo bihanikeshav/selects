@@ -35,6 +35,12 @@ class ActiveLibraryError(LibraryError):
     """Raised when trying to delete the active library while others exist."""
 
 
+class LibraryBusyError(LibraryError):
+    """Raised when switching away from the active library while a run is going."""
+
+    message = "Wait for the current job to finish, or stop it, then switch."
+
+
 def _default_registry_path() -> Path:
     env = os.environ.get("SELECTS_REGISTRY")
     if env:
@@ -223,6 +229,10 @@ class LibraryManager:
             lib = self._get(lib_id)
             if lib is None:
                 raise KeyError(lib_id)
+            # A run in progress works on the active library through the proxy
+            # config; switching under it would mix two libraries.
+            if self._indexing and lib_id != self._active_id:
+                raise LibraryBusyError(lib_id)
             self._active_id = lib_id
             self._active_cfg = get_folder_config(lib["path"])
             self._save()
@@ -241,6 +251,8 @@ class LibraryManager:
             if lib is None:
                 raise KeyError(lib_id)
             was_active = lib_id == self._active_id
+            if was_active and self._indexing:
+                raise LibraryBusyError(lib_id)
             self._libraries = [lib for lib in self._libraries if lib["id"] != lib_id]
             if was_active:
                 # Deleting the active library is allowed: fall back to another one

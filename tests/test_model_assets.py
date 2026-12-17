@@ -6,6 +6,7 @@ the url downloader is exercised against a fake ``requests.get``.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 import threading
 
 import pytest
@@ -64,8 +65,15 @@ def test_manifest_well_formed():
         ids.add(a["id"])
         if a["kind"] == "url":
             assert "filename" in a and a["filename"]
+        elif a["kind"] in {"onnx", "hf"}:
+            # Pinned to a commit, and every listed file has a digest.
+            assert len(a["revision"]) == 40
+            int(a["revision"], 16)
+            assert all(len(d) == 64 for d in a["sha256"].values())
+            for rel in a.get("files") or ():
+                assert rel in a["sha256"], f"{a['id']}: no digest for {rel}"
         else:
-            # sha256 is only meaningful for url assets
+            # buffalo_l: GitHub publishes no digest for the zip.
             assert a["sha256"] is None
 
     refs = {a["ref"] for a in model_assets.MANIFEST}
@@ -319,7 +327,9 @@ def test_route_download_and_conflict(monkeypatch):
         if msgs and msgs[-1].get("message") == "done":
             break
         threading.Event().wait(0.01)
-    assert msgs[-1] == {"stage": "models", "current": 3, "total": 3, "message": "done"}
+    assert msgs[-1] == {
+        "stage": "models", "current": 3, "total": 3, "message": "done", "final": "done",
+    }
 
     # Guard cleared -> a fresh download is accepted again.
     monkeypatch.setattr(
@@ -328,3 +338,112 @@ def test_route_download_and_conflict(monkeypatch):
     )
     r3 = client.post("/api/models/download")
     assert r3.status_code == 200
+
+
+def test_pinned_download_uses_revision_and_rejects_a_bad_file(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    calls: list[dict] = []
+
+    def fake_download(repo, rel, local_dir, revision=None):
+        calls.append({"rel": rel, "revision": revision})
+        path = Path(local_dir) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"not the real model")
+        return str(path)
+
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub",
+        types.SimpleNamespace(hf_hub_download=fake_download),
+    )
+    with pytest.raises(ValueError, match="did not match its checksum"):
+        model_assets.download_one("hyperiqa", base_models_dir=tmp_path)
+    assert calls and all(c["revision"] == model_assets.asset_revision("hyperiqa") for c in calls)
+    # The bad file is gone, so the asset reads as missing and is fetched again.
+    assert not model_assets.asset_present(
+        next(a for a in model_assets.MANIFEST if a["id"] == "hyperiqa"), tmp_path
+    )
+
+
+def test_pinned_download_accepts_matching_files(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    asset = next(a for a in model_assets.MANIFEST if a["id"] == "hyperiqa")
+    payload = {rel: f"bytes for {rel}".encode() for rel in asset["files"]}
+    monkeypatch.setitem(asset, "sha256", {
+        rel: hashlib.sha256(data).hexdigest() for rel, data in payload.items()
+    })
+
+    def fake_download(repo, rel, local_dir, revision=None):
+        path = Path(local_dir) / rel
+        path.write_bytes(payload[rel])
+        return str(path)
+
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub",
+        types.SimpleNamespace(hf_hub_download=fake_download),
+    )
+    assert model_assets.download_one("hyperiqa", base_models_dir=tmp_path)["present"]
+
+
+def test_files_stay_out_of_the_model_folder_until_checked(tmp_path, monkeypatch):
+    """If the app stops after the files arrive but before the check, the
+    loaders never see them: the asset still reads as missing."""
+    import sys
+    import types
+
+    asset = next(a for a in model_assets.MANIFEST if a["id"] == "hyperiqa")
+
+    def fake_download(repo, rel, local_dir, revision=None):
+        Path(local_dir, rel).write_bytes(b"unchecked")
+        return str(Path(local_dir, rel))
+
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub",
+        types.SimpleNamespace(hf_hub_download=fake_download),
+    )
+
+    def stop(*_a):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(model_assets, "verify_files", stop)
+    with pytest.raises(KeyboardInterrupt):
+        model_assets.download_one("hyperiqa", base_models_dir=tmp_path)
+    dest = model_assets.asset_dir("hyperiqa", tmp_path)
+    assert not any((dest / rel).exists() for rel in asset["files"])
+    assert not model_assets.asset_present(asset, tmp_path)
+
+
+def test_missing_whisper_sidecar_is_downloaded_again(tmp_path, monkeypatch):
+    """A tokenizer removed by the checksum check makes Whisper incomplete,
+    and the next try fetches only that file."""
+    import sys
+    import types
+
+    from selects.ml import video_speech
+
+    folder = tmp_path / "whisper"
+    folder.mkdir()
+    monkeypatch.setattr(video_speech, "whisper_cache_dir", lambda: folder)
+    for rel in ("model.bin", "config.json", "vocabulary.txt"):
+        (folder / rel).write_bytes(b"x")
+    assert not video_speech.whisper_files_present()
+
+    asked: list[list[str]] = []
+
+    def fake_snapshot(repo, revision=None, local_dir=None, allow_patterns=None):
+        asked.append(list(allow_patterns))
+        for rel in allow_patterns:
+            Path(local_dir, rel).write_bytes(b"tok")
+
+    monkeypatch.setitem(
+        sys.modules, "huggingface_hub",
+        types.SimpleNamespace(snapshot_download=fake_snapshot),
+    )
+    monkeypatch.setattr(model_assets, "verify_files", lambda *_a: None)
+    assert video_speech._ensure_whisper_files()
+    assert asked == [["tokenizer.json"]]
+    assert (folder / "tokenizer.json").read_bytes() == b"tok"
+    assert not (tmp_path / ".whisper.download").exists()

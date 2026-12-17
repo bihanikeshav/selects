@@ -8,6 +8,7 @@ wire in (see module docstring / wiring notes). *cfg* may be the
 Endpoints:
     POST /api/export              copy/zip originals for a source set
     GET  /api/export/status/{id}  poll an in-flight export job
+    POST /api/export/cancel/{id}  stop an in-flight export job
     GET  /api/export/xmp/preview  dry-run of the XMP rating write-back
     POST /api/export/xmp          actually write XMP ratings / sidecars
 """
@@ -43,6 +44,7 @@ _DECISION_VERDICT: dict[str, str] = {
 
 _JOBS: dict[str, dict] = {}
 _JOBS_LOCK = threading.Lock()
+_STOPS: dict[str, threading.Event] = {}
 
 
 class ExportRequest(BaseModel):
@@ -174,6 +176,9 @@ def register_export_routes(app: FastAPI, cfg: FolderConfig) -> None:
         job_id = uuid.uuid4().hex[:12]
         with _JOBS_LOCK:
             _JOBS[job_id] = {"status": "running", "current": 0, "total": len(items), "result": None, "error": None}
+        stop = threading.Event()
+        with _JOBS_LOCK:
+            _STOPS[job_id] = stop
 
         def progress(current: int, total: int) -> None:
             with _JOBS_LOCK:
@@ -185,9 +190,10 @@ def register_export_routes(app: FastAPI, cfg: FolderConfig) -> None:
             try:
                 result = export_photos(
                     items, req.target, mode=req.mode, structure=req.structure, progress=progress,
+                    should_cancel=stop.is_set,
                 )
                 with _JOBS_LOCK:
-                    _JOBS[job_id]["status"] = "done"
+                    _JOBS[job_id]["status"] = "cancelled" if result.cancelled else "done"
                     _JOBS[job_id]["result"] = {
                         "count": result.count,
                         "bytes": result.bytes,
@@ -198,6 +204,9 @@ def register_export_routes(app: FastAPI, cfg: FolderConfig) -> None:
                 with _JOBS_LOCK:
                     _JOBS[job_id]["status"] = "error"
                     _JOBS[job_id]["error"] = str(exc)
+            finally:
+                with _JOBS_LOCK:
+                    _STOPS.pop(job_id, None)
 
         threading.Thread(target=worker, daemon=True).start()
         return {"job_id": job_id, "total": len(items)}
@@ -209,6 +218,16 @@ def register_export_routes(app: FastAPI, cfg: FolderConfig) -> None:
             if job is None:
                 raise HTTPException(404, detail="unknown export job")
             return dict(job)
+
+    @router.post("/api/export/cancel/{job_id}")
+    def cancel_export(job_id: str):
+        with _JOBS_LOCK:
+            if job_id not in _JOBS:
+                raise HTTPException(404, detail="unknown export job")
+            stop = _STOPS.get(job_id)
+        if stop is not None:
+            stop.set()
+        return {"ok": True, "stopping": stop is not None}
 
     @router.get("/api/export/xmp/preview")
     def preview_xmp(

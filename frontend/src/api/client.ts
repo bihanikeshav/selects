@@ -145,6 +145,13 @@ export async function createLibrary(name: string, path: string): Promise<Library
   return body.library;
 }
 
+/** Open the log folder in the file manager (only on the computer running Selects). */
+export async function openLogsFolder(): Promise<string> {
+  const res = await fetch(`${BASE}/system/open-logs`, { method: "POST" });
+  if (!res.ok) throw await detailError(res, "openLogsFolder");
+  return (await res.json()).path;
+}
+
 export async function activateLibrary(id: string): Promise<Library> {
   const res = await fetch(`${BASE}/libraries/${encodeURIComponent(id)}/activate`, {
     method: "POST",
