@@ -183,6 +183,65 @@ def select_providers(prefer: Sequence[str] | None = None) -> list[str]:
     return chosen
 
 
+def _open(ort, path: str, providers: list[str]):
+    """Open a session with full graph optimisation, one level lower if that fails.
+
+    onnxruntime 1.24's CPU provider cannot initialise the SigLIP 2 fp16 graphs
+    with every fusion on (SimplifiedLayerNormFusion asks for a cast it never
+    inserted). The extended level gives the same embeddings, so a CPU-only
+    machine, or a GPU model that fell back to CPU, can still search.
+    """
+    levels = (ort.GraphOptimizationLevel.ORT_ENABLE_ALL, ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED)
+    for level in levels:
+        so = ort.SessionOptions()
+        so.graph_optimization_level = level
+        try:
+            return ort.InferenceSession(path, sess_options=so, providers=providers)
+        except Exception as exc:
+            if level == levels[-1] or providers[0] != "CPUExecutionProvider":
+                raise
+            log.warning("ONNX session %s failed with every optimisation on (%s); retrying with fewer",
+                        Path(path).name, type(exc).__name__)
+
+
+def dml_path(path: str) -> str:
+    """The graph DirectML should load: a copy without Reshape ``allowzero=1``, if needed.
+
+    DirectML rejects Reshape nodes with allowzero=1, which the torch dynamo
+    exporter writes on every view (HyperIQA has 10). allowzero only differs from
+    0 when the target shape holds a 0, which an image batch never does, so the
+    copy computes the same results. It is written once beside the original as
+    ``<name>.dml.onnx``; weights stay in the original's external data file, so the
+    downloaded files and their checksums are untouched. Any problem returns the
+    original path and the session falls back to CPU as before.
+    """
+    src = Path(path)
+    dst = src.with_name(src.stem + ".dml.onnx")
+    try:
+        if dst.is_file() and dst.stat().st_mtime >= src.stat().st_mtime:
+            return str(dst)
+        import onnx
+
+        model = onnx.load(str(src), load_external_data=False)
+        fixed = 0
+        for node in model.graph.node:
+            if node.op_type == "Reshape":
+                for attr in node.attribute:
+                    if attr.name == "allowzero" and attr.i == 1:
+                        attr.i = 0
+                        fixed += 1
+        if not fixed:
+            return path
+        tmp = dst.with_name(dst.name + ".tmp")
+        onnx.save(model, str(tmp))
+        tmp.replace(dst)
+        log.info("Wrote %s for DirectML (%d reshapes)", dst.name, fixed)
+        return str(dst)
+    except Exception as exc:
+        log.debug("DirectML copy of %s skipped: %s", src.name, exc)
+        return path
+
+
 class _ResilientSession:
     """ORT session that falls back to CPU when the GPU provider fails at runtime.
 
@@ -205,16 +264,15 @@ class _ResilientSession:
         import onnxruntime as ort
 
         _preload_gpu_dlls()
-        so = ort.SessionOptions()
-        so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         candidates = ["CPUExecutionProvider"] if cpu_only else list(self._providers)
         if "CPUExecutionProvider" not in candidates:
             candidates.append("CPUExecutionProvider")
         last_err: Exception | None = None
         for index, wanted in enumerate(candidates):
             provs = candidates[index:]
+            path = dml_path(self._path) if wanted == "DmlExecutionProvider" else self._path
             try:
-                s = ort.InferenceSession(self._path, sess_options=so, providers=provs)
+                s = _open(ort, path, provs)
             except Exception as exc:
                 last_err = exc
                 log.warning(
