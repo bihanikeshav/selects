@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.work
 
 import androidx.work.Constraints
 import androidx.work.NetworkType

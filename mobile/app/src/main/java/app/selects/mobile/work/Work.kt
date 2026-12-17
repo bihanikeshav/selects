@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.work
 
 import android.Manifest
 import android.app.NotificationChannel
@@ -20,6 +20,12 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import app.selects.mobile.AnalysisWorker
+import app.selects.mobile.AppSettings
+import app.selects.mobile.GalleryScanWorker
+import app.selects.mobile.LookWorker
+import app.selects.mobile.MainActivity
+import app.selects.mobile.R
 
 const val SCAN_WORK = "selects-gallery-scan"
 const val ANALYSIS_WORK = "selects-analysis"

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.work
 
 import app.selects.mobile.util.writeWhole
 import android.content.Context
@@ -6,6 +6,7 @@ import android.net.Uri
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+import app.selects.mobile.Replacements
 
 /**
  * What a long job has finished, on file, so a job cut short (the app force closed, a crash, the

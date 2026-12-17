@@ -120,7 +120,7 @@ class NpuGuardTest {
 
     @Test
     fun theSpeedTestWaitsForPhotoAndFaceReading() {
-        assertTrue(BUSY_WORK.containsAll(listOf(app.selects.mobile.SMARTS_WORK, app.selects.mobile.faces.Faces.WORK)))
+        assertTrue(BUSY_WORK.containsAll(listOf(app.selects.mobile.work.SMARTS_WORK, app.selects.mobile.faces.Faces.WORK)))
     }
 
     @Test

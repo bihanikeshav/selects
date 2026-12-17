@@ -57,6 +57,7 @@ import kotlinx.coroutines.CoroutineScope
 import app.selects.mobile.faces.Person as FacePerson
 import app.selects.mobile.ui.design.rememberReducedMotion
 import kotlinx.coroutines.launch
+import app.selects.mobile.work.Work
 
 class MainActivity : ComponentActivity() {
     private val openTab = mutableStateOf<String?>(null)

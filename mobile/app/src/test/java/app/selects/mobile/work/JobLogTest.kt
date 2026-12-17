@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.work
 
 import app.selects.mobile.util.writeWhole
 import android.net.Uri
@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import app.selects.mobile.Replacements
 
 /** A new [JobLog] stands for the app started again after it was closed. */
 @RunWith(RobolectricTestRunner::class)

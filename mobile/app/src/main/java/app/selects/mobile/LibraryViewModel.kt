@@ -34,6 +34,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import app.selects.mobile.work.ANALYSIS_WORK
+import app.selects.mobile.work.SCAN_WORK
+import app.selects.mobile.work.SMARTS_WORK
+import app.selects.mobile.work.Work
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application

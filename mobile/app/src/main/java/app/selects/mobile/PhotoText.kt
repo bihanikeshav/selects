@@ -20,6 +20,10 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.selects.mobile.work.Work
+import app.selects.mobile.work.begin
+import app.selects.mobile.work.report
+import app.selects.mobile.work.restReporting
 
 /** Text read from photos of information (screens, tickets, receipts, documents), by photo id. */
 class TextStore(context: Context) : Store(context, "texts.db", 1) {

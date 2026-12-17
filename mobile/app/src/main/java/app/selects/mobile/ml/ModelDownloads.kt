@@ -7,9 +7,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import app.selects.mobile.begin
-import app.selects.mobile.report
-import app.selects.mobile.Work
+import app.selects.mobile.work.begin
+import app.selects.mobile.work.report
+import app.selects.mobile.work.Work
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection

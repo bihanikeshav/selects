@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import app.selects.mobile.work.Work
 
 /** A published build, as latest.json describes it. */
 data class Release(val code: Long, val name: String, val url: String, val bytes: Long, val sha256: String, val notes: String)

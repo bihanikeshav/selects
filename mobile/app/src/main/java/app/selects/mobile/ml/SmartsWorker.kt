@@ -6,13 +6,13 @@ import android.util.Log
 import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import app.selects.mobile.begin
-import app.selects.mobile.report
+import app.selects.mobile.work.begin
+import app.selects.mobile.work.report
 import app.selects.mobile.Folders
-import app.selects.mobile.Gentle
-import app.selects.mobile.restReporting
+import app.selects.mobile.work.Gentle
+import app.selects.mobile.work.restReporting
 import app.selects.mobile.PhotoStore
-import app.selects.mobile.Work
+import app.selects.mobile.work.Work
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
@@ -96,7 +96,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
                 val title = "Reading photos"
                 val foreground = begin(title, 0, 0, Work.SMARTS_NOTIFICATION)
-                val deadline = app.selects.mobile.deadline(foreground)
+                val deadline = app.selects.mobile.work.deadline(foreground)
 
                 val prompts = loadPrompts(context, textInstalled)
                 val key = tagsKey.takeIf { prompts != null }
