@@ -50,7 +50,7 @@ class LookWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                                 if (Work.paused(context)) break
                                 if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
                                 // One at a time while the app is on the screen.
-                                val some = todo.subList(done, minOf(todo.size, done + if (Gentle.appVisible(context)) 1 else THREADS * 4))
+                                val some = todo.subList(done, minOf(todo.size, done + if (Gentle.appVisible()) 1 else THREADS * 4))
                                 val began = System.currentTimeMillis()
                                 val known = faces.readVersions(some.map { it.id })
                                 val boxes = faces.faces(some.map { it.id })
