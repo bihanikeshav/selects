@@ -254,8 +254,6 @@ object Culling {
         val sorted = analysis.sorted
         val model = analysis.model
         val hasAesthetic = sorted.any { signals[it.id]?.let { s -> s.taste != null || s.aesthetic != null } == true }
-        val verdicts = HashMap<Long, Verdict>(sorted.size * 2)
-        fun g(id: Long) = model.g[model.index.getValue(id)]
 
         val rejected = unique.filter { it.decision == "reject" }.mapTo(HashSet()) { it.id }
         val kept = unique.filter { it.decision == "keep" }.mapTo(HashSet()) { it.id }
@@ -265,53 +263,31 @@ object Culling {
 
         val failures = HashMap<Long, Failure>()
         for (p in sorted) if (p.id !in owned) failure(p, signals[p.id], strictness, keepMotionBlur)?.let { failures[p.id] = it }
+        val trip = TripContext(sorted, model, signals, strictness, zone, added, kept, failures, HashMap(sorted.size * 2))
+        val verdicts = trip.verdicts
 
-        // Stacks: siblings are kept behind the frame that stands for the burst, never rejected.
-        // The owner's choice stands for it and inherits the suggestion's score; a rejected
-        // suggestion hands over to the next take.
-        val stackOf = HashMap<Long, Int>()
-        val stackSize = HashMap<Long, Int>()
-        val siblings = HashSet<Long>()
-        val lift = HashMap<Long, Double>()
-        val chosenTakes = HashSet<Long>()
-        val stacks =
-            analysis.stacks.mapIndexed { i, st ->
-                st.photos.forEach { stackOf[it.id] = i }
-                val keptHere = st.photos.filter { it.id in kept && it.id !in rejected }
-                val choice = st.photos.firstOrNull { it.id in added } ?: keptHere.singleOrNull()
-                val rep = choice ?: st.photos.firstOrNull { it.id !in rejected }
-                if (rep != null) {
-                    stackSize[rep.id] = st.photos.size
-                    if (rep.id != st.pick.id) lift[rep.id] = g(st.pick.id)
-                    if (choice != null) chosenTakes += rep.id
-                    st.photos.filter { it.id != rep.id }.forEach { p ->
-                        siblings += p.id
-                        if (p.id !in rejected) verdicts[p.id] = Verdict(p, Pile.KEPT, "In a burst", rep.id)
-                    }
-                } else st.photos.forEach { siblings += it.id }
-                if (rep == null || rep.id == st.pick.id && choice == null) st
-                else st.copy(pick = rep, suggested = st.pick, chosenByYou = choice != null)
-            }
-        resolveFailures(sorted, failures, scores(sorted, signals, myEyesFirst, eyes = false), siblings, verdicts, signals)
+        val resolved = resolveStacks(trip, analysis.stacks, rejected)
+        val stacks = resolved.stacks
+        resolveFailures(sorted, failures, scores(sorted, signals, myEyesFirst, eyes = false), resolved.siblings, verdicts, signals)
 
         val byId = unique.associateBy { it.id }
         rejected.forEach { id -> verdicts[id] = Verdict(byId.getValue(id), Pile.REJECTED, "You rejected this", missed = "You rejected this") }
         removed.forEach { id ->
             val p = byId[id] ?: return@forEach
-            if (id !in rejected) verdicts[id] = Verdict(p, Pile.KEPT, "You took this out of Best", missed = "You took this out of Best")
+            if (id !in rejected) verdicts[id] = Verdict(p, Pile.KEPT, TOOK_OUT, missed = TOOK_OUT)
         }
 
         // Closed eyes alone never demote a photo: it can be the shot. They only rank takes in a stack.
         // Technical failures stay candidates (ranked lower); only unusable frames are left out.
         fun unusable(id: Long) = failures[id]?.kind.let { it == FailureKind.GRAPHIC || it == FailureKind.POCKET }
-        val candidates = sorted.filter { it.id !in siblings && it.id !in rejected && it.id !in removed && !unusable(it.id) }
+        val candidates = sorted.filter { it.id !in resolved.siblings && it.id !in rejected && it.id !in removed && !unusable(it.id) }
         val utility = candidates.filter { it.id !in owned && signals[it.id]?.notATripPhoto == true }.mapTo(HashSet()) { it.id }
-        candidates.filter { it.id in utility }.forEach { verdicts[it.id] = Verdict(it, Pile.KEPT, "Document or screen", missed = "Looks like a document or sign") }
+        candidates.filter { it.id in utility }.forEach { verdicts[it.id] = Verdict(it, Pile.KEPT, "Document or screen", missed = DOCUMENT) }
         val pool = candidates.filter { it.id !in utility }
         val technical = failures.keys.filterTo(HashSet()) { !unusable(it) }
         val tripSize = unique.size
 
-        val picked = chooseBest(sorted, pool, model, strictness, stackSize, hasAesthetic, zone, verdicts, signals, tripSize, added, kept, lift, technical, failures, chosenTakes)
+        val picked = chooseBest(trip, pool, resolved, hasAesthetic, tripSize, technical)
         val best = picked?.ids.orEmpty()
 
         // Burst siblings say why the other take won.
@@ -332,7 +308,7 @@ object Culling {
         val out =
             unique.map { p ->
                 (verdicts[p.id] ?: Verdict(p, Pile.KEPT, "Kept")).copy(
-                    stack = stackOf[p.id],
+                    stack = resolved.stackOf[p.id],
                     role = model.role[model.index.getValue(p.id)],
                     closeCall = p.id in closeCalls,
                 )
@@ -365,7 +341,7 @@ object Culling {
             .filter { p ->
                 p.id !in best && p.id !in rejected && place[p.id] != null &&
                     (p.id in picked.missed || p.id in sib) &&
-                    verdicts[p.id]?.pile != Pile.REJECTED && verdicts[p.id]?.missed != "You took this out of Best"
+                    verdicts[p.id]?.pile != Pile.REJECTED && verdicts[p.id]?.missed != TOOK_OUT
             }
             .groupBy { place.getValue(it.id) }
             .forEach { (l, list) ->
@@ -397,7 +373,7 @@ object Culling {
         return groups.entries
             .filter { (_, list) -> list.size >= 4 || list.any { it.id in best } }
             .map { (key, list) ->
-                val others = list.filter { it.id !in best && verdicts[it.id]?.missed != "Looks like a document or sign" && verdicts[it.id]?.pile != Pile.REJECTED }
+                val others = list.filter { it.id !in best && verdicts[it.id]?.missed != DOCUMENT && verdicts[it.id]?.pile != Pile.REJECTED }
                 TripMoment(
                     key.first,
                     key.second,
@@ -666,26 +642,89 @@ object Culling {
 
     // ---- BEST and borderline ------------------------------------------------------------------
 
+    /** Shown, and also read back: close calls and moments leave these photos out. */
+    private const val TOOK_OUT = "You took this out of Best"
+    private const val DOCUMENT = "Looks like a document or sign"
+
+    /** What [trip] knows about one trip while it decides, shared by its steps. [verdicts] fill in as it goes. */
+    private class TripContext(
+        val sorted: List<Photo>,
+        val model: Selection.Model,
+        val signals: Map<Long, PhotoSignals>,
+        val strictness: Strictness,
+        val zone: ZoneId,
+        val added: Set<Long>,
+        val kept: Set<Long>,
+        val failures: Map<Long, Failure>,
+        val verdicts: HashMap<Long, Verdict>,
+    ) {
+        fun g(id: Long) = model.g[model.index.getValue(id)]
+    }
+
+    /** Stacks with the take that stands for each, and what that means for the rest of the trip. */
+    private class ResolvedStacks(
+        val stacks: List<Stack>,
+        val stackOf: Map<Long, Int>,
+        val stackSize: Map<Long, Int>,
+        val siblings: Set<Long>,
+        val lift: Map<Long, Double>,
+        val chosenTakes: Set<Long>,
+    )
+
+    /**
+     * Stacks: siblings are kept behind the frame that stands for the burst, never rejected.
+     * The owner's choice stands for it and inherits the suggestion's score; a rejected
+     * suggestion hands over to the next take.
+     */
+    private fun resolveStacks(trip: TripContext, found: List<Stack>, rejected: Set<Long>): ResolvedStacks {
+        val verdicts = trip.verdicts
+        val stackOf = HashMap<Long, Int>()
+        val stackSize = HashMap<Long, Int>()
+        val siblings = HashSet<Long>()
+        val lift = HashMap<Long, Double>()
+        val chosenTakes = HashSet<Long>()
+        val stacks =
+            found.mapIndexed { i, st ->
+                st.photos.forEach { stackOf[it.id] = i }
+                val keptHere = st.photos.filter { it.id in trip.kept && it.id !in rejected }
+                val choice = st.photos.firstOrNull { it.id in trip.added } ?: keptHere.singleOrNull()
+                val rep = choice ?: st.photos.firstOrNull { it.id !in rejected }
+                if (rep != null) {
+                    stackSize[rep.id] = st.photos.size
+                    if (rep.id != st.pick.id) lift[rep.id] = trip.g(st.pick.id)
+                    if (choice != null) chosenTakes += rep.id
+                    st.photos.filter { it.id != rep.id }.forEach { p ->
+                        siblings += p.id
+                        if (p.id !in rejected) verdicts[p.id] = Verdict(p, Pile.KEPT, "In a burst", rep.id)
+                    }
+                } else st.photos.forEach { siblings += it.id }
+                if (rep == null || rep.id == st.pick.id && choice == null) st
+                else st.copy(pick = rep, suggested = st.pick, chosenByYou = choice != null)
+            }
+        return ResolvedStacks(stacks, stackOf, stackSize, siblings, lift, chosenTakes)
+    }
+
     private fun chooseBest(
-        sorted: List<Photo>,
+        trip: TripContext,
         pool: List<Photo>,
-        model: Selection.Model,
-        strictness: Strictness,
-        stackSize: Map<Long, Int>,
+        resolved: ResolvedStacks,
         hasAesthetic: Boolean,
-        zone: ZoneId,
-        verdicts: MutableMap<Long, Verdict>,
-        signals: Map<Long, PhotoSignals>,
         tripSize: Int,
-        added: Set<Long>,
-        kept: Set<Long>,
-        lift: Map<Long, Double>,
         technical: Set<Long>,
-        failures: Map<Long, Failure>,
-        chosenTakes: Set<Long>,
     ): Selection.Picked? {
         if (pool.isEmpty()) return null
-        val picked = Selection.best(pool, model, tripSize, strictness, zone, added, kept, lift, technical)
+        val sorted = trip.sorted
+        val model = trip.model
+        val strictness = trip.strictness
+        val zone = trip.zone
+        val verdicts = trip.verdicts
+        val signals = trip.signals
+        val added = trip.added
+        val kept = trip.kept
+        val failures = trip.failures
+        val stackSize = resolved.stackSize
+        val chosenTakes = resolved.chosenTakes
+        val picked = Selection.best(pool, model, tripSize, strictness, zone, added, kept, resolved.lift, technical)
         val best = picked.ids
         fun g(p: Photo) = picked.g[p.id] ?: model.g[model.index.getValue(p.id)]
         val ranked = pool.sortedWith(compareByDescending<Photo> { g(it) }.thenBy { it.taken }.thenBy { it.id })
