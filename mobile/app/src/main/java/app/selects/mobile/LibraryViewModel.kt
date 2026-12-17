@@ -61,12 +61,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     /** What the helpers below share. */
     private val core: LibraryCore = LibraryCore(app, store, mutable, viewModelScope, lock, deciding, naming, ::message) { refresh(force = it) }
     private val sorter: TripSorter = TripSorter(core, zone)
+    private val places: PlacesHelper = PlacesHelper(core)
+    private val taste: TasteController = TasteController(core, sorter)
     private val peopleLock = Mutex()
     private var catalog: List<Photo> = emptyList()
     private var groups: List<SmartGroup> = emptyList()
     private var groupsKey = 0
     private var homeKnown = true
-    private var places: OfflinePlaces? = null
     private var pendingTrash = emptyList<Photo>()
     private var lastFull = 0L
     private var progressLoop: Job? = null
@@ -238,8 +239,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     if (first && !quiet) mutable.update { it.copy(stage = text) }
                 }
                 stage("Finding your trips in %,d photos".format(trackedPhotos.size))
-                val index = places ?: withContext(Dispatchers.IO) { runCatching { OfflinePlaces.load(app) }.getOrNull() }
-                places = index
+                val index = places.index ?: withContext(Dispatchers.IO) { runCatching { OfflinePlaces.load(app) }.getOrNull() }
+                places.index = index
                 val towns = AppSettings.homeTowns(app)
                 val byCity = AppSettings.tripsAbroadByCity(app)
                 val key = ((trackedPhotos.hashCode() * 31 + (index != null).hashCode()) * 31 + towns.hashCode()) * 31 + byCity.hashCode()
@@ -309,7 +310,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                         TripsCache.writeGlances(app, culls.mapValues { (_, c) -> TripGlance(c.best.size, c.toReview, c.covers.take(3).map { it.id }) })
                     }
                 }
-                val detected = withContext(Dispatchers.Default) { index?.let { detectedHome(it, trackedPhotos, groups) } }
+                val detected = withContext(Dispatchers.Default) { index?.let { places.detectedHome(it, trackedPhotos, groups) } }
                 val story =
                     withContext(Dispatchers.Default) {
                         StoryBudget.piles(
@@ -820,42 +821,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
 
-    /** The town most everyday (non-trip) photos were taken in. */
-    private fun detectedHome(index: OfflinePlaces, photos: List<Photo>, groups: List<SmartGroup>): String? {
-        val inTrips = groups.filter { it.kind == GroupKind.TRIP }.flatMap { it.photos }.map { it.id }.toHashSet()
-        val everyday = photos.filter { it.id !in inTrips && it.latitude != null && it.longitude != null }
-        if (everyday.isEmpty()) return null
-        val step = (everyday.size / 400).coerceAtLeast(1)
-        return everyday
-            .filterIndexed { i, _ -> i % step == 0 }
-            .mapNotNull { index.lookup(it.latitude!!, it.longitude!!)?.place?.name }
-            .groupingBy { it }
-            .eachCount()
-            .maxByOrNull { it.value }
-            ?.key
-    }
-
-    /** City-level name for story captions. */
-    fun placeOf(photo: Photo): String? {
-        val lat = photo.latitude ?: return null
-        val lon = photo.longitude ?: return null
-        return places?.lookup(lat, lon)?.place?.name
-    }
-
-    fun searchPlaces(query: String): List<OfflinePlaces.Place> = places?.search(query).orEmpty()
-
-    fun describePlace(place: OfflinePlaces.Place): String = places?.describe(place) ?: place.name
-
-    fun addHomeTown(place: OfflinePlaces.Place) {
-        AppSettings.setHomeTowns(app, AppSettings.homeTowns(app) + HomeTown(place.name, place.latitude, place.longitude, place.country))
-        refresh(force = true)
-    }
-
-    fun removeHomeTown(town: HomeTown) {
-        AppSettings.setHomeTowns(app, AppSettings.homeTowns(app) - town)
-        refresh(force = true)
-    }
-
     /** Picking settings changed: sort trips again. */
     fun settingsChanged() = refresh(force = true)
 
@@ -864,6 +829,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         jobs.filter { it.key == "analysis" || it.key == "smarts" }.let { list ->
             list.firstOrNull { it.status == "running" } ?: list.maxByOrNull { it.done }
         }
+
+    /** City-level name for story captions. */
+    fun placeOf(photo: Photo): String? = places.placeOf(photo)
+
+    fun searchPlaces(query: String): List<OfflinePlaces.Place> = places.searchPlaces(query)
+
+    fun describePlace(place: OfflinePlaces.Place): String = places.describePlace(place)
+
+    fun addHomeTown(place: OfflinePlaces.Place) = places.addHomeTown(place)
+
+    fun removeHomeTown(town: HomeTown) = places.removeHomeTown(town)
 
     /**
      * People found so far, biggest first, each with a face to show. Cheap: one small database.
@@ -1194,88 +1170,25 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             refresh(force = true)
         }
 
-    /** Screens of photos to like, from one trip, or ([key] null) from the latest trips. */
-    suspend fun tasteRounds(key: String?): List<TasteRound> =
-        withContext(Dispatchers.Default) {
-            val culls = state.value.culls
-            val seen = runCatching { TasteTeacher.seen(app) }.getOrDefault(emptySet())
-            val trips = state.value.albums.filter { it.key in culls && it.group.kind == GroupKind.TRIP }
-            val titles = trips.associate { it.key to it.title }
-            (if (key != null) culls[key]?.let { TasteRounds.pick(key, it, seen = seen) }.orEmpty() else TasteRounds.across(trips.map { it.key to culls.getValue(it.key) }, seen = seen))
-                .map { it.copy(title = titles[it.tripKey].orEmpty()) }
-        }
+    // The owner's taste: see [TasteController].
+    suspend fun tasteRounds(key: String?): List<TasteRound> = taste.tasteRounds(key)
 
-    /** Saves the answers, refits the owner's taste and re-sorts; returns what moved in and out of Best, or null when they could not be saved. */
-    suspend fun teach(key: String?, answers: List<TasteAnswer>): TasteOutcome? {
-        val before = state.value.culls
-        val learned =
-            lock.withLock {
-                withContext(Dispatchers.Default) {
-                    // Without a copy of how it was there is no "Put back", so nothing is learned.
-                    runCatching { TasteTeacher.snapshot(app) }.mapCatching { was ->
-                        if (answers.isNotEmpty()) tasteBefore = was
-                        // Half saved is put back, so answering again does not count twice.
-                        runCatching { TasteTeacher.learn(app, answers, sorter.tasteDecisions()) { sorter.tasteFeatures() } }.onFailure { runCatching { TasteTeacher.restore(app, was) } }.getOrThrow()
-                    }
-                }
-            }
-        if (learned.isFailure) {
-            tasteBefore = null
-            message("Your answers could not be saved. Is the phone full?")
-            return null
-        }
-        val model = learned.getOrNull()
-        refresh(force = true).join()
-        val after = state.value.culls
-        // Taste works on every trip, so all of them are looked at, not only those on the screens.
-        val changes = state.value.albums.filter { it.group.kind == GroupKind.TRIP && it.key in before }.mapNotNull { TasteRounds.change(it.title, before[it.key], after[it.key]) }
-        return TasteOutcome(changes, model?.answers ?: 0, model?.weight ?: 0.0, model?.proof)
-    }
+    suspend fun teach(key: String?, answers: List<TasteAnswer>): TasteOutcome? = taste.teach(key, answers)
 
-    /** The owner left a session half way: what they answered still counts. */
-    fun teachLater(key: String?, answers: List<TasteAnswer>) = viewModelScope.launch { teach(key, answers) }
+    fun teachLater(key: String?, answers: List<TasteAnswer>) = taste.teachLater(key, answers)
 
-    /** The photos the taste is learned from, newest first; ones no longer on the phone have nothing to show. */
-    suspend fun likedPhotos(): List<Photo> =
-        withContext(Dispatchers.IO) {
-            val ids = TasteTeacher.liked(app)
-            val byId = store.photosById(ids).associateBy { it.id }
-            ids.mapNotNull(byId::get)
-        }
-
-    /** Files as they were before the last session, removal or clearing, so it can be undone. */
-    private var tasteBefore: Map<String, ByteArray>? = null
+    suspend fun likedPhotos(): List<Photo> = taste.likedPhotos()
 
     val canUndoTaste: Boolean
-        get() = tasteBefore != null
+        get() = taste.canUndoTaste
 
-    private suspend fun changeTaste(change: () -> Unit): Boolean {
-        val ok = lock.withLock { withContext(Dispatchers.Default) { runCatching(change).isSuccess } }
-        if (!ok) message("Your choices could not be saved. Use Undo.")
-        refresh(force = true)
-        return ok
-    }
+    suspend fun unlike(ids: Set<Long>) = taste.unlike(ids)
 
-    suspend fun unlike(ids: Set<Long>) = changeTaste {
-        tasteBefore = TasteTeacher.snapshot(app)
-        TasteTeacher.unlike(app, ids)
-        TasteTeacher.refit(app, sorter.tasteDecisions(), sorter.tasteFeatures(), forget = true)
-    }
+    suspend fun clearTaste() = taste.clearTaste()
 
-    suspend fun clearTaste() = changeTaste {
-        tasteBefore = TasteTeacher.snapshot(app)
-        TasteTeacher.clear(app)
-    }
+    suspend fun undoTaste() = taste.undoTaste()
 
-    suspend fun undoTaste() = changeTaste {
-        tasteBefore?.let { TasteTeacher.restore(app, it) }
-        tasteBefore = null
-    }
-
-    /** The same for a screen that closes at once: the work goes on without it. */
-    fun putBackTaste() {
-        viewModelScope.launch { undoTaste() }
-    }
+    fun putBackTaste() = taste.putBackTaste()
 
     fun renamePerson(personId: Long, name: String?) = people { Faces.rename(app, personId, name?.trim()?.takeIf { it.isNotEmpty() }) }
 
