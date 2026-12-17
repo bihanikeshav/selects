@@ -15,6 +15,7 @@ import app.selects.mobile.cull.Pile
 import app.selects.mobile.trips.GroupKind
 import app.selects.mobile.story.ShareSets
 import app.selects.mobile.story.StoryBudget
+import app.selects.mobile.library.StrayCard
 
 /** A trip or album, and the screens opened from it: review, bursts, story, taste, friends. */
 @Composable

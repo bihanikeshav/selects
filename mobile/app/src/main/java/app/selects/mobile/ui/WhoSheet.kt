@@ -30,7 +30,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.PersonCard
+import app.selects.mobile.library.PersonCard
 import app.selects.mobile.db.Photo
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize

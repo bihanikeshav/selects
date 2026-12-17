@@ -23,6 +23,7 @@ import app.selects.mobile.work.report
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.media.PhotoCopies
+import app.selects.mobile.video.Replacements
 
 /**
  * Turns RAW files into JPEGs (quality 95, at most 4080 px long side) next to them, with the date,

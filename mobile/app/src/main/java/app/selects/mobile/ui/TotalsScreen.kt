@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import app.selects.mobile.trips.GroupKind
 import app.selects.mobile.cleanup.Saved
-import app.selects.mobile.UiState
+import app.selects.mobile.library.UiState
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.PushedPage

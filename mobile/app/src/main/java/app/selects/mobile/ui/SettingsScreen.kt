@@ -31,9 +31,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.selects.mobile.AppSettings
 import app.selects.mobile.HomeTown
 import app.selects.mobile.trips.OfflinePlaces
-import app.selects.mobile.UiState
+import app.selects.mobile.library.UiState
 import app.selects.mobile.util.formatBytes
-import app.selects.mobile.Updates
+import app.selects.mobile.update.Updates
 import app.selects.mobile.ml.ModelRow
 import app.selects.mobile.ml.ModelStatus
 import app.selects.mobile.ml.ModelsViewModel

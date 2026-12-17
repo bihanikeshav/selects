@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 import app.selects.mobile.db.Photo
 import app.selects.mobile.ui.design.pressScale
 import app.selects.mobile.ui.design.rememberReducedMotion

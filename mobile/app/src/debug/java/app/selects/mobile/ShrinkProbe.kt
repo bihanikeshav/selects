@@ -15,6 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.selects.mobile.work.Work
 import app.selects.mobile.work.tryForeground
+import app.selects.mobile.video.ShrinkTo
+import app.selects.mobile.video.VideoCheck
+import app.selects.mobile.video.Videos
 
 /**
  * Debug builds only. Encodes one video with given settings into cache/probe/ for measuring on a

@@ -15,9 +15,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import app.selects.mobile.TripDay
-import app.selects.mobile.topPlaces
-import app.selects.mobile.tripDays
+import app.selects.mobile.library.TripDay
+import app.selects.mobile.library.topPlaces
+import app.selects.mobile.library.tripDays
 import app.selects.mobile.ui.design.rememberReducedMotion
 import android.text.format.Formatter
 import androidx.compose.animation.animateContentSize
@@ -71,10 +71,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 import app.selects.mobile.db.Photo
 import app.selects.mobile.cull.PhotoRole
-import app.selects.mobile.TripCull
+import app.selects.mobile.library.TripCull
 import app.selects.mobile.cull.TripMoment
 import app.selects.mobile.cull.Verdict
 import app.selects.mobile.ui.design.Badge

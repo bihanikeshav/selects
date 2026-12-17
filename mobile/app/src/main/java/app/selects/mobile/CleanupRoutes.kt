@@ -15,6 +15,8 @@ import app.selects.mobile.media.PhotoShrink
 import app.selects.mobile.cleanup.Cleanup
 import app.selects.mobile.cleanup.CleanupGroup
 import app.selects.mobile.trips.ByTrip
+import app.selects.mobile.library.CleanupScope
+import app.selects.mobile.library.signalsOf
 
 /** A Clean up pile, a Free up space page, or Google Photos. */
 @Composable

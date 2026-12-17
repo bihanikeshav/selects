@@ -17,8 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.UpdateState
-import app.selects.mobile.Updates
+import app.selects.mobile.update.UpdateState
+import app.selects.mobile.update.Updates
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.InsetGroup

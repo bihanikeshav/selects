@@ -70,12 +70,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import app.selects.mobile.db.Photo
-import app.selects.mobile.Players
+import app.selects.mobile.video.Players
 import app.selects.mobile.media.Raws
-import app.selects.mobile.Replacements
-import app.selects.mobile.Video
-import app.selects.mobile.VideoMoments
-import app.selects.mobile.Videos
+import app.selects.mobile.video.Replacements
+import app.selects.mobile.video.Video
+import app.selects.mobile.video.VideoMoments
+import app.selects.mobile.video.Videos
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
@@ -124,7 +124,7 @@ private fun quality(v: Video): String =
  * originals waiting to go now that they have a smaller copy.
  */
 internal fun androidx.compose.foundation.lazy.LazyListScope.spaceSection(
-    space: app.selects.mobile.Space,
+    space: app.selects.mobile.library.Space,
     open: (String) -> Unit,
     askVideos: () -> Unit,
 ) {
@@ -219,13 +219,13 @@ fun BigVideosScreen(
     trips: List<TripSpan> = emptyList(),
     /** Videos whose original the owner chose over a smaller copy: they start unticked. */
     leave: Set<Long> = emptySet(),
-    shrink: (List<Long>, app.selects.mobile.ShrinkTo) -> Unit,
+    shrink: (List<Long>, app.selects.mobile.video.ShrinkTo) -> Unit,
 ) {
     var age by rememberSaveable { mutableIntStateOf(0) }
     var size by rememberSaveable { mutableIntStateOf(1) }
     var fps30 by rememberSaveable { mutableStateOf(false) }
     var kept by rememberSaveable { mutableStateOf(leave) }
-    val to = app.selects.mobile.ShrinkTo.ALL[size].copy(fps30 = fps30)
+    val to = app.selects.mobile.video.ShrinkTo.ALL[size].copy(fps30 = fps30)
     val now = remember { System.currentTimeMillis() }
     val fitting =
         remember(videos, age, size, fps30) {
@@ -260,7 +260,7 @@ fun BigVideosScreen(
         if (shown.isNotEmpty()) head("~" + formatBytes(shown.sumOf { Videos.saving(it, to) }), "Can be freed from ${count(shown.size, "video")}. Originals are kept.")
         item(key = "filters") {
             ChipRow(Modifier.padding(top = Space.m)) {
-                MenuChip("Size", app.selects.mobile.ShrinkTo.ALL.map { it.label }, size, { size = it })
+                MenuChip("Size", app.selects.mobile.video.ShrinkTo.ALL.map { it.label }, size, { size = it })
                 MenuChip("Frame rate", listOf("Original fps", "30 fps"), if (fps30) 1 else 0, { fps30 = it == 1 })
                 MenuChip("Age", AGES.map { it.first }, age, { age = it })
             }

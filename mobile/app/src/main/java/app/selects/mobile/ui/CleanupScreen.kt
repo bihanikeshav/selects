@@ -23,9 +23,9 @@ import androidx.compose.ui.unit.dp
 import app.selects.mobile.util.count
 import app.selects.mobile.cleanup.Cleanup
 import app.selects.mobile.cleanup.CleanupGroup
-import app.selects.mobile.CleanupScope
+import app.selects.mobile.library.CleanupScope
 import app.selects.mobile.db.Photo
-import app.selects.mobile.UiState
+import app.selects.mobile.library.UiState
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
@@ -126,7 +126,7 @@ fun CleanupScreen(
     openKind: (String, CleanupScope) -> Unit,
     openSpace: (String) -> Unit = {},
     askVideos: () -> Unit = {},
-    google: app.selects.mobile.GoogleUi? = null,
+    google: app.selects.mobile.google.GoogleUi? = null,
     openGoogle: () -> Unit = {},
 ) {
     var scope by rememberSaveable { mutableStateOf(CleanupScope.ALBUMS) }

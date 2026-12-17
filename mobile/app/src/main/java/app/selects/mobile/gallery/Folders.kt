@@ -4,7 +4,7 @@ import android.content.Context
 import java.util.Locale
 import app.selects.mobile.db.MediaEntry
 import app.selects.mobile.db.Photo
-import app.selects.mobile.GoogleBatches
+import app.selects.mobile.google.GoogleBatches
 
 data class FolderInfo(
     /** MediaStore bucket id. */

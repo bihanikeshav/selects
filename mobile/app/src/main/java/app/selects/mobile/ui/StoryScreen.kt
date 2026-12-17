@@ -61,7 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -70,9 +70,9 @@ import app.selects.mobile.story.InstaFormat
 import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.story.Reels
 import app.selects.mobile.story.Slide
-import app.selects.mobile.Video
-import app.selects.mobile.VideoMoments
-import app.selects.mobile.Videos
+import app.selects.mobile.video.Video
+import app.selects.mobile.video.VideoMoments
+import app.selects.mobile.video.Videos
 import app.selects.mobile.ui.design.SelectsSwitch
 import java.io.File
 import app.selects.mobile.story.InstaFrame
@@ -93,7 +93,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import app.selects.mobile.ui.design.ActionBarHeight
 import app.selects.mobile.ui.design.TabBarMargin
-import app.selects.mobile.TripCull
+import app.selects.mobile.library.TripCull
 import app.selects.mobile.faces.Face
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.ButtonKind
@@ -141,7 +141,7 @@ fun StoryScreen(
     contentPadding: PaddingValues,
     placeOf: (Photo) -> String?,
     back: () -> Unit,
-    people: List<app.selects.mobile.PersonCard> = emptyList(),
+    people: List<app.selects.mobile.library.PersonCard> = emptyList(),
     meId: Long? = null,
     /** For previews: the frame whose swap sheet starts open. */
     previewSwap: Int? = null,
