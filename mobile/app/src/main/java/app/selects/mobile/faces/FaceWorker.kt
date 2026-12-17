@@ -65,7 +65,8 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             // Focus, light and the photo models waited for this pass: one heavy job at a time.
             if (it != Result.retry()) {
                 app.selects.mobile.LookWorker.start(applicationContext)
-                if (Faces.smartsWaiting.getAndSet(false)) app.selects.mobile.Work.smarts(applicationContext)
+                // Queued after the pass that stood aside, which may not have ended yet.
+                if (Faces.takeSmartsWaiting(applicationContext)) app.selects.mobile.Work.smarts(applicationContext, after = true)
             }
         }
 

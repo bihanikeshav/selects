@@ -60,14 +60,15 @@ object Work {
     /**
      * Reads photos with the on-device models (quality, aesthetics, SigLIP embedding and tags).
      * Safe to call often: an already queued or running pass is kept, and a pass with nothing to
-     * read finishes at once. Waits for the charger when the person asked for that.
+     * read finishes at once. Waits for the charger when the person asked for that. [after]: a pass
+     * that is still running is not enough, as it stood aside; this one runs after it.
      */
-    fun smarts(context: Context) {
+    fun smarts(context: Context, after: Boolean = false) {
         if (paused(context)) return
         WorkManager.getInstance(context)
             .enqueueUniqueWork(
                 SMARTS_WORK,
-                ExistingWorkPolicy.KEEP,
+                if (after) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<app.selects.mobile.ml.SmartsWorker>()
                     .setConstraints(
                         androidx.work.Constraints.Builder()

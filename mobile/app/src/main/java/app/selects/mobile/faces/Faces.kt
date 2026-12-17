@@ -105,11 +105,24 @@ object Faces {
     /** Face passes reading photos in this process; cleared before a pass starts the jobs that waited. */
     internal val reading = java.util.concurrent.atomic.AtomicInteger()
 
-    /**
+    /*
      * The photo models stood aside for a face pass, which starts them again when it ends. Only then:
      * the photo models start a face pass when they end, and the two would start each other for ever.
+     * Saved, so a pass that is ended with the app and run again still starts them.
      */
-    internal val smartsWaiting = java.util.concurrent.atomic.AtomicBoolean()
+    private const val SMARTS_WAITING = "smarts_waiting"
+    private val waitingLock = Any()
+
+    private fun tasks(context: Context) = context.applicationContext.getSharedPreferences("tasks", Context.MODE_PRIVATE)
+
+    /** The photo models stood aside for a face pass. */
+    internal fun smartsWait(context: Context) = synchronized(waitingLock) { tasks(context).edit().putBoolean(SMARTS_WAITING, true).commit() }
+
+    /** Whether the photo models stood aside; the answer is given once. */
+    internal fun takeSmartsWaiting(context: Context): Boolean =
+        synchronized(waitingLock) {
+            tasks(context).getBoolean(SMARTS_WAITING, false).also { if (it) tasks(context).edit().remove(SMARTS_WAITING).commit() }
+        }
 
     fun stop(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(WORK)

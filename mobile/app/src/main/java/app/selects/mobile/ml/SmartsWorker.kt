@@ -60,8 +60,10 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (Work.paused(context)) return@withContext Result.success()
             // One heavy job at a time: the face pass starts this again when it is done.
             if (app.selects.mobile.faces.Faces.running(context)) {
-                app.selects.mobile.faces.Faces.smartsWaiting.set(true)
-                return@withContext Result.success()
+                app.selects.mobile.faces.Faces.smartsWait(context)
+                // The face pass may have ended before it could see that. Then this pass reads now,
+                // unless that pass already took the word and queued one.
+                if (app.selects.mobile.faces.Faces.running(context) || !app.selects.mobile.faces.Faces.takeSmartsWaiting(context)) return@withContext Result.success()
             }
             PhotoStore(context).use { photos ->
                 val smarts = SmartsStore(photos)
