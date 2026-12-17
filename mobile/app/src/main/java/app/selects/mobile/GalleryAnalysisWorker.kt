@@ -95,7 +95,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
     /** Photos judged by a small copy of another shape are read again, with the faces in them. Once each. */
     private fun rightShapes(store: PhotoStore, shapes: Map<String, Double>) {
         if (shapes.isEmpty()) return
-        val prefs = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
+        val prefs = smallCopies()
         val before = prefs.getStringSet("righted", null).orEmpty()
         val wrong = store.wrongShapes(shapes).filter { it.second !in before }
         if (wrong.isEmpty()) return
@@ -112,7 +112,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
      */
     private suspend fun readTinyAgain(store: PhotoStore, shapes: Map<String, Double>, deadline: Long, foreground: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < 29) return true
-        val prefs = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
+        val prefs = smallCopies()
         val tries = prefs.getInt(TINY_TRIES, 0)
         if (tries >= TRIES) return true
         val failed = prefs.getStringSet(TINY_FAILED, null)
@@ -135,6 +135,8 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         prefs.edit().putInt(TINY_TRIES, if (tiny.failed.isEmpty()) TRIES else tries + 1).putStringSet(TINY_FAILED, tiny.failed.mapTo(HashSet()) { it.second }).apply()
         return true
     }
+
+    private fun smallCopies() = applicationContext.getSharedPreferences("small_copies", Context.MODE_PRIVATE)
 
     private fun analyze(photo: Photo, aspect: Double): Pair<Quality, VisualSignature>? =
         try {
