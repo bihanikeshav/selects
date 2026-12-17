@@ -39,7 +39,9 @@ object Engines {
     fun chip(): String = if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
 
     fun open(context: Context, spec: ModelSpec, file: File, prefer: List<Accelerator> = spec.processors): Engine {
-        val key = "${spec.id}|${spec.version}|${file.absolutePath}|$prefer"
+        // A chip that became usable since the model was kept (its files arrived, the owner turned it
+        // back on) gets its try; a model installed again is loaded again. The old one closes when idle.
+        val key = key(spec.id, spec.version, file, eligible(context, spec, file, prefer))
         Kept.take(key)?.let { return it }
         return Kept.keep(key, load(context, spec, file, prefer))
     }
@@ -80,6 +82,20 @@ object Engines {
         }
         throw IllegalStateException("No processor could run ${spec.name}. ${errors.joinToString("; ")}")
     }
+
+    /** What a kept model is found by: the model, its file as installed now, and the processors it may use now. */
+    internal fun key(id: String, version: String, file: File, eligible: List<Accelerator>) =
+        "$id|$version|${file.absolutePath}|${file.length()}|${file.lastModified()}|$eligible"
+
+    /** The processors [load] would try now, without trying them. */
+    private fun eligible(context: Context, spec: ModelSpec, file: File, prefer: List<Accelerator>): List<Accelerator> =
+        allowed(prefer, NpuGuard.unsafe(context, spec.id), NpuGuard.unsafe(context, spec.id + NpuGuard.GPU)).filter {
+            when (it) {
+                Accelerator.NPU -> ChipFiles.usable(context) && !ChipFiles.missing(context)
+                Accelerator.GPU -> !rejected(context, spec, file)
+                Accelerator.CPU -> true
+            }
+        }
 
     /** The processors to try: a chip drops out for a model that once took the app down there. */
     internal fun allowed(prefer: List<Accelerator>, npuUnsafe: Boolean, gpuUnsafe: Boolean = false): List<Accelerator> =
