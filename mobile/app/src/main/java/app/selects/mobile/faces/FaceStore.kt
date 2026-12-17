@@ -41,11 +41,9 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
             // [no]: the face is not that person. Without a person, it belongs to nobody.
             db.execSQL("CREATE TABLE IF NOT EXISTS said (id INTEGER PRIMARY KEY AUTOINCREMENT,photo_id INTEGER NOT NULL,embedding BLOB NOT NULL,person_id INTEGER,no INTEGER NOT NULL DEFAULT 0)")
             // What a person is, when the owner says (statue, stranger); added after the first release.
-            val hasKind = db.rawQuery("PRAGMA table_info(people)", null).use { c -> generateSequence { if (c.moveToNext()) c.getString(1) else null }.any { it == "kind" } }
-            if (!hasKind) db.execSQL("ALTER TABLE people ADD COLUMN kind TEXT")
+            if (!hasColumn(db, "people", "kind")) db.execSQL("ALTER TABLE people ADD COLUMN kind TEXT")
             // The photo the owner chose for a person's face; a photo, since faces get new ids when it is read again.
-            val hasCover = db.rawQuery("PRAGMA table_info(people)", null).use { c -> generateSequence { if (c.moveToNext()) c.getString(1) else null }.any { it == "cover_photo" } }
-            if (!hasCover) db.execSQL("ALTER TABLE people ADD COLUMN cover_photo INTEGER")
+            if (!hasColumn(db, "people", "cover_photo")) db.execSQL("ALTER TABLE people ADD COLUMN cover_photo INTEGER")
         }
     }
 
@@ -93,26 +91,18 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
     }
 
     /** Of these photos, the ones read with the current pipeline, and the file version that was read. */
-    fun readVersions(photoIds: Collection<Long>): Map<Long, Long> {
+    fun readVersions(photoIds: Collection<Long>, version: Int = VERSION): Map<Long, Long> {
         val result = HashMap<Long, Long>()
-        photoIds.distinct().chunked(900).forEach { chunk ->
+        inChunks(photoIds.distinct()) { chunk ->
             readableDatabase
-                .rawQuery("SELECT photo_id,modified FROM done WHERE version>=$VERSION AND photo_id IN (${chunk.joinToString(",")})", null)
+                .rawQuery("SELECT photo_id,modified FROM done WHERE version>=$version AND photo_id IN ($chunk)", null)
                 .use { c -> while (c.moveToNext()) result[c.getLong(0)] = c.getLong(1) }
         }
         return result
     }
 
     /** Which of these photos were read with the current pipeline. */
-    fun doneAmong(photoIds: Collection<Long>, version: Int = VERSION): Set<Long> {
-        val result = HashSet<Long>()
-        photoIds.distinct().chunked(900).forEach { chunk ->
-            readableDatabase
-                .rawQuery("SELECT photo_id FROM done WHERE version>=$version AND photo_id IN (${chunk.joinToString(",")})", null)
-                .use { c -> while (c.moveToNext()) result += c.getLong(0) }
-        }
-        return result
-    }
+    fun doneAmong(photoIds: Collection<Long>, version: Int = VERSION): Set<Long> = readVersions(photoIds, version).keys
 
     /**
      * Saves a batch of photos, replacing any faces they had (a photo is only read again when its
@@ -214,15 +204,14 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
 
     /** These photos hold a face worth a closer look: they are read again, and keep who is in them. */
     fun readAgain(photoIds: Collection<Long>) = tx {
-        photoIds.chunked(900).forEach { execSQL("UPDATE done SET modified=-1 WHERE photo_id IN (${it.joinToString(",")})") }
+        inChunks(photoIds) { execSQL("UPDATE done SET modified=-1 WHERE photo_id IN ($it)") }
     }
 
     fun waitingAgain(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM done WHERE modified=-1", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     /** Forgets photos that left the library. What the owner said about their faces is kept for a copy. */
     fun forget(photoIds: Collection<Long>) = tx {
-        photoIds.chunked(900).forEach { chunk ->
-            val list = chunk.joinToString(",")
+        inChunks(photoIds) { list ->
             execSQL("INSERT INTO said(photo_id,embedding,person_id,no) SELECT photo_id,embedding,person_id,0 FROM faces WHERE locked=1 AND embedding IS NOT NULL AND photo_id IN ($list)")
             execSQL("INSERT INTO said(photo_id,embedding,person_id,no) SELECT f.photo_id,f.embedding,n.person_id,1 FROM not_them n JOIN faces f ON f.id=n.face_id WHERE f.embedding IS NOT NULL AND f.photo_id IN ($list)")
             execSQL("DELETE FROM faces WHERE photo_id IN ($list)")
@@ -258,8 +247,8 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
     fun faces(photoIds: Collection<Long>, withEmbedding: Boolean = false, added: Boolean = false): Map<Long, List<Face>> {
         val result = HashMap<Long, MutableList<Face>>()
         val columns = faceColumns + if (withEmbedding) ",embedding" else ""
-        photoIds.distinct().chunked(900).forEach { chunk ->
-            readableDatabase.rawQuery("SELECT $columns FROM faces WHERE photo_id IN (${chunk.joinToString(",")})" + if (added) "" else " AND px>0", null).use { c ->
+        inChunks(photoIds.distinct()) { chunk ->
+            readableDatabase.rawQuery("SELECT $columns FROM faces WHERE photo_id IN ($chunk)" + if (added) "" else " AND px>0", null).use { c ->
                 while (c.moveToNext()) face(c, withEmbedding).let { result.getOrPut(it.photoId) { ArrayList() } += it }
             }
         }
@@ -381,10 +370,10 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
     fun peopleIn(photoIds: Collection<Long>): Map<Long, List<PersonRef>> {
         val people = people(all = true).associateBy { it.id }
         val result = HashMap<Long, MutableList<PersonRef>>()
-        photoIds.distinct().chunked(900).forEach { chunk ->
+        inChunks(photoIds.distinct()) { chunk ->
             readableDatabase
                 .rawQuery(
-                    "SELECT DISTINCT photo_id,person_id FROM faces WHERE person_id IS NOT NULL AND photo_id IN (${chunk.joinToString(",")})",
+                    "SELECT DISTINCT photo_id,person_id FROM faces WHERE person_id IS NOT NULL AND photo_id IN ($chunk)",
                     null,
                 )
                 .use { c ->
@@ -399,11 +388,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
 
     /** Every photo this person is in, as photo ids (order by photo date is up to the caller). */
     fun photosOf(personId: Long): List<Long> =
-        readableDatabase.rawQuery("SELECT DISTINCT photo_id FROM faces WHERE person_id=? ORDER BY photo_id", arrayOf(personId.toString())).use { c ->
-            val list = ArrayList<Long>(c.count)
-            while (c.moveToNext()) list += c.getLong(0)
-            list
-        }
+        readableDatabase.longs("SELECT DISTINCT photo_id FROM faces WHERE person_id=? ORDER BY photo_id", arrayOf(personId.toString()))
 
     /**
      * Photos where [personId] is the only one clearly there: no other person, and no other face
@@ -411,18 +396,12 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
      * not count. Photo ids, in id order.
      */
     fun onlyPhotosOf(personId: Long): List<Long> =
-        readableDatabase
-            .rawQuery(
-                """SELECT DISTINCT photo_id FROM faces WHERE person_id=? AND photo_id NOT IN (
-                SELECT photo_id FROM faces WHERE (person_id IS NOT NULL AND person_id<>?) OR (person_id IS NULL AND px>=?))
-                ORDER BY photo_id""",
-                arrayOf(personId.toString(), personId.toString(), CLEAR_FACE_PX.toString()),
-            )
-            .use { c ->
-                val list = ArrayList<Long>(c.count)
-                while (c.moveToNext()) list += c.getLong(0)
-                list
-            }
+        readableDatabase.longs(
+            """SELECT DISTINCT photo_id FROM faces WHERE person_id=? AND photo_id NOT IN (
+            SELECT photo_id FROM faces WHERE (person_id IS NOT NULL AND person_id<>?) OR (person_id IS NULL AND px>=?))
+            ORDER BY photo_id""",
+            arrayOf(personId.toString(), personId.toString(), CLEAR_FACE_PX.toString()),
+        )
 
     /** A name the owner chose; blank goes back to the automatic "P3". */
     fun rename(personId: Long, name: String?) {
@@ -751,9 +730,9 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
 
     /** Takes an answer back: nobody's faces again, until the next grouping. [added]: the person that answer made, gone with it. */
     fun unplace(faceIds: Collection<Long>, added: Long? = null) = tx {
-        faceIds.chunked(900).forEach {
-            execSQL("UPDATE faces SET person_id=NULL,locked=0 WHERE id IN (${it.joinToString(",")})")
-            execSQL("DELETE FROM not_them WHERE person_id=$NOBODY AND face_id IN (${it.joinToString(",")})")
+        inChunks(faceIds) {
+            execSQL("UPDATE faces SET person_id=NULL,locked=0 WHERE id IN ($it)")
+            execSQL("DELETE FROM not_them WHERE person_id=$NOBODY AND face_id IN ($it)")
         }
         if (added != null) execSQL("DELETE FROM people WHERE id=? AND is_me=0 AND id NOT IN (SELECT person_id FROM faces WHERE person_id IS NOT NULL)", arrayOf<Any>(added))
         refreshCountsIn(this)
@@ -769,8 +748,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
                 faceIds.mapNotNull { face(it)?.embedding }.fold(sum) { acc, e -> if (acc == null || acc.size != e.size) e.copyOf() else acc.also { for (i in e.indices) it[i] += e[i] } }
             if (mixed != null) db.execSQL("UPDATE people SET centroid=? WHERE id=?", arrayOf<Any>(Float16.pack(FaceClustering.unit(mixed)), personId))
         }
-        faceIds.chunked(900).forEach {
-            val list = it.joinToString(",")
+        inChunks(faceIds) { list ->
             db.execSQL("UPDATE faces SET person_id=$personId,locked=1 WHERE id IN ($list)")
             // Now there is a face to point at.
             db.execSQL("DELETE FROM faces WHERE px=0 AND person_id=$personId AND photo_id IN (SELECT photo_id FROM faces WHERE id IN ($list))")
@@ -858,13 +836,12 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         val centroids = centroids()
         val ids = shown.map { it.id }.filter { it in centroids }
         val photos = HashMap<Long, HashSet<Long>>()
-        ids.chunked(900).forEach { chunk ->
-            readableDatabase.rawQuery("SELECT DISTINCT person_id,photo_id FROM faces WHERE person_id IN (${chunk.joinToString(",")})", null).use { c ->
+        inChunks(ids) { chunk ->
+            readableDatabase.rawQuery("SELECT DISTINCT person_id,photo_id FROM faces WHERE person_id IN ($chunk)", null).use { c ->
                 while (c.moveToNext()) photos.getOrPut(c.getLong(0)) { HashSet() } += c.getLong(1)
             }
         }
-        val rejected = HashSet<Pair<Long, Long>>()
-        readableDatabase.rawQuery("SELECT a,b FROM not_same", null).use { c -> while (c.moveToNext()) rejected += c.getLong(0) to c.getLong(1) }
+        val rejected = notSamePairs(readableDatabase)
         val named = shown.filter { it.named || it.isMe }.map { it.id }.toHashSet()
         val out = ArrayList<Triple<Long, Long, Float>>()
         for (i in ids.indices) for (j in i + 1 until ids.size) {
@@ -891,8 +868,8 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         val few = people(all = true).filter { it.id !in shown && !it.hidden && it.kind == null && it.faces in 1 until FaceClustering.MIN_FACES }.associateBy { it.id }
         if (few.isEmpty()) return emptyList()
         val faces = HashMap<Long, ArrayList<Face>>()
-        few.keys.chunked(900).forEach { chunk ->
-            readableDatabase.rawQuery("SELECT $faceColumns,embedding FROM faces WHERE embedding IS NOT NULL AND person_id IN (${chunk.joinToString(",")})", null).use { c ->
+        inChunks(few.keys) { chunk ->
+            readableDatabase.rawQuery("SELECT $faceColumns,embedding FROM faces WHERE embedding IS NOT NULL AND person_id IN ($chunk)", null).use { c ->
                 while (c.moveToNext()) face(c, true).let { faces.getOrPut(it.personId!!) { ArrayList() } += it }
             }
         }
@@ -901,13 +878,12 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         val known = centroids().filterKeys { it in shown }
         // Who else is in the strays' photos: one person is never in a photo twice.
         val beside = HashMap<Long, HashSet<Long>>()
-        seen.values.flatten().map { it.photoId }.distinct().chunked(900).forEach { chunk ->
-            readableDatabase.rawQuery("SELECT photo_id,person_id FROM faces WHERE person_id IS NOT NULL AND photo_id IN (${chunk.joinToString(",")})", null).use { c ->
+        inChunks(seen.values.flatten().map { it.photoId }.distinct()) { chunk ->
+            readableDatabase.rawQuery("SELECT photo_id,person_id FROM faces WHERE person_id IS NOT NULL AND photo_id IN ($chunk)", null).use { c ->
                 while (c.moveToNext()) beside.getOrPut(c.getLong(0)) { HashSet() } += c.getLong(1)
             }
         }
-        val rejected = HashSet<Pair<Long, Long>>()
-        readableDatabase.rawQuery("SELECT a,b FROM not_same", null).use { c -> while (c.moveToNext()) rejected += c.getLong(0) to c.getLong(1) }
+        val rejected = notSamePairs(readableDatabase)
         return seen
             .map { (id, list) ->
                 val first = list.first().embedding!!
@@ -946,8 +922,8 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
                 .sortedByDescending { it.second }
         if (alike.isEmpty()) return emptyList()
         val together = HashSet<Long>()
-        alike.map { it.first }.chunked(900).forEach { chunk ->
-            readableDatabase.rawQuery("SELECT DISTINCT person_id,photo_id FROM faces WHERE person_id IN (${chunk.joinToString(",")})", null).use { c ->
+        inChunks(alike.map { it.first }) { chunk ->
+            readableDatabase.rawQuery("SELECT DISTINCT person_id,photo_id FROM faces WHERE person_id IN ($chunk)", null).use { c ->
                 while (c.moveToNext()) if (c.getLong(1) in mine) together += c.getLong(0)
             }
         }
@@ -959,19 +935,12 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
      * nobody else they know, and no clear face that was never grouped (it may be someone seen once).
      */
     fun strangerPhotos(): List<Long> =
-        readableDatabase
-            .rawQuery(
-                """SELECT f.photo_id FROM faces f LEFT JOIN people p ON p.id=f.person_id GROUP BY f.photo_id
-                HAVING SUM(CASE WHEN p.kind='${Person.STRANGER}' THEN 1 ELSE 0 END) > 0
-                AND SUM(CASE WHEN f.person_id IS NOT NULL AND (p.kind IS NULL OR p.kind<>'${Person.STRANGER}') THEN 1 ELSE 0 END) = 0
-                AND SUM(CASE WHEN f.person_id IS NULL AND f.px >= $CLEAR_FACE_PX THEN 1 ELSE 0 END) = 0""",
-                null,
-            )
-            .use { c ->
-                val ids = ArrayList<Long>()
-                while (c.moveToNext()) ids += c.getLong(0)
-                ids
-            }
+        readableDatabase.longs(
+            """SELECT f.photo_id FROM faces f LEFT JOIN people p ON p.id=f.person_id GROUP BY f.photo_id
+            HAVING SUM(CASE WHEN p.kind='${Person.STRANGER}' THEN 1 ELSE 0 END) > 0
+            AND SUM(CASE WHEN f.person_id IS NOT NULL AND (p.kind IS NULL OR p.kind<>'${Person.STRANGER}') THEN 1 ELSE 0 END) = 0
+            AND SUM(CASE WHEN f.person_id IS NULL AND f.px >= $CLEAR_FACE_PX THEN 1 ELSE 0 END) = 0""",
+        )
 
     /** The owner says these two are different people: never suggest them again. */
     fun notSame(a: Long, b: Long) {
@@ -1035,12 +1004,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         )
         var next =
             db.rawQuery("SELECT COALESCE(MAX(number),0) FROM people", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 } + 1
-        db.rawQuery("SELECT id FROM people WHERE number IS NULL AND (faces>=? OR name IS NOT NULL OR is_me=1) ORDER BY faces DESC,id", arrayOf(minFaces.toString()))
-            .use { c ->
-                val ids = ArrayList<Long>()
-                while (c.moveToNext()) ids += c.getLong(0)
-                ids
-            }
+        db.longs("SELECT id FROM people WHERE number IS NULL AND (faces>=? OR name IS NOT NULL OR is_me=1) ORDER BY faces DESC,id", arrayOf(minFaces.toString()))
             .forEach { id -> db.execSQL("UPDATE people SET number=? WHERE id=?", arrayOf<Any>(next++, id)) }
     }
 
