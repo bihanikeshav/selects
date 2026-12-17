@@ -7,115 +7,6 @@ import android.database.sqlite.SQLiteDatabase
 import app.selects.mobile.ml.Float16
 
 /**
- * One detected face. Box is normalised to the photo as displayed (EXIF orientation applied):
- * [x], [y] top-left, [w], [h] size, all 0..1.
- *
- * [eyesClosed] is the probability that both eyes are closed, or null when it could not be judged
- * (sunglasses, a face too small or turned away). [px] is the face's longer side in pixels of the
- * 1024 px preview the detector saw; tiny faces are kept for counts but never used to form people.
- */
-data class Face(
-    val id: Long,
-    val photoId: Long,
-    val x: Float,
-    val y: Float,
-    val w: Float,
-    val h: Float,
-    val score: Float,
-    val px: Int,
-    val yaw: Float,
-    val eyesClosed: Float?,
-    val sunglasses: Float?,
-    val personId: Long?,
-    val embedding: FloatArray? = null,
-    val locked: Boolean = false,
-) {
-    override fun equals(other: Any?) =
-        other is Face && id == other.id && photoId == other.photoId && personId == other.personId &&
-            x == other.x && y == other.y && w == other.w && h == other.h && score == other.score && px == other.px &&
-            yaw == other.yaw && eyesClosed == other.eyesClosed && sunglasses == other.sunglasses && locked == other.locked &&
-            (embedding?.contentEquals(other.embedding) ?: (other.embedding == null))
-
-    override fun hashCode() = listOf(id, photoId, personId, x, y, w, h, eyesClosed).hashCode()
-}
-
-/** A face the worker found, before it is saved. */
-data class NewFace(
-    val x: Float,
-    val y: Float,
-    val w: Float,
-    val h: Float,
-    val score: Float,
-    val px: Int,
-    val yaw: Float,
-    val embedding: FloatArray?,
-    val leftOpen: Float?,
-    val rightOpen: Float?,
-    val sunglasses: Float?,
-    val glasses: Float?,
-    val mask: Float?,
-) {
-    /**
-     * Eyes closed (mean of both eyes' closedness), or null when eyes cannot be judged: behind
-     * sunglasses, or a head turned so far that one eye is hidden. The mask output is not used; it
-     * fires on beards and profiles.
-     */
-    val eyesClosed: Float?
-        get() {
-            if (leftOpen == null || rightOpen == null) return null
-            if ((sunglasses ?: 0f) >= 0.5f || yaw >= EYES_MAX_YAW) return null
-            return 1f - (leftOpen + rightOpen) / 2f
-        }
-
-    companion object {
-        const val EYES_MAX_YAW = 0.6f
-    }
-}
-
-/** What the worker learned about one photo. [faces] is empty for a photo without faces. */
-data class PhotoFaces(val photoId: Long, val modified: Long, val faces: List<NewFace>, val failed: Boolean = false)
-
-/** A person as filters and stories refer to them. [known] people have enough faces to be shown. */
-data class PersonRef(val id: Long, val name: String, val isMe: Boolean, val known: Boolean)
-
-/** A person with counts, for the People screen. [named] is false while the name is the automatic "P3". */
-data class Person(
-    val id: Long,
-    val name: String,
-    val named: Boolean,
-    val number: Int?,
-    val isMe: Boolean,
-    val hidden: Boolean,
-    val coverFaceId: Long?,
-    val faces: Int,
-    val photos: Int,
-    /** Set by the owner: [ART] for statues, paintings and printed faces; [STRANGER] for passers-by. */
-    val kind: String? = null,
-) {
-    val known: Boolean
-        get() = !hidden && kind == null && number != null
-
-    val art: Boolean
-        get() = kind == ART
-
-    companion object {
-        const val ART = "art"
-        const val STRANGER = "stranger"
-    }
-
-    fun ref() = PersonRef(id, name, isMe, known)
-}
-
-/** Photo ids without the chosen people: certainly, and perhaps. */
-class Without(val sure: List<Long>, val unsure: List<Long>, /** The faces that leave [unsure] open. */ val doubts: List<Long> = emptyList())
-
-/**
- * A face or two that matched nobody well enough to join them: too few for People, but often someone
- * the owner knows, seen from the side or in bad light. [likely] are the people they resemble, most alike first.
- */
-class Stray(val person: Person, val photos: List<Long>, val likely: List<Pair<Long, Float>>)
-
-/**
  * faces.db: the app's own database for faces and people, separate from selects.db.
  *
  * - faces: one row per detected face, with a float16 identity embedding (L2-normalised).
@@ -267,7 +158,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
                     )
                 }
             val fresh = ids.getValue(photo.photoId)
-            val kept = same(old, photo.faces)
+            val kept = FaceMatch.same(old, photo.faces)
             for ((was, now) in kept) {
                 execSQL("UPDATE faces SET person_id=?,locked=? WHERE id=?", arrayOf<Any?>(old[was].personId, if (old[was].locked) 1 else 0, fresh[now]))
                 execSQL("UPDATE OR REPLACE not_them SET face_id=? WHERE face_id=?", arrayOf<Any>(fresh[now], old[was].id))
@@ -319,26 +210,6 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         read("SELECT f.photo_id,f.embedding,n.person_id,1 FROM not_them n JOIN faces f ON f.id=n.face_id WHERE f.embedding IS NOT NULL")
         read("SELECT photo_id,embedding,person_id,no FROM said WHERE person_id IS NULL OR person_id IN (SELECT id FROM people) ORDER BY id DESC")
         return out
-    }
-
-    /** Which old face is which new one in the same photo, by looks or by place: (old, new) positions. */
-    private fun same(old: List<Face>, now: List<NewFace>): List<Pair<Int, Int>> {
-        val pairs = ArrayList<Triple<Int, Int, Float>>()
-        for (i in old.indices) for (j in now.indices) {
-            val a = old[i]
-            val b = now[j]
-            val x = minOf(a.x + a.w, b.x + b.w) - maxOf(a.x, b.x)
-            val y = minOf(a.y + a.h, b.y + b.h) - maxOf(a.y, b.y)
-            val shared = if (x <= 0 || y <= 0) 0f else x * y / (a.w * a.h + b.w * b.h - x * y)
-            val ea = a.embedding
-            val eb = b.embedding
-            val alike = if (ea != null && eb != null && ea.size == eb.size) FaceClustering.dot(ea, eb) else null
-            // Straightened or cropped, a face is elsewhere but looks the same.
-            if (shared >= 0.5f && (alike == null || alike >= 0.2f) || alike != null && alike >= FaceClustering.TIGHT) pairs += Triple(i, j, shared + (alike ?: 0f))
-        }
-        val usedOld = HashSet<Int>()
-        val usedNew = HashSet<Int>()
-        return pairs.sortedByDescending { it.third }.filter { (i, j, _) -> i !in usedOld && j !in usedNew && usedOld.add(i) && usedNew.add(j) }.map { it.first to it.second }
     }
 
     /** These photos hold a face worth a closer look: they are read again, and keep who is in them. */
@@ -702,7 +573,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         val faces = clusterFaces()
         val told = refused().mapTo(HashSet()) { it.first }
         val here = present()
-        val around = SameDay(showing(faces.filter { it.personId in shown }), times)
+        val around = SameDay(FaceMatch.showing(faces.filter { it.personId in shown }), times)
         val no = NotFace.get(context)
         return faces
             .filter { f ->
@@ -715,20 +586,6 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
             .distinctBy { (f, g) -> f.photoId to g.person }
             .map { (f, g) -> Guess(f, g.person) }
     }
-
-    /**
-     * Of [faces], those that show what their person looks like: at least [SHOWS] like the clear ones. A
-     * group also holds backs of heads, blurs and slips; whatever is like those must not get their name.
-     */
-    private fun showing(faces: List<Face>): List<Face> =
-        faces.filter { it.embedding != null }.groupBy { it.personId }.values.flatMap { own ->
-            val clear = own.filter { it.px >= FaceWorker.CLEAR_PX && FaceWorker.good(it) }
-            if (clear.size < FaceClustering.MIN_FACES) own
-            else {
-                val look = FaceClustering.unit(FloatArray(clear[0].embedding!!.size).also { sum -> clear.forEach { f -> f.embedding!!.let { e -> if (e.size == sum.size) for (i in sum.indices) sum[i] += e[i] } } })
-                own.filter { it.embedding!!.size == look.size && FaceClustering.dot(it.embedding, look) >= SHOWS }
-            }
-        }
 
     /**
      * Faces nobody got in the grouping that are clearly someone from the photos of that day
@@ -744,7 +601,7 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         val readable = FaceWorker.clusterInput(faces)
         val refused = refused()
         val strangers = strangers()
-        val known = showing(faces.filter { it.personId in shown })
+        val known = FaceMatch.showing(faces.filter { it.personId in shown })
         val around = SameDay(known, times)
         val here = present()
         val open =
@@ -1205,9 +1062,6 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
 
         /** Stands for everybody the owner knows, in what they said a face is not. */
         private const val NOBODY = 0L
-
-        /** See [showing]. */
-        private const val SHOWS = 0.30f
 
         /** A face less alike than this to someone's average face is not them. See [without]. */
         const val NOT_THEM = 0.15f
