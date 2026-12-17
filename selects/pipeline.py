@@ -13,6 +13,7 @@ from selects.classical.faces import detect_faces
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import ClassicalScore, FaceEmbedding, PipelineState, Photo
+from selects.util import is_transient_error
 
 
 class PipelineCancelled(Exception):
@@ -100,6 +101,9 @@ def run_classical_stage(cfg: FolderConfig, on_progress: ProgressCb = None) -> in
             raise
         except Exception as exc:
             log.warning("classical stage failed on photo %s: %s", photo_id, exc)
+            if is_transient_error(exc):
+                # A locked preview or a busy database: try again next run.
+                continue
             with session_scope(Session) as s:
                 ps = s.get(PipelineState, photo_id)
                 if ps:

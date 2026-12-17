@@ -25,7 +25,7 @@ from selects.indexer.exif import read_exif
 from selects.indexer.metadata import METADATA_VERSION
 from selects.indexer.preview import same_picture, write_previews
 from selects.indexer.walker import FileKind, classify_paths, sha256_of, walk_supported
-from selects.util import chunked
+from selects.util import chunked, is_transient_error
 
 log = logging.getLogger(__name__)
 ProgressCb = Callable[[int, int, str], None] | None
@@ -203,7 +203,9 @@ def index_folder(
             failed_files.pop(key, None)
         except Exception as exc:
             failed += 1
-            if fingerprint is not None:
+            # A locked file, a full disk or a busy database is tried again on
+            # the next run; only a file that could not be read is set aside.
+            if fingerprint is not None and not is_transient_error(exc):
                 failed_files[key] = fingerprint
             log.warning("Failed to ingest %s: %s", path, exc)
 
@@ -426,10 +428,16 @@ def _ingest_photo(
             if p.sha256 != sha:
                 _reset_pipeline(s, p.id)
             else:
-                # The preview was rebuilt: let a failed classical pass retry.
+                # The preview was rebuilt: let a failed classical pass and a
+                # preview the aesthetic stage could not read try again.
                 ps = s.get(PipelineState, p.id)
                 if ps is not None:
                     ps.error = None
+                s.execute(
+                    delete(StageMark).where(
+                        StageMark.photo_id == p.id, StageMark.stage == "aesthetic"
+                    )
+                )
 
         p.sha256 = sha
         p.mtime = st.st_mtime

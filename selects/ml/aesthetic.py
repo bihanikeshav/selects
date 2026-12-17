@@ -20,6 +20,7 @@ from PIL import Image
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
 from selects.db.models import AestheticScore, Photo
+from selects.util import is_transient_error
 
 log = logging.getLogger(__name__)
 
@@ -155,7 +156,8 @@ def run_aesthetic_stage(
             img = Image.open(path).convert("RGB")
         except Exception as exc:
             log.warning("hyperiqa: could not load preview for %s: %s", pid, exc)
-            unreadable.append(pid)
+            if not is_transient_error(exc):
+                unreadable.append(pid)
             continue
         batch.append((pid, img))
         if len(batch) >= 8:

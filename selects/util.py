@@ -1,5 +1,6 @@
 """Small shared helpers used across the backend."""
 
+import errno
 from datetime import datetime, timezone
 from typing import Iterator, Sequence, TypeVar
 
@@ -44,3 +45,34 @@ def thumb_url(sha256: str) -> str:
 
 def preview_url(sha256: str) -> str:
     return f"/api/preview/{sha256}?v={IMAGE_VERSION}"
+
+
+# errno values for conditions that pass on their own: no access, file in use,
+# disk full, try again.
+_TRANSIENT_ERRNOS = frozenset(
+    getattr(errno, name)
+    for name in ("EACCES", "EPERM", "EBUSY", "EAGAIN", "ENOSPC", "EDQUOT", "EINTR")
+    if hasattr(errno, name)
+)
+# Windows: sharing and lock violations.
+_TRANSIENT_WINERRORS = frozenset({32, 33})
+
+
+def is_transient_error(exc: BaseException) -> bool:
+    """True for a failure that is not about the file's content (a locked or
+    unreadable file, a full disk, a busy database). Such files are tried
+    again on the next run instead of being recorded as broken."""
+    try:
+        from sqlalchemy.exc import SQLAlchemyError
+
+        if isinstance(exc, SQLAlchemyError):
+            return True
+    except ImportError:
+        pass
+    if isinstance(exc, PermissionError):
+        return True
+    if isinstance(exc, OSError):
+        if getattr(exc, "winerror", None) in _TRANSIENT_WINERRORS:
+            return True
+        return exc.errno in _TRANSIENT_ERRNOS
+    return False

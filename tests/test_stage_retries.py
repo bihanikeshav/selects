@@ -165,3 +165,39 @@ def test_classical_pass_stores_the_faces_the_face_stage_would(tmp_path, monkeypa
 
     assert _face_rows(Session_b) == _face_rows(Session_a)
     assert len(_face_rows(Session_b)) == 1
+
+
+def test_classical_stage_retries_a_locked_preview(tmp_path, monkeypatch):
+    import selects.pipeline as pipeline
+
+    cfg, Session, ids = _library(tmp_path, n=1)
+    real = pipeline._load_preview
+
+    def locked(*_a):
+        raise PermissionError(13, "file in use")
+
+    monkeypatch.setattr(pipeline, "_load_preview", locked)
+    pipeline.run_classical_stage(cfg)
+    with session_scope(Session) as s:
+        assert s.get(PipelineState, ids[0]).error is None
+    monkeypatch.setattr(pipeline, "_load_preview", real)
+    monkeypatch.setattr(pipeline, "detect_faces", lambda img: [])
+    assert pipeline.run_classical_stage(cfg) == 1
+    with session_scope(Session) as s:
+        assert s.get(PipelineState, ids[0]).classical_done
+
+
+def test_aesthetic_stage_does_not_mark_a_locked_preview(tmp_path, monkeypatch):
+    import selects.ml.aesthetic as aesthetic
+    import selects.ml.onnx_rt as onnx_rt
+    from selects.db.stage_marks import marked_ids
+
+    cfg, Session, ids = _library(tmp_path, n=1)
+    monkeypatch.setattr(onnx_rt, "model_session", lambda _name: object())
+    monkeypatch.setattr(
+        aesthetic.Image, "open",
+        lambda *_a, **_k: (_ for _ in ()).throw(PermissionError(13, "file in use")),
+    )
+    aesthetic.run_aesthetic_stage(cfg)
+    with session_scope(Session) as s:
+        assert marked_ids(s, "aesthetic", aesthetic.AESTHETIC_VERSION) == set()
