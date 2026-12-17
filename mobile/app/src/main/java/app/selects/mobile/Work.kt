@@ -113,21 +113,23 @@ object Work {
             cancelUniqueWork(SMARTS_WORK)
             cancelUniqueWork(LookWorker.WORK)
         }
-        context.getSharedPreferences("tasks", 0).edit().putBoolean("paused", true).apply()
+        prefs(context).edit().putBoolean("paused", true).apply()
     }
 
-    fun paused(context: Context) = context.getSharedPreferences("tasks", 0).getBoolean("paused", false)
+    fun paused(context: Context) = prefs(context).getBoolean("paused", false)
 
     fun clearPause(context: Context) {
-        context.getSharedPreferences("tasks", 0).edit().putBoolean("paused", false).apply()
+        prefs(context).edit().putBoolean("paused", false).apply()
     }
 
     fun deepRequested(context: Context) =
-        context.getSharedPreferences("tasks", 0).getBoolean("deep", false)
+        prefs(context).getBoolean("deep", false)
 
     fun setDeepRequested(context: Context, deep: Boolean) {
-        context.getSharedPreferences("tasks", 0).edit().putBoolean("deep", deep).apply()
+        prefs(context).edit().putBoolean("deep", deep).apply()
     }
+
+    private fun prefs(context: Context) = context.getSharedPreferences("tasks", 0)
 
     fun canNotify(context: Context) =
         Build.VERSION.SDK_INT < 33 ||
