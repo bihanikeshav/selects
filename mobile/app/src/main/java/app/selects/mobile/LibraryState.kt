@@ -188,3 +188,6 @@ data class UiState(
         const val PROGRESS_MIN = 25
     }
 }
+
+/** A photo's readings from whichever trip has it. */
+fun Map<String, TripCull>.signalsOf(id: Long): PhotoSignals? = values.firstNotNullOfOrNull { it.signals[id] }

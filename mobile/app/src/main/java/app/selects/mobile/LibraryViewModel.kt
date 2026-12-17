@@ -316,7 +316,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                                 StoryBudget.Trip(a.key, a.title, a.photos, c.best.map { it.photo.id }.toSet(), c.review.map { it.photo.id }.toSet())
                             },
                             embedding = { id -> culls.values.firstNotNullOfOrNull { it.signals[id]?.embedding } },
-                            people = { id -> culls.values.firstNotNullOfOrNull { it.signals[id] }?.let { sig -> sig.people?.toSet() ?: if (sig.faces == 0) emptySet() else null } },
+                            people = { id -> culls.signalsOf(id)?.let { sig -> sig.people?.toSet() ?: if (sig.faces == 0) emptySet() else null } },
                         )
                     }
                 mutable.update { it.copy(culls = culls, detectedHome = detected, stage = null, storyPiles = story) }
@@ -1346,6 +1346,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         people { kotlinx.coroutines.runBlocking { naming.withLock { Faces.regroup(app) } } }
     }
 
+    /** Ids of [photos] that [me], the owner, is in too; none when [personId] is the owner. */
+    fun together(personId: Long, me: Long?, photos: List<Photo>): Set<Long> =
+        me?.takeIf { it != personId }?.let { m -> photosOf(m).mapTo(HashSet()) { it.id }.apply { retainAll(photos.mapTo(HashSet()) { it.id }) } }.orEmpty()
+
     /** Photo ids where this person appears, newest first. */
     fun photosOf(personId: Long): List<Photo> {
         val byId = catalog.associateBy { it.id }
@@ -1413,10 +1417,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     /** What the taste is learned from, per photo id: also for photos that are no longer on the phone. */
     private fun tasteFeatures(): (Long) -> FloatArray? {
-        val culls = state.value.culls.values
+        val culls = state.value.culls
         val ids = LearnedTaste.readAnswers(TasteTeacher.answersFile(app)).flatMap { listOf(it.winner, it.loser) }.toSet()
         refreshSmarts(ids)
-        return { id -> (smartsCache[id] ?: culls.firstNotNullOfOrNull { it.signals[id] })?.let { s -> LearnedTaste.features(s) } }
+        return { id -> (smartsCache[id] ?: culls.signalsOf(id))?.let { s -> LearnedTaste.features(s) } }
     }
 
     private fun tasteDecisions(): List<LearnedTaste.Label> {
