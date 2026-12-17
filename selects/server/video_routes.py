@@ -313,6 +313,8 @@ def register_video_routes(
                     cb,
                     should_cancel=manager.should_cancel if manager is not None else None,
                 )
+                if publish is not None:
+                    publish({"stage": "done", "current": 1, "total": 1, "message": "Videos done"})
             except PipelineCancelled:
                 # Same frame shape the pipeline runner publishes, so the UI's
                 # single "cancelled" handler clears the pill either way. Not an
@@ -327,6 +329,14 @@ def register_video_routes(
             except Exception as e:  # noqa: BLE001 — surfaced via /process/status
                 with lock:
                     state["error"] = str(e)
+                if publish is not None:
+                    publish({
+                        "stage": "error",
+                        "current": 0,
+                        "total": 0,
+                        "message": str(e),
+                        "final": "failed",
+                    })
             finally:
                 if manager is not None:
                     manager.end_indexing()

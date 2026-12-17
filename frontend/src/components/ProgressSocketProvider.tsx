@@ -20,6 +20,12 @@ export interface ProgressMsg {
   total: number;
   message?: string;
   type?: string;
+  /** Which job sent it: "media" for video edits and exports; absent for indexing. */
+  kind?: string;
+  /** Media job type ("export", "proxy", "audio"). */
+  job?: string;
+  /** Set on a job's last frame ("done", "failed", "cancelled"). */
+  final?: string;
 }
 
 /** What a `useProgressSocket` caller registers with the provider. */

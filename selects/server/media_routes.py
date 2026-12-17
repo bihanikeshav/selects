@@ -178,23 +178,37 @@ def register_media_routes(
         def wrapped(context):
             update_job(db_job_id, status="running", started_at=utcnow())
 
+            def send(pct: float, message: str, final: str | None = None) -> None:
+                if publish is None:
+                    return
+                frame = {
+                    "stage": "media",
+                    "kind": "media",
+                    "job": job_type,
+                    "current": int(pct),
+                    "total": 100,
+                    "message": message,
+                }
+                if final is not None:
+                    # Last frame for this job: the progress pill clears it.
+                    frame["final"] = final
+                try:
+                    publish(frame)
+                except Exception:  # noqa: BLE001 - progress must not fail the job
+                    pass
+
             def report(progress: float | None, message: str) -> None:
                 pct = max(0.0, min(100.0, float(progress or 0.0)))
                 context.report(pct, message)
                 update_job(db_job_id, progress=pct)
-                if publish is not None:
-                    publish({
-                        "stage": "media",
-                        "current": int(pct),
-                        "total": 100,
-                        "message": message,
-                    })
+                send(pct, message)
 
             context.media_report = report
             try:
                 result = work(context)
             except JobCancelled:
                 update_job(db_job_id, status="cancelled", finished_at=utcnow())
+                send(0, "Stopped", final="cancelled")
                 raise
             except BaseException as exc:
                 update_job(
@@ -203,6 +217,7 @@ def register_media_routes(
                     error_text=str(exc),
                     finished_at=utcnow(),
                 )
+                send(0, "Failed", final="failed")
                 raise
             output_path = None
             if hasattr(result, "output_path"):
@@ -216,6 +231,7 @@ def register_media_routes(
                 output_path=output_path,
                 finished_at=utcnow(),
             )
+            send(100, "Done", final="done")
             return result
 
         engine_id = engine.submit(wrapped, kind=job_type)
