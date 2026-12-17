@@ -128,13 +128,25 @@ export default function ExportPanel({ source, onClose }: Props) {
   }, [source, force, loadPreview]);
 
   const pct = job && job.total > 0 ? Math.round((job.current / job.total) * 100) : 0;
+  // The job id lives only in this panel, so closing it mid-export would lose
+  // Stop. Keep the panel open until the export ends or its status fails.
+  const exporting =
+    starting || (jobId !== null && exportErr === null && (job === null || job.status === "running"));
+  const dismiss = () => {
+    if (!exporting) onClose();
+  };
 
   return (
-    <div className="export-panel" onClick={onClose}>
+    <div className="export-panel" onClick={dismiss}>
       <div className="export-panel-card" onClick={(e) => e.stopPropagation()}>
         <div className="export-panel-head">
           <h2 className="export-panel-title">Export</h2>
-          <button className="export-panel-close" onClick={onClose} aria-label="Close">
+          <button
+            className="export-panel-close"
+            onClick={dismiss}
+            disabled={exporting}
+            aria-label="Close"
+          >
             ✕
           </button>
         </div>
