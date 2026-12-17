@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.selects.mobile.util.count
 import app.selects.mobile.util.formatBytes
+import app.selects.mobile.db.Photo
 
 /**
  * Free up space: big videos, RAW files, smaller copies and the trash, and the background work that

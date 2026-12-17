@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import app.selects.mobile.db.Photo
 
 /** Teaching the owner's taste: the rounds of photos to like, what was learned, and taking it back. */
 internal class TasteController(core: LibraryCore, private val sorter: TripSorter) : LibraryPart(core) {

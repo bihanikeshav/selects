@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import app.selects.mobile.util.count
 import app.selects.mobile.Cleanup
 import app.selects.mobile.CleanupGroup
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.PhotoSignals
 import app.selects.mobile.TripSpan
 import app.selects.mobile.util.formatBytes

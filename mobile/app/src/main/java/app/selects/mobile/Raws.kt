@@ -24,6 +24,8 @@ import app.selects.mobile.work.JobLog
 import app.selects.mobile.work.Work
 import app.selects.mobile.work.begin
 import app.selects.mobile.work.report
+import app.selects.mobile.db.Photo
+import app.selects.mobile.db.PhotoStore
 
 /**
  * RAW (DNG) files, which are 3-6 times the size of a JPEG of the same shot. Two piles: RAW files

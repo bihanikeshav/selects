@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.selects.mobile.db.PhotoStore
 
 /** Times each step the library screen runs at startup, on a real database copy (SELECTS_DB). */
 @RunWith(RobolectricTestRunner::class)

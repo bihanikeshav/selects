@@ -4,6 +4,7 @@ import app.selects.mobile.util.writeWhole
 import android.content.Context
 import app.selects.mobile.ml.LearnedTaste
 import java.io.File
+import app.selects.mobile.db.Photo
 
 /**
  * Where the owner's learned taste lives (app files, one per owner, not per trip) and how it is

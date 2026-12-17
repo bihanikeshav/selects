@@ -1,9 +1,9 @@
 package app.selects.mobile.ml
 
 import android.content.Context
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.PhotoSignals
-import app.selects.mobile.PhotoStore
+import app.selects.mobile.db.PhotoStore
 import java.io.File
 
 /** Reading stored model results for culling and stories. */

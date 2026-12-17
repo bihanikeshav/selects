@@ -1,6 +1,7 @@
 package app.selects.mobile
 
 import app.selects.mobile.util.dot
+import app.selects.mobile.db.Photo
 
 /**
  * "Keep the story, not every photo": for each trip, the photos that tell it (its Best and the ones

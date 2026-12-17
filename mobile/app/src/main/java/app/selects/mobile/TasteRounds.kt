@@ -3,6 +3,7 @@ package app.selects.mobile
 import app.selects.mobile.util.dot
 import app.selects.mobile.ml.LearnedTaste
 import kotlin.math.abs
+import app.selects.mobile.db.Photo
 
 /** A handful of photos from one trip, shown together: "Tap the ones you like." */
 data class TasteRound(val tripKey: String, val photos: List<Photo>, val title: String = "")

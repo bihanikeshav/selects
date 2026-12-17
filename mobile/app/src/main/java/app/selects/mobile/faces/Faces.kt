@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.work.Work
 
 /** One face in a photo, for avatars, "subject sharp" checks and per-person eye checks. */

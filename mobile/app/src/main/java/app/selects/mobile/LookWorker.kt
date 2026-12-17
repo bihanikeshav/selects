@@ -26,6 +26,10 @@ import app.selects.mobile.work.begin
 import app.selects.mobile.work.report
 import app.selects.mobile.work.deadline
 import app.selects.mobile.work.restReporting
+import app.selects.mobile.db.LookRow
+import app.selects.mobile.db.LookStore
+import app.selects.mobile.db.LookTask
+import app.selects.mobile.db.PhotoStore
 
 /**
  * Measures focus, shake and exposure ([Looks]) in every tracked photo, once. Runs after the faces

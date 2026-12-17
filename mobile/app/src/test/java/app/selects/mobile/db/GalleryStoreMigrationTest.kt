@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.db
 
 import android.content.ContentValues
 import android.content.Context
@@ -11,6 +11,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.selects.mobile.MediaAccess
+import app.selects.mobile.QualityAnalyzer
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

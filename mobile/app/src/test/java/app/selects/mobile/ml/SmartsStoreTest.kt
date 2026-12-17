@@ -2,8 +2,8 @@ package app.selects.mobile.ml
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import app.selects.mobile.MediaEntry
-import app.selects.mobile.PhotoStore
+import app.selects.mobile.db.MediaEntry
+import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.Quality
 import org.junit.After
 import org.junit.Assert.assertEquals

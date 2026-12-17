@@ -2,6 +2,7 @@ package app.selects.mobile
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class CleanupSparedTest {
     private fun photo(id: Long) = Photo(id, "content://media/external/images/media/$id", "$id.jpg", "ready", null, null, null, "unreviewed", null, source = "gallery")

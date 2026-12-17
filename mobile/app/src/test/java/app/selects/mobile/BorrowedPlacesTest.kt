@@ -3,6 +3,7 @@ package app.selects.mobile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class BorrowedPlacesTest {
     private val minute = 60_000L

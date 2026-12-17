@@ -3,6 +3,7 @@ package app.selects.mobile
 import java.util.Random
 import org.junit.Assert.*
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class CleanupTest {
     @Test

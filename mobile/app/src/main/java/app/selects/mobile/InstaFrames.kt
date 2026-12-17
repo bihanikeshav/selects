@@ -19,6 +19,7 @@ import app.selects.mobile.faces.Face
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import app.selects.mobile.db.Photo
 
 /** What is being made: a swipeable post (4:5, the feed's tallest), story frames, or one Reel video. */
 enum class InstaFormat(val label: String, val width: Int, val height: Int) {

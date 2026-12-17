@@ -4,6 +4,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class TripDaysTest {
     private fun at(id: Long, day: Int, hour: Int, lat: Double? = 1.0) =

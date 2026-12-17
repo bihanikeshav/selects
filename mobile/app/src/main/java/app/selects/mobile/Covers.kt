@@ -3,6 +3,7 @@ package app.selects.mobile
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import app.selects.mobile.db.Photo
 
 /**
  * Which of a trip's best photos stands for the trip: the first picture on its card and page. A view

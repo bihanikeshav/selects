@@ -6,6 +6,7 @@ import java.time.ZoneOffset
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.abs
+import app.selects.mobile.db.Photo
 
 private val utc = ZoneOffset.UTC
 private const val HOUR = 3_600_000L

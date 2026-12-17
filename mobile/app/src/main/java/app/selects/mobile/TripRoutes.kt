@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import app.selects.mobile.faces.Person as FacePerson
 import app.selects.mobile.ui.*
 import kotlinx.coroutines.launch
+import app.selects.mobile.db.Photo
 
 /** A trip or album, and the screens opened from it: review, bursts, story, taste, friends. */
 @Composable

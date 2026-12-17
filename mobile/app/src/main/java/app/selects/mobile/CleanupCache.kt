@@ -5,6 +5,7 @@ import android.content.Context
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+import app.selects.mobile.db.Photo
 
 /**
  * The last Clean up results, saved as photo ids, so the tab shows them the moment the app opens

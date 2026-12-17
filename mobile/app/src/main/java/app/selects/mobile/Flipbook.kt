@@ -14,6 +14,7 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.max
+import app.selects.mobile.db.Photo
 
 /**
  * One face, held still in the same spot, while the photos it is in flip by from the oldest to the

@@ -38,6 +38,9 @@ import app.selects.mobile.work.ANALYSIS_WORK
 import app.selects.mobile.work.SCAN_WORK
 import app.selects.mobile.work.SMARTS_WORK
 import app.selects.mobile.work.Work
+import app.selects.mobile.db.JobProgress
+import app.selects.mobile.db.Photo
+import app.selects.mobile.db.PhotoStore
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
