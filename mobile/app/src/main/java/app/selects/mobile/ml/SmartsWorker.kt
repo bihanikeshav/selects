@@ -320,7 +320,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     /** Tags from stored embeddings when the prompts or the text model changed: no photo is read. */
     private suspend fun retag(smarts: SmartsStore, prompts: Map<String, List<FloatArray>>, key: String) {
         while (true) {
-            coroutineContext.ensureActive()
+            kotlin.coroutines.coroutineContext.ensureActive()
             val rows = smarts.retagCandidates(key, 500)
             if (rows.isEmpty()) return
             smarts.saveTags(rows.associate { (id, embedding) -> id to SmartTags.tags(embedding, prompts) }, key)

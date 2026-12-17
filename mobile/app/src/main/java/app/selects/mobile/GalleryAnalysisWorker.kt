@@ -162,7 +162,7 @@ class AnalysisWorker(context: Context, params: WorkerParameters) :
         val candidates = store.hashCandidates()
         var lastUpdate = 0L
         candidates.forEachIndexed { index, photo ->
-            coroutineContext.ensureActive()
+            kotlin.coroutines.coroutineContext.ensureActive()
             if (System.currentTimeMillis() > deadline) return Result.retry()
             try {
                 val uri =
