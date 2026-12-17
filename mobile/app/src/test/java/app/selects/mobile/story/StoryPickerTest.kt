@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.story
 
 import app.selects.mobile.TripFixture.DAY
 import app.selects.mobile.TripFixture.HOUR
@@ -17,6 +17,7 @@ import app.selects.mobile.cull.Culling
 import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Roles
+import app.selects.mobile.TripFixture
 
 class StoryPickerTest {
     private fun pick(

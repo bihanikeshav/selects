@@ -32,7 +32,7 @@ import app.selects.mobile.db.Photo
 import app.selects.mobile.media.PhotoShrink
 import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.StackWalk
-import app.selects.mobile.StoryBudget
+import app.selects.mobile.story.StoryBudget
 import app.selects.mobile.cull.TakeStack
 import app.selects.mobile.cull.TakeStacks
 import app.selects.mobile.util.formatBytes

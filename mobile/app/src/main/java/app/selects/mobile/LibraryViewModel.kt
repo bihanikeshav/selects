@@ -57,6 +57,7 @@ import app.selects.mobile.trips.OfflinePlaces
 import app.selects.mobile.trips.SmartGroup
 import app.selects.mobile.trips.TripGlance
 import app.selects.mobile.trips.TripsCache
+import app.selects.mobile.story.Flipbook
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application

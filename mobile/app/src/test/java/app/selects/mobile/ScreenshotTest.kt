@@ -69,6 +69,11 @@ import app.selects.mobile.trips.SmartGroup
 import app.selects.mobile.trips.SmartGrouping
 import app.selects.mobile.trips.TripSpan
 import app.selects.mobile.trips.WorldMap
+import app.selects.mobile.story.InstaFormat
+import app.selects.mobile.story.ShareSets
+import app.selects.mobile.story.StoryAlternatives
+import app.selects.mobile.story.StoryBudget
+import app.selects.mobile.story.StoryPicker
 
 /**
  * Renders the main screens with real photos to PNG files, so the design can be checked without a
@@ -1345,7 +1350,7 @@ class ScreenshotTest {
         val photos = state.albums.flatMap { it.photos }.distinctBy { it.id }.take(12)
         val face = app.selects.mobile.faces.Face(1, 1, 0.4f, 0.4f, 0.2f, 0.2f, 1f, 200, 0f, 0f, null, 1)
         val page = Bitmap.createBitmap(405, 720, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(90, 120, 150)) }
-        pushedShot("flipbook-light") { pad -> app.selects.mobile.ui.FlipbookScreen("Tsering", pad, {}, { app.selects.mobile.Flipbook.book(photos.mapIndexed { i, p -> p.copy(taken = 1_700_000_000_000 + i * 90_000_000L) }, photos.associate { it.id to listOf(face) }, 1) }, ready = listOf(page)) }
+        pushedShot("flipbook-light") { pad -> app.selects.mobile.ui.FlipbookScreen("Tsering", pad, {}, { app.selects.mobile.story.Flipbook.book(photos.mapIndexed { i, p -> p.copy(taken = 1_700_000_000_000 + i * 90_000_000L) }, photos.associate { it.id to listOf(face) }, 1) }, ready = listOf(page)) }
     }
 
     @Test
@@ -1354,7 +1359,7 @@ class ScreenshotTest {
         val face = app.selects.mobile.faces.Face(1, 1, 0.4f, 0.4f, 0.2f, 0.2f, 1f, 200, 0f, 0f, null, 1)
         val page = Bitmap.createBitmap(405, 720, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(90, 120, 150)) }
         var out = emptySet<Long>()
-        val book = app.selects.mobile.Flipbook.book(photos.mapIndexed { i, p -> p.copy(taken = 1_700_000_000_000 + i * 90_000_000L) }, photos.associate { it.id to listOf(face) }, 1)
+        val book = app.selects.mobile.story.Flipbook.book(photos.mapIndexed { i, p -> p.copy(taken = 1_700_000_000_000 + i * 90_000_000L) }, photos.associate { it.id to listOf(face) }, 1)
         compose.mainClock.autoAdvance = false
         compose.setContent { SelectsTheme { app.selects.mobile.ui.FlipbookScreen("Tsering", insets, {}, { book }, keepOut = { out = it }, ready = List(12) { page }) } }
         repeat(5) { compose.mainClock.advanceTimeBy(100) }

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.story
 
 import app.selects.mobile.faces.Face
 import org.junit.Assert.assertEquals

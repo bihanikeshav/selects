@@ -47,8 +47,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import app.selects.mobile.Flipbook
-import app.selects.mobile.InstaFormat
+import app.selects.mobile.story.Flipbook
+import app.selects.mobile.story.InstaFormat
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.EmptyState
