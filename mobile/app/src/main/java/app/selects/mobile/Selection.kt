@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.distanceKm
 import app.selects.mobile.util.epochDay
 import java.time.ZoneId
 import java.util.PriorityQueue
@@ -477,7 +478,7 @@ internal object Selection {
             val lat = sorted[i].latitude ?: continue
             val lon = sorted[i].longitude ?: continue
             var c = -1
-            for (j in centers.indices) if (Culling.distanceKm(centers[j][0], centers[j][1], lat, lon) <= 5.0) { c = j; break }
+            for (j in centers.indices) if (distanceKm(centers[j][0], centers[j][1], lat, lon) <= 5.0) { c = j; break }
             if (c < 0) {
                 centers += doubleArrayOf(lat, lon)
                 c = centers.size - 1

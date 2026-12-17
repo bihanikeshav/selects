@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.distanceKm
 import android.content.Context
 import java.io.InputStream
 import java.util.Locale
@@ -40,7 +41,7 @@ class OfflinePlaces private constructor(private val cells: Map<Int, List<Place>>
             for (rawLon in firstLon..lastLon) {
                 val lon = ((rawLon + 180) % 360 + 360) % 360 - 180
                 cells[cell(lat, lon)]?.forEach { place ->
-                    val distance = distance(latitude, longitude, place.latitude, place.longitude)
+                    val distance = distanceKm(latitude, longitude, place.latitude, place.longitude)
                     if (distance <= 60) matches.add(Match(place, distance))
                 }
             }
@@ -108,7 +109,7 @@ class OfflinePlaces private constructor(private val cells: Map<Int, List<Place>>
             val (first, second) = stops.map { it.first().place }
             if (
                 first.population >= 3 * second.population &&
-                    distance(first.latitude, first.longitude, second.latitude, second.longitude) <= 40
+                    distanceKm(first.latitude, first.longitude, second.latitude, second.longitude) <= 40
             )
                 return first.name to "city with nearby stop"
         }
@@ -260,14 +261,5 @@ class OfflinePlaces private constructor(private val cells: Map<Int, List<Place>>
                 lon.isFinite() &&
                 lat in -90.0..90.0 &&
                 lon in -180.0..180.0
-
-        private fun distance(a: Double, b: Double, c: Double, d: Double): Double {
-            val latitude = Math.toRadians(c - a)
-            val longitude = Math.toRadians(d - b)
-            val h =
-                sin(latitude / 2).pow(2) +
-                    cos(Math.toRadians(a)) * cos(Math.toRadians(c)) * sin(longitude / 2).pow(2)
-            return 6371 * 2 * asin(sqrt(h.coerceIn(0.0, 1.0)))
-        }
     }
 }

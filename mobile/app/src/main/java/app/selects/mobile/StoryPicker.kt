@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.distanceKm
 import app.selects.mobile.util.epochDay
 import java.time.ZoneId
 import kotlin.math.abs
@@ -219,7 +220,7 @@ object StoryPicker {
             val key =
                 labels[p.id]?.let { "p:$it" }
                     ?: if (lat != null && lon != null) {
-                        var index = centers.indexOfFirst { Culling.distanceKm(it.first, it.second, lat, lon) <= CLUSTER_KM }
+                        var index = centers.indexOfFirst { distanceKm(it.first, it.second, lat, lon) <= CLUSTER_KM }
                         if (index < 0) {
                             centers += lat to lon
                             index = centers.size - 1

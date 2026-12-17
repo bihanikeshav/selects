@@ -1,13 +1,11 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.distanceKm
 import java.time.ZoneId
 import kotlin.math.abs
-import kotlin.math.asin
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.max
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** One face as culling sees it (from the face pipeline). Box x, y, w, h normalised 0..1, x/y top-left. */
@@ -858,13 +856,5 @@ object Culling {
         val lat2 = b.latitude ?: return null
         val lon2 = b.longitude ?: return null
         return distanceKm(lat1, lon1, lat2, lon2)
-    }
-
-    internal fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLon = Math.toRadians(lon2 - lon1)
-        val h = sin(dLat / 2).let { it * it } +
-            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).let { it * it }
-        return 2 * 6371.0 * asin(sqrt(h.coerceIn(0.0, 1.0)))
     }
 }
