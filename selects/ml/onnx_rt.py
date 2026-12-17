@@ -191,17 +191,19 @@ def _open(ort, path: str, providers: list[str]):
     inserted). The extended level gives the same embeddings, so a CPU-only
     machine, or a GPU model that fell back to CPU, can still search.
     """
-    levels = (ort.GraphOptimizationLevel.ORT_ENABLE_ALL, ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED)
-    for level in levels:
+    def attempt(level):
         so = ort.SessionOptions()
         so.graph_optimization_level = level
-        try:
-            return ort.InferenceSession(path, sess_options=so, providers=providers)
-        except Exception as exc:
-            if level == levels[-1] or providers[0] != "CPUExecutionProvider":
-                raise
-            log.warning("ONNX session %s failed with every optimisation on (%s); retrying with fewer",
-                        Path(path).name, type(exc).__name__)
+        return ort.InferenceSession(path, sess_options=so, providers=providers)
+
+    try:
+        return attempt(ort.GraphOptimizationLevel.ORT_ENABLE_ALL)
+    except Exception as exc:
+        if providers[0] != "CPUExecutionProvider":
+            raise
+        log.warning("ONNX session %s failed with every optimisation on (%s); retrying with fewer",
+                    Path(path).name, type(exc).__name__)
+        return attempt(ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED)
 
 
 def dml_path(path: str) -> str:
