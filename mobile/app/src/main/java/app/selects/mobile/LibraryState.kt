@@ -191,3 +191,23 @@ data class UiState(
 
 /** A photo's readings from whichever trip has it. */
 fun Map<String, TripCull>.signalsOf(id: Long): PhotoSignals? = values.firstNotNullOfOrNull { it.signals[id] }
+
+/** The picking settings a sort reads: how strict, motion blur kept, the owner's eyes first. */
+internal class SortSettings(val strictness: Strictness, val blur: Boolean, val eyes: Boolean) {
+    /** Changes whenever one of them does. */
+    val key: Int
+        get() = (strictness.ordinal * 2 + (if (blur) 1 else 0)) * 2 + (if (eyes) 1 else 0)
+
+    companion object {
+        fun read(context: android.content.Context) =
+            SortSettings(
+                runCatching { Strictness.valueOf(AppSettings.strictness(context)) }.getOrDefault(Strictness.BALANCED),
+                AppSettings.keepMotionBlur(context),
+                AppSettings.myEyesFirst(context),
+            )
+    }
+}
+
+/** Face boxes as the sort reads them; [meId] marks the owner's. */
+internal fun faceSigs(boxes: List<app.selects.mobile.faces.FaceBox>, meId: Long?): List<FaceSig> =
+    boxes.map { b -> FaceSig(b.personId, b.personId != null && b.personId == meId, b.x, b.y, b.w, b.h, b.eyesClosed, b.px) }

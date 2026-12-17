@@ -12,6 +12,8 @@ import app.selects.mobile.faces.Person as FacePerson
 import android.app.Application
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.ChecksSdkIntAtLeast
+import androidx.annotation.RequiresApi
 import android.provider.MediaStore
 import androidx.activity.result.IntentSenderRequest
 import androidx.lifecycle.AndroidViewModel
@@ -710,10 +712,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      * copy is checked again first: an original whose copy is gone or empty stays where it is.
      */
     suspend fun trashReplacedRequest(chosen: Set<String>): IntentSenderRequest? {
-        if (Build.VERSION.SDK_INT < 30) {
-            message("Needs Android 11 or later. Delete them in your gallery app.")
-            return null
-        }
+        if (!canTrash()) return null
         val all = state.value.space.replaced
         val batch = withContext(Dispatchers.IO) { Replacements.confirmed(all, chosen) { Replacements.copyInfo(app, it.copy) != null } }.take(500)
         val missing = all.count { it.key in chosen } - batch.size
@@ -722,15 +721,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             loadSpace()
         }
         if (batch.isEmpty()) return null
-        return try {
-            val intent = MediaStore.createTrashRequest(app.contentResolver, batch.map { Uri.parse(it.originalUri) }, true)
+        return trashIntent(batch.map { it.originalUri }) {
             // Kept apart from [pendingTrash]: a video original's id is MediaStore's, not a photo row.
             pendingTrash = emptyList()
             pendingReplaced = batch
-            IntentSenderRequest.Builder(intent.intentSender).build()
-        } catch (_: Exception) {
-            message("Android could not prepare the trash request. Try again.")
-            null
         }
     }
 
@@ -821,10 +815,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     /** Sorts every trip into piles. Unchanged trips reuse their last result. */
     private fun culls(albums: List<Album>): Map<String, TripCull> {
-        val strictness = runCatching { Strictness.valueOf(AppSettings.strictness(app)) }.getOrDefault(Strictness.BALANCED)
-        val blur = AppSettings.keepMotionBlur(app)
-        val eyes = AppSettings.myEyesFirst(app)
-        val settings = (strictness.ordinal * 2 + (if (blur) 1 else 0)) * 2 + (if (eyes) 1 else 0)
+        val sort = SortSettings.read(app)
         // A journey is sorted as a whole too: its Best runs across every city with the usual variety caps.
         val trips = albums.filter { it.group.kind == GroupKind.TRIP || it.group.kind == GroupKind.JOURNEY }
         val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
@@ -855,7 +846,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                                 myEyesClosed = f.myEyesClosed,
                                 // Every clustered face, so bursts can compare who is in each take.
                                 people = f.boxes.mapNotNull { b -> b.personId }.distinct(),
-                                faceList = f.boxes.map { b -> FaceSig(b.personId, b.personId != null && b.personId == meId, b.x, b.y, b.w, b.h, b.eyesClosed, b.px) },
+                                faceList = faceSigs(f.boxes, meId),
                             )
                     }
                     addLooks(photos, map, looks)
@@ -864,11 +855,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 }
             val ids = photos.mapTo(HashSet()) { it.id }
             val tripMarks = BestMarks(marks.added.filterTo(HashSet()) { it in ids }, marks.removed.filterTo(HashSet()) { it in ids })
-            val hash = (((photos.hashCode() * 31 + album.group.onTheWay.hashCode() * 17 + settings) * 31 + signals.hashCode()) * 31 + tripMarks.hashCode()) * 31 + tasteStamp.hashCode()
+            val hash = (((photos.hashCode() * 31 + album.group.onTheWay.hashCode() * 17 + sort.key) * 31 + signals.hashCode()) * 31 + tripMarks.hashCode()) * 31 + tasteStamp.hashCode()
             val cached = cullCache[album.key]?.takeIf { it.first == hash }?.second
             val cull =
                 cached
-                    ?: Culling.trip(photos, signals, strictness, blur, eyes, zone, tripMarks, taste = TasteTeacher.blend(learned, photos, signals))
+                    ?: Culling.trip(photos, signals, sort.strictness, sort.blur, sort.eyes, zone, tripMarks, taste = TasteTeacher.blend(learned, photos, signals))
                         .let { r -> TripCull.of(r.verdicts, signals, r.stacks, r.moments).copy(way = album.group.onTheWay) }
                         .let(::levelled)
             cullCache[album.key] = hash to cull
@@ -896,10 +887,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 withContext(Dispatchers.Default) {
                     refreshSmarts(photos)
                     val signals = smartsFor(photos).toMutableMap().also { addLooks(photos, it, looksOf(photos)) }
-                    val strictness = runCatching { Strictness.valueOf(AppSettings.strictness(app)) }.getOrDefault(Strictness.BALANCED)
+                    val sort = SortSettings.read(app)
                     val marks = runCatching { BestEdits.read(app) }.getOrDefault(BestMarks())
                     val learned = runCatching { TasteTeacher.model(app) }.getOrNull()
-                    Culling.trip(photos, signals, strictness, AppSettings.keepMotionBlur(app), AppSettings.myEyesFirst(app), zone, marks, TasteTeacher.blend(learned, photos, signals)).verdicts
+                    Culling.trip(photos, signals, sort.strictness, sort.blur, sort.eyes, zone, marks, TasteTeacher.blend(learned, photos, signals)).verdicts
                 }
             }
 
@@ -969,7 +960,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 val smart = Smarts.signals(SmartsStore(store).load(listOf(photo.id)))[photo.id]
                 if (row == null && smart == null && faces == null) emptyList()
                 else LookNotes.of(
-                    (smart ?: PhotoSignals()).copy(faces = faces?.faces, faceList = faces?.boxes?.map { b -> FaceSig(b.personId, b.personId != null && b.personId == me, b.x, b.y, b.w, b.h, b.eyesClosed, b.px) }),
+                    (smart ?: PhotoSignals()).copy(faces = faces?.faces, faceList = faces?.boxes?.let { faceSigs(it, me) }),
                     row?.look,
                     row?.tilt,
                 )
@@ -1289,15 +1280,24 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private suspend fun regroupAfterUpdate() {
         if (regrouped) return
         regrouped = true
-        if (withContext(Dispatchers.IO) { runCatching { Faces.outdated(app) }.getOrDefault(false) }) people { kotlinx.coroutines.runBlocking { naming.withLock { Faces.regroup(app) } } }
+        if (withContext(Dispatchers.IO) { runCatching { Faces.outdated(app) }.getOrDefault(false) }) regroup()
     }
 
     /** Done naming for now: people and trips follow from the new names. */
     fun doneNaming() {
         if (!namedSome) return
         namedSome = false
-        people { kotlinx.coroutines.runBlocking { naming.withLock { Faces.regroup(app) } } }
+        regroup()
     }
+
+    /** Groups faces again, after any answer still being written. */
+    private fun regroup() =
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { naming.withLock { Faces.regroup(app) } } }
+            loadPeople(art = false)
+            cullCache.clear()
+            refresh(force = true)
+        }
 
     /** Ids of [photos] that [me], the owner, is in too; none when [personId] is the owner. */
     fun together(personId: Long, me: Long?, photos: List<Photo>): Set<Long> =
@@ -1538,10 +1538,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     suspend fun trashRequest(selected: Set<Long>, scope: CleanupScope): IntentSenderRequest? {
-        if (Build.VERSION.SDK_INT < 30) {
-            message("Needs Android 11 or later. Delete them in your gallery app.")
-            return null
-        }
+        if (!canTrash()) return null
         val groups = (if (scope == CleanupScope.DEEP) state.value.deepCleanup else state.value.albumCleanup) + state.value.storyPiles
         // Checked again now: a photo starred or marked "never suggest" since the count stays.
         val asked = groups.flatMap { it.candidates + listOfNotNull(it.keeper) }.filter { it.id in selected }.distinctBy { it.id }
@@ -1551,15 +1548,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 .filter { MediaAccess.direct(Uri.parse(it.uri)) }
                 .take(500)
         if (batch.isEmpty()) return null
-        return try {
-            val intent =
-                MediaStore.createTrashRequest(app.contentResolver, batch.map { Uri.parse(it.uri) }, true)
+        return trashIntent(batch.map { it.uri }) {
             pendingTrash = batch
             pendingReplaced = emptyList()
-            IntentSenderRequest.Builder(intent.intentSender).build()
-        } catch (_: Exception) {
-            message("Android could not prepare the trash request. Try again.")
-            null
         }
     }
 
@@ -1587,25 +1578,37 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
      * since the list was made stays; [suggested] lists also leave what is starred or protected.
      */
     suspend fun trashPhotosRequest(photos: List<Photo>, suggested: Boolean = false): IntentSenderRequest? {
-        if (Build.VERSION.SDK_INT < 30) {
-            message("Needs Android 11 or later. Delete them in your gallery app.")
-            return null
-        }
+        if (!canTrash()) return null
         val kept = keptNow(photos)
         val going = photos.filter { it.id !in kept }.let { if (suggested) withContext(Dispatchers.IO) { unprotected(it) } else it }
         if (going.size < photos.size) (photos.size - going.size).let { message("%,d photo%s you kept or protected stay%s".format(it, if (it == 1) "" else "s", if (it == 1) "s" else "")) }
         val batch = going.filter { MediaAccess.direct(Uri.parse(it.uri)) }.take(500)
         if (batch.isEmpty()) return null
-        return try {
-            val intent = MediaStore.createTrashRequest(app.contentResolver, batch.map { Uri.parse(it.uri) }, true)
+        return trashIntent(batch.map { it.uri }) {
             pendingTrash = batch
             pendingReplaced = emptyList()
+        }
+    }
+
+    /** Android 11 or later; otherwise says to use the gallery app. */
+    @ChecksSdkIntAtLeast(api = 30)
+    private fun canTrash(): Boolean {
+        if (Build.VERSION.SDK_INT >= 30) return true
+        message("Needs Android 11 or later. Delete them in your gallery app.")
+        return false
+    }
+
+    /** Android's trash question for [uris]. [made] runs once it is made, before it is asked. */
+    @RequiresApi(30)
+    private fun trashIntent(uris: List<String>, made: () -> Unit): IntentSenderRequest? =
+        try {
+            val intent = MediaStore.createTrashRequest(app.contentResolver, uris.map { Uri.parse(it) }, true)
+            made()
             IntentSenderRequest.Builder(intent.intentSender).build()
         } catch (_: Exception) {
             message("Android could not prepare the trash request. Try again.")
             null
         }
-    }
 
     fun trashResult(approved: Boolean) =
         viewModelScope.launch {
@@ -1620,7 +1623,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             // Only photo row ids go to the photo table; a video original has none there.
             val rows = moved.map { it.id } + Replacements.photoRowIds(movedOriginals)
             val bytes = moved.sumOf { it.bytes } + movedOriginals.sumOf { it.originalBytes.takeIf { b -> b > 0 } ?: it.saved }
-            val count = moved.size + movedOriginals.size
+            val cleared = moved.size + movedOriginals.size
             withContext(Dispatchers.IO) {
                 store.markUnavailable(rows)
                 // Recently cleared lists only what Selects put in the trash.
@@ -1629,16 +1632,10 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 Replacements.setAside(app, movedOriginals)
             }
             readTotals()
-            if (count > 0)
-                message(
-                    "Cleared %,d %s · %s · in Recently cleared for %d days"
-                        .format(
-                            count,
-                            if (movedOriginals.isNotEmpty() && moved.isEmpty()) if (count == 1) "original" else "originals" else if (count == 1) "item" else "items",
-                            formatBytes(bytes),
-                            Cleared.TRASH_DAYS,
-                        )
-                )
+            if (cleared > 0) {
+                val noun = if (movedOriginals.isNotEmpty() && moved.isEmpty()) "original" else "item"
+                message("Cleared %s · %s · in Recently cleared for %d days".format(count(cleared, noun), formatBytes(bytes), Cleared.TRASH_DAYS))
+            }
             // Gone from Clean up at once; the full recount follows in the background.
             val gone = rows.toHashSet()
             mutable.update {
@@ -1646,7 +1643,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     albumCleanup = CleanupCache.drop(it.albumCleanup, gone),
                     deepCleanup = CleanupCache.drop(it.deepCleanup, gone),
                     freedBytes = it.freedBytes + bytes,
-                    freedPhotos = it.freedPhotos + count,
+                    freedPhotos = it.freedPhotos + cleared,
                 )
             }
             loadSpace()
