@@ -69,7 +69,7 @@ object StoryPicker {
         }
         fun invited(p: Photo) = ids[p.id].orEmpty().any { it in include }
         val judged = (verdicts ?: Culling.cull(unique, signals, zone = zone)).associateBy { it.photo.id }
-        val sorted = unique.sortedWith(Culling.ORDER)
+        val sorted = unique.sortedWith(Photo.BY_TIME)
         val score = Culling.scores(sorted, signals)
         val rel = HashMap<Long, Double>(sorted.size * 2)
         for (p in sorted) {
@@ -102,7 +102,7 @@ object StoryPicker {
                 .ifEmpty { allowed.filter { !Cleanup.graphic(it) } }
                 .ifEmpty { allowed }
         if (alive.isEmpty()) return emptyList()
-        val burstPicks = Culling.bursts(alive, signals).map { g -> g.sortedWith(byRel).first() }.sortedWith(Culling.ORDER)
+        val burstPicks = Culling.bursts(alive, signals).map { g -> g.sortedWith(byRel).first() }.sortedWith(Photo.BY_TIME)
         val wanted = count.coerceIn(MIN, MAX)
         // Quality floor: only the trip's better-looking photos (top 30%, lowered only if too few)
         // can be in the story. A stretch of the trip with nothing good drops out rather than
@@ -137,7 +137,7 @@ object StoryPicker {
                 }
             if (!twin) pool += p
         }
-        pool.sortWith(Culling.ORDER)
+        pool.sortWith(Photo.BY_TIME)
         val n = wanted.coerceAtMost(pool.size)
 
         val start = tripStart ?: pool.firstOrNull { it.taken > 0 }?.taken ?: 0L
@@ -186,7 +186,7 @@ object StoryPicker {
                 compareBy<Photo> { (aesthetic[it.id] ?: relOf(it)) + (if (roles[it.id] == Role.VIEW) 0.05 else 0.0) - if (Selection.soft(it, signals[it.id])) 1.0 else 0.0 }
                     .thenByDescending { it.id }
             )
-        val ordered = listOfNotNull(cover) + picks.filter { it != cover }.sortedWith(Culling.ORDER)
+        val ordered = listOfNotNull(cover) + picks.filter { it != cover }.sortedWith(Photo.BY_TIME)
         return ordered.map { p ->
             val seg = segmentOf[p.id]
             val place =
@@ -245,7 +245,7 @@ object StoryPicker {
             val into = before ?: after
             if (seg.photos.size == 1 && into != null) {
                 into.photos += seg.photos
-                into.photos.sortWith(Culling.ORDER)
+                into.photos.sortWith(Photo.BY_TIME)
                 segments.removeAt(i)
                 if (into === before) {
                     // Rejoin a split moment: A, lone B, A becomes one A.

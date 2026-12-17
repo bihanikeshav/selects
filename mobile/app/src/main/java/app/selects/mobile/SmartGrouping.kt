@@ -136,7 +136,7 @@ object SmartGrouping {
         abroadByCity: Boolean = false,
     ): Grouping {
         if (photos.isEmpty()) return Grouping(emptyList(), homes, emptySet())
-        val sorted = photos.sortedWith(compareBy<Photo> { it.taken }.thenBy { it.id })
+        val sorted = photos.sortedWith(Photo.BY_TIME)
         val result = mutableListOf<SmartGroup>()
         sorted
             .filterNot(AlbumSources::camera)
@@ -355,7 +355,7 @@ object SmartGrouping {
                     SmartGroup(
                         "more:$year",
                         GroupKind.MORE,
-                        items.sortedWith(compareBy<Photo> { it.taken }.thenBy { it.id }),
+                        items.sortedWith(Photo.BY_TIME),
                         "$year",
                         "More from $year",
                     )
@@ -444,10 +444,9 @@ object SmartGrouping {
                 hand(before, i - 1)
                 hand(after, i + 1)
             }
-            val order = compareBy<Photo> { it.taken }.thenBy { it.id }
             segments.forEachIndexed { i, s ->
-                s.own = own[i].sortedWith(order)
-                s.way = way[i].sortedWith(order)
+                s.own = own[i].sortedWith(Photo.BY_TIME)
+                s.way = way[i].sortedWith(Photo.BY_TIME)
             }
         }
 

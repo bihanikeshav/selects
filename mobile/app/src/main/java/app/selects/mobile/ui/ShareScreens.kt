@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.selects.mobile.count
 import app.selects.mobile.Album
-import app.selects.mobile.Culling
 import app.selects.mobile.FriendBundle
 import app.selects.mobile.InstaFrames
 import app.selects.mobile.PersonCard
@@ -121,7 +120,7 @@ fun CarouselScreen(album: Album, cull: TripCull?, contentPadding: PaddingValues,
     val signals = cull?.signals.orEmpty()
     val strength =
         remember(cull) {
-            val sorted = cull?.verdicts.orEmpty().map { it.photo }.distinctBy { it.id }.sortedWith(Culling.ORDER)
+            val sorted = cull?.verdicts.orEmpty().map { it.photo }.distinctBy { it.id }.sortedWith(Photo.BY_TIME)
             val model = Selection.model(sorted, signals)
             sorted.indices.associate { sorted[it].id to model.g[it] }
         }

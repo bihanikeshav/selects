@@ -127,7 +127,7 @@ object GoogleBatches {
         val keep = ArrayList<Photo>()
         val remove = ArrayList<Photo>()
         val wait = ArrayList<Photo>()
-        for (p in members.sortedWith(Culling.ORDER)) {
+        for (p in members.sortedWith(Photo.BY_TIME)) {
             val v = verdicts[p.id]
             val chosen = batch.choices[p.uri]
             when {
