@@ -15,6 +15,8 @@ import app.selects.mobile.db.MediaEntry
 import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.AlbumSources
 import app.selects.mobile.gallery.Folders
+import app.selects.mobile.cull.Pile
+import app.selects.mobile.cull.Verdict
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

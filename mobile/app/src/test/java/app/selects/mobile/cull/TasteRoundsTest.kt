@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cull
 
 import app.selects.mobile.util.dot
 import app.selects.mobile.TripFixture.HOUR
@@ -19,6 +19,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import app.selects.mobile.TripCull
+import app.selects.mobile.TripFixture
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

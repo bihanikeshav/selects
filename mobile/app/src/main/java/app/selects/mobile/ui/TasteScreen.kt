@@ -55,10 +55,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.db.Photo
-import app.selects.mobile.TasteAnswer
-import app.selects.mobile.TasteOutcome
-import app.selects.mobile.TasteRound
-import app.selects.mobile.TasteRounds
+import app.selects.mobile.cull.TasteAnswer
+import app.selects.mobile.cull.TasteOutcome
+import app.selects.mobile.cull.TasteRound
+import app.selects.mobile.cull.TasteRounds
 import app.selects.mobile.ml.LearnedTaste
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize

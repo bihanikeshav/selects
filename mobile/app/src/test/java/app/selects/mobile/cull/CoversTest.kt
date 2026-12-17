@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cull
 
 import app.selects.mobile.TripFixture.HOUR
 import app.selects.mobile.TripFixture.photo
@@ -11,6 +11,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.TripCull
+import app.selects.mobile.TripFixture
 
 class CoversTest {
     private val view = mapOf("landscape" to 0.9f)

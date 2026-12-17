@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cull
 
 import app.selects.mobile.TripFixture.MIN
 import app.selects.mobile.TripFixture.SEC
@@ -12,6 +12,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.Cleanup
+import app.selects.mobile.CleanupGroup
+import app.selects.mobile.StoryBudget
 
 class TakeStacksTest {
     private fun set(keeper: Photo, vararg others: Photo) = CleanupGroup(Cleanup.SIMILAR, keeper, others.toList(), others.associate { it.id to Cleanup.retakeWhy(keeper, it) })

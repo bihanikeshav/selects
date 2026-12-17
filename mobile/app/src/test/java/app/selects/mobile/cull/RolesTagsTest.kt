@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cull
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

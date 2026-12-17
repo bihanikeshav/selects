@@ -41,7 +41,7 @@ import app.selects.mobile.util.count
 import app.selects.mobile.Album
 import app.selects.mobile.db.Photo
 import app.selects.mobile.TripCull
-import app.selects.mobile.Verdict
+import app.selects.mobile.cull.Verdict
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.EmptyState

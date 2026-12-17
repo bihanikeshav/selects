@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cull
 
 import kotlin.math.abs
 import kotlin.math.atan2

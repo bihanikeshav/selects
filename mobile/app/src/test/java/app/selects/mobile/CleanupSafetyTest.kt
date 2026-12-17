@@ -8,6 +8,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.Photo
 import app.selects.mobile.media.Raws
+import app.selects.mobile.cull.PhotoSignals
 
 /** The safety rules of Clean up: what is never suggested, what needs real evidence, what may go. */
 @RunWith(RobolectricTestRunner::class)
