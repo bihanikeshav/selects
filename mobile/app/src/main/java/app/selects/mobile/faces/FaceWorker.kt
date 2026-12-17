@@ -135,7 +135,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     val t = System.nanoTime()
                     cluster(faces, refine = true)
                     val clusterMs = (System.nanoTime() - t) / 1e6
-                    report(context, processed, (System.nanoTime() - started), decodeNs, clusterMs, pipeline, faces)
+                    logRun(context, processed, (System.nanoTime() - started), decodeNs, clusterMs, pipeline, faces)
                     Result.success()
                 } finally {
                     inferThread.close()
@@ -250,7 +250,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         rows to decodeNs
     }
 
-    private fun report(context: Context, photos: Int, wallNs: Long, decodeNs: Long, clusterMs: Double, pipeline: FacePipeline, store: FaceStore) {
+    private fun logRun(context: Context, photos: Int, wallNs: Long, decodeNs: Long, clusterMs: Double, pipeline: FacePipeline, store: FaceStore) {
         if (photos == 0) return
         val s = pipeline.stats
         val faces = s[3].coerceAtLeast(1)

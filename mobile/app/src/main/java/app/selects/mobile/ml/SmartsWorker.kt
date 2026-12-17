@@ -89,33 +89,11 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 val foreground = begin(title, 0, 0, Work.SMARTS_NOTIFICATION)
                 val deadline = if (foreground) Long.MAX_VALUE else System.currentTimeMillis() + 540_000
 
-                // Prompt embeddings first, then the text model is closed again to free memory.
-                val prompts: Map<String, List<FloatArray>>? =
-                    textInstalled?.let { (spec, file) ->
-                        SmartTags.promptEmbeddings(context, spec.version, null, null)
-                            ?: runCatching {
-                                    val tokenizer = SiglipTokenizer.fromFile(File(file.parentFile, "tokenizer.json"))
-                                    Engines.open(context, spec, file).use { engine ->
-                                        SmartTags.promptEmbeddings(context, spec.version, engine, tokenizer)
-                                    }
-                                }
-                                .onFailure { Log.w(TAG, "Text model failed: ${it.message}") }
-                                .getOrNull()
-                    }
+                val prompts = loadPrompts(context, textInstalled)
                 val key = tagsKey.takeIf { prompts != null }
                 if (prompts != null && key != null) retag(smarts, prompts, key)
 
-                val loaded = HashMap<String, Loaded>()
-                var loadMs = 0.0
-                for ((spec, file) in imageFiles) {
-                    runCatching { Engines.open(context, spec, file) }
-                        .onSuccess {
-                            loaded[spec.id] = Loaded(spec, it)
-                            loadMs += it.loadMs
-                            Log.i(TAG, "${spec.id} ${spec.version} on ${it.accelerator} in %.0f ms".format(it.loadMs))
-                        }
-                        .onFailure { Log.w(TAG, "${spec.id} failed to open: ${it.message}") }
-                }
+                val (loaded, loadMs) = openImageModels(context, imageFiles)
                 val inferExecutor = Executors.newSingleThreadExecutor(Gentle.threads("smarts-infer"))
                 val inferThread = inferExecutor.asCoroutineDispatcher()
                 val decodeThreads = Executors.newFixedThreadPool(DECODERS, Gentle.threads("smarts-decode")).asCoroutineDispatcher()
@@ -123,38 +101,17 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     if (loaded.isEmpty()) return@withContext Result.success()
                     val needs = SmartNeeds(Smarts.QUALITY in loaded, Smarts.AESTHETIC in loaded, Smarts.SIGLIP_IMAGE in loaded)
                     val total = smarts.missingCount(folders, needs)
-                    var done = 0
-                    var lastUpdate = 0L
-                    val skip = HashSet<Long>()
                     val stats = LongArray(5) // decode, siglip, quality, aesthetic, wall (ns)
+                    val pass = Pass(photos, smarts, prompts, key, inferThread, decodeThreads, foreground, deadline, stats)
                     val started = System.nanoTime()
                     photos.progress(KEY, title, 0, total)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
-                        val batch = smarts.missing(BATCH + skip.size, emptyList(), folders, needs).filter { it.id !in skip }.take(BATCH)
-                        if (batch.isEmpty()) break
-                        // While the owner is using the app, read gently: one photo at a time with a
-                        // pause, so scrolling and swiping keep every frame.
-                        val gentle = Gentle.appVisible(context)
-                        val began = System.currentTimeMillis()
-                        val rows = runBatch(batch, loaded, prompts, key, inferThread, decodeThreads, gentle, stats)
-                        smarts.save(rows)
-                        // A photo that could not be read is stored as failed and not picked again;
-                        // a model error leaves the field empty, so skip it for the rest of this run.
-                        rows.filter { !it.failed && needsMore(it.smart, needs) }.forEach { skip += it.id }
-                        done += batch.size
-                        if ((done / BATCH) % 10 == 0) {
-                            stats[4] = System.nanoTime() - started
-                            report(context, loaded, loadMs, done, stats)
-                        }
-                        if (System.currentTimeMillis() - lastUpdate > 700) {
-                            photos.progress(KEY, title, done, maxOf(total, done))
-                            report(foreground, title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION)
-                            lastUpdate = System.currentTimeMillis()
-                        }
-                        Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION) }
-                    }
+                    val done =
+                        readAll(pass, KEY, title, total, folders, needs, loaded) { done ->
+                            if ((done / BATCH) % 10 == 0) {
+                                stats[4] = System.nanoTime() - started
+                                logRun(context, loaded, loadMs, done, stats)
+                            }
+                        } ?: return@withContext Result.retry()
                     stats[4] = System.nanoTime() - started
                     photos.progress(KEY, "Photos read", done, maxOf(total, done), "complete")
                     app.selects.mobile.faces.Faces.start(context)
@@ -163,30 +120,14 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     val siglip = loaded.filterKeys { it == Smarts.SIGLIP_IMAGE }
                     if (siglip.isNotEmpty() && prompts != null) {
                         val receivedTotal = smarts.missingCount(received, receivedNeeds)
-                        var receivedDone = 0
-                        val receivedSkip = HashSet<Long>()
-                        if (receivedTotal > 0) photos.progress(RECEIVED_KEY, "Checking received images", 0, receivedTotal)
-                        while (receivedTotal > 0) {
-                            coroutineContext.ensureActive()
-                            if (System.currentTimeMillis() > deadline) return@withContext Result.retry()
-                            val batch =
-                                smarts.missing(BATCH + receivedSkip.size, emptyList(), received, receivedNeeds).filter { it.id !in receivedSkip }.take(BATCH)
-                            if (batch.isEmpty()) break
-                            val began = System.currentTimeMillis()
-                            val rows = runBatch(batch, siglip, prompts, key, inferThread, decodeThreads, Gentle.appVisible(context), stats)
-                            smarts.save(rows)
-                            rows.filter { !it.failed && it.smart.embedding == null }.forEach { receivedSkip += it.id }
-                            receivedDone += batch.size
-                            if (System.currentTimeMillis() - lastUpdate > 700) {
-                                photos.progress(RECEIVED_KEY, "Checking received images", receivedDone, maxOf(receivedTotal, receivedDone))
-                                report(foreground, "Checking received images", receivedDone, maxOf(receivedTotal, receivedDone), Work.SMARTS_NOTIFICATION)
-                                lastUpdate = System.currentTimeMillis()
-                            }
-                            Heat.rest(context, System.currentTimeMillis() - began, deadline) { hot -> report(foreground, if (hot) Heat.WAITING else "Checking received images", receivedDone, maxOf(receivedTotal, receivedDone), Work.SMARTS_NOTIFICATION) }
+                        if (receivedTotal > 0) {
+                            photos.progress(RECEIVED_KEY, "Checking received images", 0, receivedTotal)
+                            // Only the image model is open, so what is still needed is its embedding.
+                            val receivedDone = readAll(pass, RECEIVED_KEY, "Checking received images", receivedTotal, received, receivedNeeds, siglip) ?: return@withContext Result.retry()
+                            photos.progress(RECEIVED_KEY, "Received images checked", receivedDone, maxOf(receivedTotal, receivedDone), "complete")
                         }
-                        if (receivedTotal > 0) photos.progress(RECEIVED_KEY, "Received images checked", receivedDone, maxOf(receivedTotal, receivedDone), "complete")
                     }
-                    report(context, loaded, loadMs, done, stats)
+                    logRun(context, loaded, loadMs, done, stats)
                     Result.success()
                 } finally {
                     inferThread.close()
@@ -198,6 +139,97 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 }
             }
         }
+
+    /** Prompt embeddings, from the file or else from the text model, which is closed again to free memory. */
+    private fun loadPrompts(context: Context, text: Pair<ModelSpec, File>?): Map<String, List<FloatArray>>? =
+        text?.let { (spec, file) ->
+            SmartTags.promptEmbeddings(context, spec.version, null, null)
+                ?: runCatching {
+                        val tokenizer = SiglipTokenizer.fromFile(File(file.parentFile, "tokenizer.json"))
+                        Engines.open(context, spec, file).use { engine ->
+                            SmartTags.promptEmbeddings(context, spec.version, engine, tokenizer)
+                        }
+                    }
+                    .onFailure { Log.w(TAG, "Text model failed: ${it.message}") }
+                    .getOrNull()
+        }
+
+    /** The image models that open, by id, and how long that took in all (ms). */
+    private fun openImageModels(context: Context, files: List<Pair<ModelSpec, File>>): Pair<HashMap<String, Loaded>, Double> {
+        val loaded = HashMap<String, Loaded>()
+        var loadMs = 0.0
+        for ((spec, file) in files) {
+            runCatching { Engines.open(context, spec, file) }
+                .onSuccess {
+                    loaded[spec.id] = Loaded(spec, it)
+                    loadMs += it.loadMs
+                    Log.i(TAG, "${spec.id} ${spec.version} on ${it.accelerator} in %.0f ms".format(it.loadMs))
+                }
+                .onFailure { Log.w(TAG, "${spec.id} failed to open: ${it.message}") }
+        }
+        return loaded to loadMs
+    }
+
+    /** What the gallery pass and the received pass of one run share. */
+    private class Pass(
+        val photos: PhotoStore,
+        val smarts: SmartsStore,
+        val prompts: Map<String, List<FloatArray>>?,
+        val tagsKey: String?,
+        val inferThread: kotlinx.coroutines.CoroutineDispatcher,
+        val decodeThreads: kotlinx.coroutines.CoroutineDispatcher,
+        val foreground: Boolean,
+        val deadline: Long,
+        val stats: LongArray,
+    ) {
+        /** When progress was last shown, by either pass. */
+        var lastUpdate = 0L
+    }
+
+    /**
+     * Reads the photos in [folders] that [needs] more from, with [models], in batches until none are
+     * left. Progress goes under [key] with [title]; [afterBatch] gets the count so far. The count read,
+     * or null when the time ran out.
+     */
+    private suspend fun readAll(
+        pass: Pass,
+        key: String,
+        title: String,
+        total: Int,
+        folders: Set<String>,
+        needs: SmartNeeds,
+        models: Map<String, Loaded>,
+        afterBatch: (Int) -> Unit = {},
+    ): Int? {
+        val context = applicationContext
+        var done = 0
+        val skip = HashSet<Long>()
+        while (true) {
+            // This job's own context: inside the worker, a bare coroutineContext is its dispatcher, without the job.
+            kotlin.coroutines.coroutineContext.ensureActive()
+            if (System.currentTimeMillis() > pass.deadline) return null
+            val batch = pass.smarts.missing(BATCH + skip.size, emptyList(), folders, needs).filter { it.id !in skip }.take(BATCH)
+            if (batch.isEmpty()) break
+            // While the owner is using the app, read gently: one photo at a time with a
+            // pause, so scrolling and swiping keep every frame.
+            val gentle = Gentle.appVisible(context)
+            val began = System.currentTimeMillis()
+            val rows = runBatch(batch, models, pass.prompts, pass.tagsKey, pass.inferThread, pass.decodeThreads, gentle, pass.stats)
+            pass.smarts.save(rows)
+            // A photo that could not be read is stored as failed and not picked again;
+            // a model error leaves the field empty, so skip it for the rest of this run.
+            rows.filter { !it.failed && needsMore(it.smart, needs) }.forEach { skip += it.id }
+            done += batch.size
+            afterBatch(done)
+            if (System.currentTimeMillis() - pass.lastUpdate > 700) {
+                pass.photos.progress(key, title, done, maxOf(total, done))
+                report(pass.foreground, title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION)
+                pass.lastUpdate = System.currentTimeMillis()
+            }
+            Heat.rest(context, System.currentTimeMillis() - began, pass.deadline) { hot -> report(pass.foreground, if (hot) Heat.WAITING else title, done, maxOf(total, done), Work.SMARTS_NOTIFICATION) }
+        }
+        return done
+    }
 
     private fun needsMore(s: Smart, needs: SmartNeeds) =
         (needs.quality && s.quality == null) || (needs.aesthetic && s.aesthetic == null) || (needs.embedding && s.embedding == null)
@@ -286,7 +318,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
-    private fun report(context: Context, loaded: Map<String, Loaded>, loadMs: Double, photos: Int, stats: LongArray) {
+    private fun logRun(context: Context, loaded: Map<String, Loaded>, loadMs: Double, photos: Int, stats: LongArray) {
         if (photos == 0) return
         fun ms(ns: Long) = ns / 1e6 / photos
         val line =
