@@ -121,7 +121,7 @@ right-click → Open on macOS, or More info → Run anyway on Windows.)
 uv tool install "selects[ml]"  # or: pip install "selects[ml]"
 pip install selects            # base app + web GUI + CLI, no on-device AI
 pip install "selects[ml,desktop]"  # AI + a native desktop window instead of a browser tab
-selects doctor --fix           # NVIDIA: restore the CUDA wheel (insightface installs CPU ORT)
+selects doctor --fix           # Windows only: restore DirectML if doctor shows CPU
 selects serve                  # open the web UI (port 8000; honors SELECTS_WEB_PORT)
 selects index /path/to/trip    # or run headless from the CLI
 ```
