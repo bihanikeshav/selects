@@ -20,6 +20,7 @@ import app.selects.mobile.cleanup.Cleanup
 import app.selects.mobile.cleanup.CleanupCache
 import app.selects.mobile.cleanup.CleanupGroup
 import app.selects.mobile.cleanup.CleanupSpared
+import app.selects.mobile.google.GoogleBatches
 
 /**
  * Clean up's piles: counted in the background whenever photos change, with the last count on
