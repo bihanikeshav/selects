@@ -15,11 +15,11 @@ import app.selects.mobile.ml.Float16
  *   face count, and never reused, so "P2" stays the same person.
  * - done: which photos were read, with which pipeline version, and the file's modified time.
  */
-class FaceStore(internal val context: Context, name: String = DB_NAME) : app.selects.mobile.Store(context, name, 1) {
+class FaceStore(internal val context: Context, name: String = DB_NAME) : app.selects.mobile.db.Store(context, name, 1) {
     /** When each photo was taken (see [SameDay]). Replaced in tests. */
     internal var taken: () -> Map<Long, Long> = {
         runCatching {
-            app.selects.mobile.PhotoStore(context).use { store ->
+            app.selects.mobile.db.PhotoStore(context).use { store ->
                 store.readableDatabase.rawQuery("SELECT id,taken FROM photos WHERE taken>0", null).use { c ->
                     HashMap<Long, Long>(c.count * 2).also { while (c.moveToNext()) it[c.getLong(0)] = c.getLong(1) }
                 }

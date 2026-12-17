@@ -2,6 +2,7 @@ package app.selects.mobile
 
 import app.selects.mobile.util.UnionFind
 import kotlin.math.abs
+import app.selects.mobile.db.Photo
 
 data class VisualSignature(val hash: String, val colors: String, val aspect: Double)
 

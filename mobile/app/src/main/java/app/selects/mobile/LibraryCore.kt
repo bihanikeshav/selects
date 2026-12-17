@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
+import app.selects.mobile.db.Photo
+import app.selects.mobile.db.PhotoStore
 
 /**
  * What [LibraryViewModel] and its helpers share: the app, the photo store, the screen state, the

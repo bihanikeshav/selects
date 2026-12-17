@@ -12,6 +12,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
+import app.selects.mobile.db.MediaEntry
+import app.selects.mobile.db.Photo
 
 /**
  * Google Photos, sorted a batch at a time. The owner downloads photos in Google Photos itself (the

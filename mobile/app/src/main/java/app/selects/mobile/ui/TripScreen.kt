@@ -72,7 +72,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.Album
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.PhotoRole
 import app.selects.mobile.TripCull
 import app.selects.mobile.TripMoment

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.db
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase

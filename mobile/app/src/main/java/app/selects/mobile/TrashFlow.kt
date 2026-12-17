@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import app.selects.mobile.util.count
 import app.selects.mobile.util.formatBytes
+import app.selects.mobile.db.Photo
 
 /**
  * Android's trash questions: what is asked for, checked again just before, and what is noted once

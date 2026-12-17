@@ -6,6 +6,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.selects.mobile.db.Photo
 
 /** The safety rules of Clean up: what is never suggested, what needs real evidence, what may go. */
 @RunWith(RobolectricTestRunner::class)

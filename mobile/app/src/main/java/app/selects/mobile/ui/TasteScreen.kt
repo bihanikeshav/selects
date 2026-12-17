@@ -54,7 +54,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.TasteAnswer
 import app.selects.mobile.TasteOutcome
 import app.selects.mobile.TasteRound

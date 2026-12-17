@@ -5,6 +5,7 @@ import android.content.Context
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+import app.selects.mobile.db.Photo
 
 /**
  * The last trip list, saved as photo ids, so the app opens straight onto it instead of regrouping

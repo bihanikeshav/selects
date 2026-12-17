@@ -14,6 +14,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import app.selects.mobile.db.Photo
 
 /**
  * The owner's learned taste ([app.selects.mobile.ml.LearnedTaste]) for one trip: a score per

@@ -47,6 +47,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import app.selects.mobile.db.Photo
 
 /** One thing in a post, in order: a photo, or part of a video. */
 sealed interface Slide {

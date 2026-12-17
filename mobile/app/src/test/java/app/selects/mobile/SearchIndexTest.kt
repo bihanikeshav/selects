@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class SearchIndexTest {
     private fun photo(id: Long, lat: Double? = null, lon: Double? = null) =

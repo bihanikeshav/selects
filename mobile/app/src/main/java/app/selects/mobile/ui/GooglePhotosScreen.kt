@@ -39,7 +39,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.selects.mobile.GoogleBatchModel
 import app.selects.mobile.GoogleBatches
 import app.selects.mobile.GoogleUi
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.UiState
 import app.selects.mobile.Verdict
 import app.selects.mobile.Video

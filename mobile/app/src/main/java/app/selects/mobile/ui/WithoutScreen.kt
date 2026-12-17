@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.PersonCard
-import app.selects.mobile.Photo
+import app.selects.mobile.db.Photo
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassSheet

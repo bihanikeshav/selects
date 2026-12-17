@@ -22,6 +22,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import app.selects.mobile.db.MediaEntry
+import app.selects.mobile.db.Photo
+import app.selects.mobile.db.PhotoStore
 
 /**
  * What differs between Android versions, on a real one: reading the gallery, saving to it, the chip

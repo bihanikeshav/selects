@@ -4,6 +4,7 @@ import java.io.File
 import java.util.zip.GZIPInputStream
 import org.junit.Assert.*
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class OfflinePlacesTest {
     private val places =

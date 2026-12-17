@@ -10,6 +10,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.selects.mobile.util.count
 import app.selects.mobile.work.Work
+import app.selects.mobile.db.Photo
+import app.selects.mobile.db.TextStore
 
 /**
  * Clean up's piles: counted in the background whenever photos change, with the last count on

@@ -1,5 +1,8 @@
 package app.selects.mobile
 
+import app.selects.mobile.db.JobProgress
+import app.selects.mobile.db.Photo
+
 /** One album card: the grouping result plus how it reads on screen. */
 data class Album(
     val group: SmartGroup,

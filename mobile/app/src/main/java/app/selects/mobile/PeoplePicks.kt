@@ -4,6 +4,7 @@ import app.selects.mobile.faces.Face
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sqrt
+import app.selects.mobile.db.Photo
 
 /** Which photos of someone to show first, and which take of a group is the one to keep. */
 object PeoplePicks {

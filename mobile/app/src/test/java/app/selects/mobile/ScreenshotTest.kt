@@ -43,6 +43,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import app.selects.mobile.work.Jobs
+import app.selects.mobile.db.Photo
+import app.selects.mobile.db.PhotoStore
 
 /**
  * Renders the main screens with real photos to PNG files, so the design can be checked without a

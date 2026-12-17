@@ -17,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import app.selects.mobile.db.Photo
 
 /**
  * A 4K original and its 1080p copy playing together, both at a phone camera's bitrate. Needs

@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
+import app.selects.mobile.db.Photo
 
 /** A photo or video in the phone's trash: Android deletes it for good at [expires]. */
 data class ClearedItem(val id: Long, val uri: String, val name: String, val bytes: Long, val expires: Long, val video: Boolean,

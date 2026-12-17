@@ -7,6 +7,7 @@ import java.io.File
 import java.util.zip.GZIPInputStream
 import org.junit.Assert.*
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class WorldMapTest {
     private val map = WorldMap.read(GZIPInputStream(File("src/main/assets/map.bin").inputStream()))

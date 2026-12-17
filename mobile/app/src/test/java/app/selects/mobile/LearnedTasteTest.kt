@@ -12,6 +12,7 @@ import java.util.Random
 import kotlin.math.sqrt
 import org.junit.Assert.*
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class LearnedTasteTest {
     private fun unit(r: Random, dim: Int): FloatArray {

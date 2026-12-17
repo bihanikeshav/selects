@@ -8,6 +8,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import app.selects.mobile.db.PhotoStore
+import app.selects.mobile.db.TextStore
 
 /** Dumps the Done and IDs piles of a real library, with the text behind each. Skipped unless SELECTS_DB is set. */
 @RunWith(RobolectricTestRunner::class)

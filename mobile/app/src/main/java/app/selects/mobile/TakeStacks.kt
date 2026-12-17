@@ -1,5 +1,7 @@
 package app.selects.mobile
 
+import app.selects.mobile.db.Photo
+
 /**
  * One moment's takes as a stack: the best on top, the other takes behind it. Keeping the best
  * clears the rest. [locked] photos never go whatever is chosen: the trip's Best photo that extra

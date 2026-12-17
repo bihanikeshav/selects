@@ -12,6 +12,7 @@ import app.selects.mobile.TripFixture.start
 import app.selects.mobile.TripFixture.utc
 import org.junit.Assert.*
 import org.junit.Test
+import app.selects.mobile.db.Photo
 
 class StoryPickerTest {
     private fun pick(

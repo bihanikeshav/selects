@@ -16,7 +16,7 @@ import app.selects.mobile.work.Throttle
 import app.selects.mobile.Folders
 import app.selects.mobile.work.restReporting
 import app.selects.mobile.MediaAccess
-import app.selects.mobile.PhotoStore
+import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.SmallCopy
 import app.selects.mobile.work.Work
 import java.util.concurrent.Executors
