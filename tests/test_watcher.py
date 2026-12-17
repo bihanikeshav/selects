@@ -202,3 +202,27 @@ def test_watcher_stop_then_start(tmp_path):
     assert w.is_running
     w.stop()
     assert not w.is_running
+
+
+def test_poll_once_lets_stop_reach_the_pipeline(tmp_path):
+    """A watcher run holds the shared run slot, so Stop must reach it."""
+    cfg = _make_cfg(tmp_path)
+    from selects.db import init_db
+
+    init_db(cfg.db_path)
+    (cfg.folder / "photo.jpg").write_bytes(b"data")
+
+    class _Mgr(_FakeIndexManager):
+        def should_cancel(self) -> bool:
+            return True
+
+    mgr = _Mgr(allow=True)
+    w = LibraryWatcher(cfg, interval=60, manager=mgr)
+    w.poll_once()
+    with patch("selects.server.pipeline_runner.run_pipeline_stages") as mock_run:
+        mock_run.return_value = {"index": 0}
+        w.poll_once()
+
+    cancel = mock_run.call_args.kwargs["should_cancel"]
+    assert cancel is not None and cancel() is True
+    assert mgr.ended == 1

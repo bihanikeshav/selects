@@ -171,6 +171,7 @@ def run_incremental_index(
     cfg: FolderConfig,
     paths: list[Path],
     publish: Optional[PublishFn] = None,
+    should_cancel: Optional[Callable[[], bool]] = None,
 ) -> int:
     """Index just *paths* (new/changed files), then run the remaining pipeline
     stages. Those stages already restrict themselves to rows whose
@@ -185,7 +186,9 @@ def run_incremental_index(
         if publish:
             publish(msg)
 
-    counts = run_pipeline_stages(cfg, _publish, paths=paths) or {}
+    counts = run_pipeline_stages(
+        cfg, _publish, should_cancel=should_cancel, paths=paths
+    ) or {}
     return int(counts.get("index", 0))
 
 
@@ -287,7 +290,12 @@ class LibraryWatcher:
                 save_watch_settings(self.cfg, settings)
                 return 0
             try:
-                added = run_incremental_index(self.cfg, stable, self.publish)
+                added = run_incremental_index(
+                    self.cfg,
+                    stable,
+                    self.publish,
+                    should_cancel=getattr(mgr, "should_cancel", None),
+                )
                 settings.new_files_found = added
                 if added and self.publish:
                     self.publish(
