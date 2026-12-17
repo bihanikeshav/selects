@@ -17,6 +17,8 @@ import app.selects.mobile.cleanup.ClearedItem
 import app.selects.mobile.cleanup.Saved
 import app.selects.mobile.trips.SmartGroup
 import app.selects.mobile.trips.TripGlance
+import app.selects.mobile.video.Replacements
+import app.selects.mobile.video.Video
 
 /** One album card: the grouping result plus how it reads on screen. */
 data class Album(

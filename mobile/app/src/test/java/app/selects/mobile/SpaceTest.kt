@@ -5,6 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
 import app.selects.mobile.media.Raws
+import app.selects.mobile.video.ShrinkTo
+import app.selects.mobile.video.Video
+import app.selects.mobile.video.VideoMoments
+import app.selects.mobile.video.Videos
 
 class SpaceTest {
     private fun video(id: Long, w: Int, h: Int, mb: Long, seconds: Long, name: String = "VID_$id.mp4") =

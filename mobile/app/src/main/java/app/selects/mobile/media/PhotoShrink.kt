@@ -22,7 +22,7 @@ import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.GalleryDates
 import app.selects.mobile.gallery.GallerySave
 import app.selects.mobile.PhotoShrinkWorker
-import app.selects.mobile.Replacements
+import app.selects.mobile.video.Replacements
 
 /**
  * Keeping every take of a burst in less space: each photo is saved again as HEIC, at its full

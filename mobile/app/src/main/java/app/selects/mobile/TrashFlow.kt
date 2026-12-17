@@ -23,6 +23,7 @@ import app.selects.mobile.cleanup.CleanupSpared
 import app.selects.mobile.cleanup.Cleared
 import app.selects.mobile.cleanup.ClearedLog
 import app.selects.mobile.cleanup.Saved
+import app.selects.mobile.video.Replacements
 
 /**
  * Android's trash questions: what is asked for, checked again just before, and what is noted once

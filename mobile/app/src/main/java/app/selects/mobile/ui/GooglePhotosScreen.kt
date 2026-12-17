@@ -42,7 +42,7 @@ import app.selects.mobile.GoogleUi
 import app.selects.mobile.db.Photo
 import app.selects.mobile.UiState
 import app.selects.mobile.cull.Verdict
-import app.selects.mobile.Video
+import app.selects.mobile.video.Video
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.ButtonKind

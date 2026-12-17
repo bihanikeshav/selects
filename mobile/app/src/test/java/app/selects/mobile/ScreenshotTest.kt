@@ -74,6 +74,8 @@ import app.selects.mobile.story.ShareSets
 import app.selects.mobile.story.StoryAlternatives
 import app.selects.mobile.story.StoryBudget
 import app.selects.mobile.story.StoryPicker
+import app.selects.mobile.video.Replacements
+import app.selects.mobile.video.Video
 
 /**
  * Renders the main screens with real photos to PNG files, so the design can be checked without a

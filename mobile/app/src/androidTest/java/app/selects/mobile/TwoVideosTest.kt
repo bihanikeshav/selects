@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.MediaAccess
+import app.selects.mobile.video.Replacements
 
 /**
  * A 4K original and its 1080p copy playing together, both at a phone camera's bitrate. Needs
