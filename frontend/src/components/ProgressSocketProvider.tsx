@@ -134,6 +134,9 @@ export function ProgressSocketProvider({ children }: { children: ReactNode }) {
             total: raw.total ?? 0,
             message: raw.message,
             type: raw.type,
+            kind: raw.kind,
+            job: raw.job,
+            final: raw.final,
           };
           fanOut((s) => s.onMessage(msg));
         } catch {
