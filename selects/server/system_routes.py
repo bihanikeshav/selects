@@ -13,10 +13,15 @@ from fastapi import FastAPI, HTTPException, Request
 def _open_folder(path) -> None:
     if sys.platform == "win32":
         os.startfile(str(path))  # noqa: S606 - our own log folder
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", str(path)])
-    else:
-        subprocess.Popen(["xdg-open", str(path)])
+        return
+    cmd = ["open" if sys.platform == "darwin" else "xdg-open", str(path)]
+    proc = subprocess.Popen(cmd)
+    try:
+        code = proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        return  # Some launchers stay open with the file manager: it started.
+    if code != 0:
+        raise OSError(f"{cmd[0]} exited with code {code}")
 
 
 def register_system_routes(app: FastAPI, cfg=None, bind_host: str = "127.0.0.1") -> None:

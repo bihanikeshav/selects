@@ -60,3 +60,26 @@ def test_open_logs_is_refused_on_the_lan(monkeypatch):
     app = FastAPI()
     sr.register_system_routes(app, bind_host="0.0.0.0")
     assert TestClient(app).post("/api/system/open-logs").status_code == 403
+
+
+def test_open_logs_reports_a_launcher_that_failed(tmp_path, monkeypatch):
+    import subprocess
+
+    import selects.logging_setup as ls
+    import selects.server.system_routes as sr
+
+    class FailedLauncher:
+        def __init__(self, _cmd):
+            pass
+
+        def wait(self, timeout=None):
+            return 3  # xdg-open: a required tool was not found
+
+    monkeypatch.setattr(ls, "log_dir", lambda: tmp_path)
+    monkeypatch.setattr(sr.sys, "platform", "linux")
+    monkeypatch.setattr(subprocess, "Popen", FailedLauncher)
+    app = FastAPI()
+    sr.register_system_routes(app)
+    r = TestClient(app).post("/api/system/open-logs")
+    assert r.status_code == 500
+    assert "exited with code 3" in r.json()["detail"]
