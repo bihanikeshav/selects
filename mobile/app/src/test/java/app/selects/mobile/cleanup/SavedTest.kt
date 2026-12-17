@@ -8,7 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import app.selects.mobile.Replacements
+import app.selects.mobile.video.Replacements
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

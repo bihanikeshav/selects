@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.video
 
 import android.content.ContentUris
 import android.content.Context

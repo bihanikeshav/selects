@@ -24,6 +24,13 @@ import app.selects.mobile.cleanup.Cleared
 import app.selects.mobile.cleanup.ClearedItem
 import app.selects.mobile.cleanup.ClearedLog
 import app.selects.mobile.cleanup.Saved
+import app.selects.mobile.video.FrameRates
+import app.selects.mobile.video.Replacements
+import app.selects.mobile.video.ShrinkTo
+import app.selects.mobile.video.Video
+import app.selects.mobile.video.VideoMoments
+import app.selects.mobile.video.VideoPlace
+import app.selects.mobile.video.Videos
 
 /**
  * Free up space: big videos, RAW files, smaller copies and the trash, and the background work that

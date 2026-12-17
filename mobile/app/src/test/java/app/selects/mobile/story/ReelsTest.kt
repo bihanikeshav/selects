@@ -10,7 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import app.selects.mobile.db.Photo
-import app.selects.mobile.Video
+import app.selects.mobile.video.Video
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

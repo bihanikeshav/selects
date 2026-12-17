@@ -70,9 +70,9 @@ import app.selects.mobile.story.InstaFormat
 import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.story.Reels
 import app.selects.mobile.story.Slide
-import app.selects.mobile.Video
-import app.selects.mobile.VideoMoments
-import app.selects.mobile.Videos
+import app.selects.mobile.video.Video
+import app.selects.mobile.video.VideoMoments
+import app.selects.mobile.video.Videos
 import app.selects.mobile.ui.design.SelectsSwitch
 import java.io.File
 import app.selects.mobile.story.InstaFrame

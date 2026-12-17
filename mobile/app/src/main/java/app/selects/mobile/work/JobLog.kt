@@ -6,7 +6,7 @@ import android.net.Uri
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
-import app.selects.mobile.Replacements
+import app.selects.mobile.video.Replacements
 
 /**
  * What a long job has finished, on file, so a job cut short (the app force closed, a crash, the

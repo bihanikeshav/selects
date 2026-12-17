@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
-import app.selects.mobile.Replacements
+import app.selects.mobile.video.Replacements
 
 /**
  * Everything Selects has freed, ever: kept on the phone, shown on the totals page. An original

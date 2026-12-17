@@ -49,7 +49,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.GallerySave
-import app.selects.mobile.Video
+import app.selects.mobile.video.Video
 
 /** One thing in a post, in order: a photo, or part of a video. */
 sealed interface Slide {

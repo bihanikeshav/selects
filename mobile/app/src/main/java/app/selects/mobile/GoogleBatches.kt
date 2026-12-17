@@ -19,6 +19,7 @@ import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Verdict
 import app.selects.mobile.trips.GroupKind
 import app.selects.mobile.trips.SmartGroup
+import app.selects.mobile.video.Video
 
 /**
  * Google Photos, sorted a batch at a time. The owner downloads photos in Google Photos itself (the

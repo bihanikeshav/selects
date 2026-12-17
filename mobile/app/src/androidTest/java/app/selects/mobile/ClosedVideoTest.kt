@@ -15,6 +15,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import app.selects.mobile.gallery.GallerySave
 import app.selects.mobile.gallery.MediaAccess
+import app.selects.mobile.video.Replacements
+import app.selects.mobile.video.ShrinkTo
+import app.selects.mobile.video.Videos
 
 /**
  * Making videos smaller, with the app closed half way. The two halves are run one after the other

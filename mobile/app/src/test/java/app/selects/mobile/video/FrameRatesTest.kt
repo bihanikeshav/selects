@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.video
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.video
 
 import android.content.Context
 import androidx.media3.common.util.UnstableApi
