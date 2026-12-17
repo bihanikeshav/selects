@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.selects.mobile.count
 import app.selects.mobile.Cleanup
 import app.selects.mobile.CleanupGroup
 import app.selects.mobile.CleanupScope
@@ -195,7 +196,7 @@ fun CleanupScreen(
                 cardRows(piles, { it.kind }) { pile ->
                     CoverCard(
                         cleanTitle(pile.kind),
-                        "%,d photo%s".format(pile.photos.size, if (pile.photos.size == 1) "" else "s"),
+                        count(pile.photos.size, "photo"),
                         onClick = { openKind(pile.kind, scope) },
                     ) { m -> Collage(pile.photos.take(4), m) }
                 }
@@ -278,7 +279,7 @@ private fun Summary(safeBytes: Long, safeCount: Int, lookBytes: Long, lookCount:
                 Row(Modifier.padding(top = Space.m), verticalAlignment = Alignment.CenterVertically) {
                     Text(formatBytes(lookBytes), style = Selects.type.numericTitle, color = scheme.onSurface, maxLines = 1)
                     Text(
-                        "%,d photo%s to review".format(lookCount, if (lookCount == 1) "" else "s"),
+                        "${count(lookCount, "photo")} to review",
                         style = Selects.type.bodyMedium,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,

@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.selects.mobile.count
 import app.selects.mobile.Album
 import app.selects.mobile.Culling
 import app.selects.mobile.FriendBundle
@@ -394,7 +395,7 @@ fun FriendBundlesScreen(
             itemsIndexed(bundles, key = { _, b -> b.personId }) { _, b ->
                 ListRow(
                     b.name,
-                    subtitle = "%,d photo%s together".format(b.photos.size, if (b.photos.size == 1) "" else "s"),
+                    subtitle = "${count(b.photos.size, "photo")} together",
                     leading = { FaceAvatar(b.card?.cover ?: b.photos.first(), b.card?.face, 48.dp) },
                     onClick = { openBundle(b) },
                 )

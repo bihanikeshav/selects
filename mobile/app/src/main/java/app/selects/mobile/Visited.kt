@@ -93,7 +93,6 @@ object Visited {
     /** "3 countries · 14 states" */
     fun line(places: Set<PlaceId>): String {
         val all = withCountries(places)
-        fun count(n: Int, one: String, many: String) = "%,d %s".format(n, if (n == 1) one else many)
         val states = all.count { it.state != null }
         return listOfNotNull(count(all.count { it.state == null }, "country", "countries"), if (states > 0) count(states, "state", "states") else null).joinToString(" · ")
     }

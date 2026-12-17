@@ -15,6 +15,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import app.selects.mobile.DayMonth
 import app.selects.mobile.ui.design.rememberReducedMotion
 import android.text.format.Formatter
 import androidx.compose.animation.animateContentSize
@@ -706,7 +707,7 @@ private fun tripDays(photos: List<Photo>, placeOf: (Photo) -> String?): List<Tri
             val place =
                 located.filterIndexed { i, _ -> i % step == 0 }.mapNotNull(placeOf).groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
             val title = (if (n != null) "Day $n" else "No date") + (place?.let { ", $it" } ?: "")
-            val dateText = date?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH))
+            val dateText = date?.format(DayMonth)
             TripDay(title, dateText, items)
         }
 }

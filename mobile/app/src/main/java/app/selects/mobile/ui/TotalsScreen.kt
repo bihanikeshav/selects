@@ -1,5 +1,6 @@
 package app.selects.mobile.ui
 
+import app.selects.mobile.count
 import app.selects.mobile.ui.design.head
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListScope
@@ -49,7 +50,7 @@ fun TotalsScreen(state: UiState, contentPadding: PaddingValues, back: () -> Unit
         if (totals.earlier.items > 0) total("Earlier", "%,d photos and videos".format(totals.earlier.items), formatBytes(totals.earlier.bytes))
         item(key = "library-head") { SectionHeader("Your library") }
         total("Photos reviewed", null, "%,d".format(state.trackedCount))
-        total("Trips", "%,d day%s away".format(days, if (days == 1) "" else "s"), "%,d".format(trips.size))
+        total("Trips", "${count(days, "day")} away", "%,d".format(trips.size))
         if (state.people.isNotEmpty()) total("People", null, "%,d".format(state.people.size))
         if (totals.googleKept + totals.googleRemoved > 0)
             total("Sorted from Google Photos", "%,d kept · %,d removed".format(totals.googleKept, totals.googleRemoved), "%,d".format(totals.googleKept + totals.googleRemoved))

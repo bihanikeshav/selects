@@ -124,7 +124,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     if (was && !busy) {
                         loadSpace()
                         val kept = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(VideoShrinkWorker.KEPT, 0) }
-                        if (kept > 0 && kept != lastKept) message("%,d video%s kept at full size: the copy lost HDR, sound or frames".format(kept, if (kept == 1) "" else "s"))
+                        if (kept > 0 && kept != lastKept) message("${count(kept, "video")} kept at full size: the copy lost HDR, sound or frames")
                         lastKept = kept
                         val failed = infos.filter { it.state == WorkInfo.State.SUCCEEDED }.sumOf { it.outputData.getInt(VideoShrinkWorker.FAILED, 0) }
                         if (failed > 0 && failed != lastFailed) message("%,d video%s could not be made smaller and stay%s as before".format(failed, if (failed == 1) "" else "s", if (failed == 1) "s" else ""))
@@ -587,7 +587,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     fun unprotect(photos: List<Photo>) =
         viewModelScope.launch {
             withContext(Dispatchers.IO) { CleanupSpared.unprotect(app, photos) }
-            message("%,d photo%s can be suggested again".format(photos.size, if (photos.size == 1) "" else "s"))
+            message("${count(photos.size, "photo")} can be suggested again")
             loadSpace()
             cleanupKey = 0
             if (lastGallery.isNotEmpty()) cleanupLater(lastTracked, lastGallery)
@@ -820,7 +820,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     private fun album(group: SmartGroup, names: Map<String, String>): Album {
         val custom = AlbumNaming.customName(group, names)
-        val count = "%,d photo%s".format(group.photos.size, if (group.photos.size == 1) "" else "s")
+        val photos = count(group.photos.size, "photo")
         val title =
             custom
                 ?: when (group.kind) {
@@ -837,17 +837,17 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             }
         val subtitle =
             when (group.kind) {
-                GroupKind.MONTH -> listOfNotNull(group.place, count).joinToString(" · ")
+                GroupKind.MONTH -> listOfNotNull(group.place, photos).joinToString(" · ")
                 GroupKind.MORE,
-                GroupKind.UNKNOWN -> count
+                GroupKind.UNKNOWN -> photos
                 GroupKind.JOURNEY -> listOfNotNull(group.dateLabel, group.stops).joinToString(" · ")
-                else -> if (title == group.dateLabel) count else "${group.dateLabel} · $count"
+                else -> if (title == group.dateLabel) photos else "${group.dateLabel} · $photos"
             }
         return Album(
             group,
             title,
             subtitle,
-            listOfNotNull(dates.takeIf { it.isNotBlank() }, group.place?.takeIf { custom != null || group.kind == GroupKind.MONTH }, group.stops, count)
+            listOfNotNull(dates.takeIf { it.isNotBlank() }, group.place?.takeIf { custom != null || group.kind == GroupKind.MONTH }, group.stops, photos)
                 .joinToString(" · "),
             covers(group.photos),
             Instant.ofEpochMilli(group.end.coerceAtLeast(0)).atZone(zone).year,

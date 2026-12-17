@@ -86,8 +86,7 @@ object PhotoNotes {
         val taken = java.time.Instant.ofEpochMilli(takenMs).atZone(zone).toLocalDate()
         fun at(date: LocalDate, days: Long) = date.plusDays(days).atStartOfDay(zone).toInstant().toEpochMilli()
         val latest = dates(text, taken).lastOrNull()
-        val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
-        fun dated(d: LocalDate) = d.format(fmt)
+        fun dated(d: LocalDate) = d.format(DayMonth)
         fun age(days: Long) = if (days >= 60) "${days / 30} mo old" else "taken ${dated(taken)}"
         val old = java.time.temporal.ChronoUnit.DAYS.between(taken, java.time.LocalDate.now(zone))
         val travel =

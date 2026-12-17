@@ -1,5 +1,6 @@
 package app.selects.mobile.ui
 
+import app.selects.mobile.count
 import app.selects.mobile.ui.design.ToolRow
 import app.selects.mobile.ui.design.head
 import androidx.activity.compose.BackHandler
@@ -400,7 +401,7 @@ fun LikedScreen(
             item(key = "empty") { EmptyState(Icons.Outlined.ThumbUp, "No photos yet", "Photos you like or add to Best are listed here.") }
             return@PushedPage
         }
-        head("%,d photo%s".format(list.size, if (list.size == 1) "" else "s"), "Used to choose Best. Tap a photo to remove it.")
+        head(count(list.size, "photo"), "Used to choose Best. Tap a photo to remove it.")
         item(key = "tools") { ToolRow("Clear all", { confirm = true }) }
         tileRows(list, { it.id }, captioned = false, columns = 3) { photo ->
             val on = photo.id in chosen
@@ -454,7 +455,7 @@ fun TasteDoneScreen(
 ) {
     val swapped = outcome.swapped
     PushedPage(
-        if (swapped == 0) "Best stays the same" else "%,d photo%s swapped".format(swapped, if (swapped == 1) "" else "s"),
+        if (swapped == 0) "Best stays the same" else "${count(swapped, "photo")} swapped",
         contentPadding,
         back,
         actionBar = {

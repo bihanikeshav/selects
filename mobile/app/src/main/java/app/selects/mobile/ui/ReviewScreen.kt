@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.selects.mobile.count
 import app.selects.mobile.Album
 import app.selects.mobile.Photo
 import app.selects.mobile.TripCull
@@ -242,7 +243,7 @@ fun RejectedScreen(
             item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
                 Column(Modifier.padding(bottom = Space.xs)) {
                     LargeTitle("Weak ones", Modifier.bleed())
-                    PageHead("%,d photo%s".format(doomed.size, if (doomed.size == 1) "" else "s"), "going to the trash. Tap the circle to keep one.", Modifier.bleed())
+                    PageHead(count(doomed.size, "photo"), "going to the trash. Tap the circle to keep one.", Modifier.bleed())
                 }
             }
             itemsIndexed(rejected, key = { _, v -> v.photo.id }) { i, v ->
