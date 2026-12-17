@@ -2,7 +2,7 @@ package app.selects.mobile.ui
 
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
-import app.selects.mobile.count
+import app.selects.mobile.util.count
 import app.selects.mobile.ui.design.head
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +43,7 @@ import app.selects.mobile.Photo
 import app.selects.mobile.UiState
 import app.selects.mobile.Verdict
 import app.selects.mobile.Video
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize

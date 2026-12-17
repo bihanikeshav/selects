@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.work
 
 import android.content.Context
 import android.content.Intent
@@ -26,6 +26,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
+import app.selects.mobile.AnalysisWorker
+import app.selects.mobile.GalleryScanWorker
+import app.selects.mobile.LookWorker
+import app.selects.mobile.PhotoShrinkWorker
+import app.selects.mobile.RawConvertWorker
+import app.selects.mobile.TextWorker
+import app.selects.mobile.VideoShrinkWorker
 
 /** The work in the background: what runs now, what waits and for what, and when each last did something. */
 object Jobs {

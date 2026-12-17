@@ -10,8 +10,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.Heat
-import app.selects.mobile.Jobs
+import app.selects.mobile.work.Heat
+import app.selects.mobile.work.Jobs
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ListRow
 import app.selects.mobile.ui.design.PushedPage

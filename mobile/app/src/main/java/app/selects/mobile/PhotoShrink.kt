@@ -24,6 +24,11 @@ import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.selects.mobile.work.JobLog
+import app.selects.mobile.work.Work
+import app.selects.mobile.work.begin
+import app.selects.mobile.work.report
+import app.selects.mobile.work.restReporting
 
 /**
  * Keeping every take of a burst in less space: each photo is saved again as HEIC, at its full

@@ -25,7 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
-import app.selects.mobile.count
+import app.selects.mobile.util.count
 import app.selects.mobile.Cleanup
 import app.selects.mobile.CleanupGroup
 import app.selects.mobile.Photo
@@ -35,7 +35,7 @@ import app.selects.mobile.StackWalk
 import app.selects.mobile.StoryBudget
 import app.selects.mobile.TakeStack
 import app.selects.mobile.TakeStacks
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.CountingActionBar

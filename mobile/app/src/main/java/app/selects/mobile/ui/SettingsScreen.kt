@@ -32,7 +32,7 @@ import app.selects.mobile.AppSettings
 import app.selects.mobile.HomeTown
 import app.selects.mobile.OfflinePlaces
 import app.selects.mobile.UiState
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.Updates
 import app.selects.mobile.ml.ModelRow
 import app.selects.mobile.ml.ModelStatus
@@ -217,7 +217,7 @@ fun SettingsScreen(
                     Toggle("Only work while charging", null, charging) {
                         charging = it
                         AppSettings.setChargingOnly(context, it)
-                        app.selects.mobile.Work.matchCharging(context)
+                        app.selects.mobile.work.Work.matchCharging(context)
                     }
                     ListRow("Background work", trailing = { working?.let { RowValue(it) }; RowChevron() }, onClick = openJobs)
                 }

@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.selects.mobile.util.count
+import app.selects.mobile.util.formatBytes
 
 /**
  * Free up space: big videos, RAW files, smaller copies and the trash, and the background work that

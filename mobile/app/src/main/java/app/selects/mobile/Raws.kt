@@ -20,6 +20,10 @@ import java.io.File
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.selects.mobile.work.JobLog
+import app.selects.mobile.work.Work
+import app.selects.mobile.work.begin
+import app.selects.mobile.work.report
 
 /**
  * RAW (DNG) files, which are 3-6 times the size of a JPEG of the same shot. Two piles: RAW files

@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import app.selects.mobile.work.Gentle
 
 /**
  * A small picture of a photo. Android's own copies are quick to load, but for files from cameras it

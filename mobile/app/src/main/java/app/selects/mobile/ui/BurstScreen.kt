@@ -50,7 +50,7 @@ import app.selects.mobile.Photo
 import app.selects.mobile.Stack
 import app.selects.mobile.StackWalk
 import app.selects.mobile.TakeStack
-import app.selects.mobile.formatBytes
+import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
 import app.selects.mobile.ui.design.EmptyState

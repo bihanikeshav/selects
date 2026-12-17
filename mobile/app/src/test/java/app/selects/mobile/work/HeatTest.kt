@@ -1,9 +1,9 @@
-package app.selects.mobile
+package app.selects.mobile.work
 
 import androidx.test.core.app.ApplicationProvider
-import app.selects.mobile.Heat.Level.COOL
-import app.selects.mobile.Heat.Level.HOT
-import app.selects.mobile.Heat.Level.WARM
+import app.selects.mobile.work.Heat.Level.COOL
+import app.selects.mobile.work.Heat.Level.HOT
+import app.selects.mobile.work.Heat.Level.WARM
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
