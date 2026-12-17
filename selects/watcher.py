@@ -219,6 +219,8 @@ class LibraryWatcher:
         self.interval = interval or settings.interval or DEFAULT_INTERVAL_SECONDS
         self._debouncer = Debouncer()
         self._stop_event = threading.Event()
+        # Set to cut the current wait short (stop, or a new interval).
+        self._wake = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
 
@@ -248,9 +250,19 @@ class LibraryWatcher:
             self._thread = threading.Thread(target=self._loop, daemon=True)
             self._thread.start()
 
+    def set_interval(self, interval: int) -> None:
+        """Save a new poll interval and apply it now, not after the current wait."""
+        with self._lock:
+            self.interval = interval
+            settings = load_watch_settings(self.cfg)
+            settings.interval = interval
+            save_watch_settings(self.cfg, settings)
+        self._wake.set()
+
     def stop(self) -> None:
         with self._lock:
             self._stop_event.set()
+            self._wake.set()
             settings = load_watch_settings(self.cfg)
             settings.enabled = False
             save_watch_settings(self.cfg, settings)
@@ -270,12 +282,17 @@ class LibraryWatcher:
     # ---- loop ----------------------------------------------------------- #
     def _loop(self) -> None:
         while not self._stop_event.is_set():
+            self._wake.clear()
             try:
                 self.poll_once()
             except Exception:
                 log.exception("watch poll failed")
-            if self._stop_event.wait(self.interval):
-                break
+            # Wait one interval. A new interval restarts the wait with the new
+            # value; stop ends it at once.
+            while self._wake.wait(self.interval):
+                if self._stop_event.is_set():
+                    return
+                self._wake.clear()
 
     def poll_once(self) -> int:
         """Run a single detection + debounce + (maybe) index cycle. Returns

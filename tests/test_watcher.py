@@ -226,3 +226,52 @@ def test_poll_once_lets_stop_reach_the_pipeline(tmp_path):
     cancel = mock_run.call_args.kwargs["should_cancel"]
     assert cancel is not None and cancel() is True
     assert mgr.ended == 1
+
+
+def test_new_interval_applies_now_and_is_saved(tmp_path):
+    import threading
+
+    from selects.watcher import load_watch_settings
+
+    cfg = _make_cfg(tmp_path)
+    from selects.db import init_db
+
+    init_db(cfg.db_path)
+    polls: list[int] = []
+    second = threading.Event()
+
+    def poll() -> int:
+        polls.append(1)
+        if len(polls) >= 2:
+            second.set()
+        return 0
+
+    w = LibraryWatcher(cfg, interval=3600)
+    w.poll_once = poll  # type: ignore[method-assign]
+    w.start()
+    try:
+        w.set_interval(1)
+        assert second.wait(timeout=5), "the hour-long wait was not cut short"
+        assert load_watch_settings(cfg).interval == 1
+    finally:
+        w.stop()
+    assert not w.is_running
+
+
+def test_interval_alone_is_saved_through_the_route(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from selects.server.library_manager import LibraryManager
+    from selects.server.watch_routes import register_watch_routes
+    from selects.watcher import load_watch_settings
+
+    folder = tmp_path / "lib"
+    folder.mkdir()
+    manager = LibraryManager(registry_path=tmp_path / "libraries.json")
+    manager.add_library("L", str(folder))
+    app = FastAPI()
+    register_watch_routes(app, manager, lambda _m: None)
+    r = TestClient(app).post("/api/watch", json={"interval": 900})
+    assert r.status_code == 200 and r.json()["interval"] == 900
+    assert load_watch_settings(manager.active_cfg).interval == 900

@@ -49,7 +49,7 @@ def register_watch_routes(
                 raise HTTPException(400, detail="interval must be an integer (seconds)")
             if interval < 5:
                 raise HTTPException(400, detail="interval must be >= 5 seconds")
-            watcher.interval = interval
+            watcher.set_interval(interval)
 
         enabled = payload.get("enabled")
         if enabled is True:
