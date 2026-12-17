@@ -222,6 +222,54 @@ object SmartGrouping {
 
         fun groups(photos: List<Photo>, owned: List<Pair<Double, Double>>): List<SmartGroup> {
             if (photos.isEmpty()) return emptyList()
+            val ordered = buildDays(photos)
+            homes = markHomes(ordered, owned)
+            ordered.filter { it.away }.forEach { day ->
+                day.country = day.center!!.let { countryOf(it.first, it.second) }
+            }
+            homeCountries =
+                homes.mapNotNull { countryOf(it.first, it.second) }.toSet().ifEmpty {
+                    // No home yet: the country with most photo days is still where trips start from.
+                    ordered.mapNotNull { it.country }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key?.let(::setOf).orEmpty()
+                }
+
+            val inTrip = mutableSetOf<LocalDate>()
+            val result = mutableListOf<SmartGroup>()
+            val placed = mutableListOf<Placed>()
+            chainTrips(ordered)
+                .filter { trip ->
+                    val count = trip.sumOf { it.photos.size }
+                    count >= MIN_TRIP_PHOTOS || (trip.count { it.photos.isNotEmpty() } >= 2 && count >= MIN_SEGMENT_PHOTOS)
+                }
+                .flatMap { chain -> split(chain).also(::settle) }
+                .forEach { segment ->
+                    val tripPhotos = segment.own ?: segment.days.flatMap { it.photos }
+                    inTrip.addAll(segment.days.map { it.date })
+                    val label = dateRange(tripPhotos.first().taken, tripPhotos.last().taken, zone)
+                    val trip =
+                        SmartGroup(
+                            "trip:${segment.days.first().date}:${segment.key}",
+                            GroupKind.TRIP,
+                            tripPhotos,
+                            label,
+                            label,
+                            segment.name,
+                            onTheWay = segment.way,
+                        )
+                    result.add(trip)
+                    placed.add(Placed(trip, segment.days.first().date, segment.days.last().date, segment.key, segment.country))
+                }
+            result.addAll(journeys(placed, ordered.filter { it.base }.map { it.date }.toSortedSet()))
+
+            val everyday = ordered.filter { it.date !in inTrip }
+            val inRun = mutableSetOf<LocalDate>()
+            result.addAll(runs(everyday, inRun))
+            result.addAll(months(everyday.filter { it.date !in inRun }.flatMap { it.photos }))
+            return result
+        }
+
+        /** Photos by calendar day, in order, each day with its median place. */
+        private fun buildDays(photos: List<Photo>): List<Day> {
             val days = linkedMapOf<LocalDate, Day>()
             photos.forEach { photo ->
                 val date = localDate(photo.taken, zone)
@@ -237,17 +285,11 @@ object SmartGrouping {
                             located.map { it.longitude!! }.sorted()[located.size / 2]
                 }
             }
-            homes = markHomes(ordered, owned)
-            ordered.filter { it.away }.forEach { day ->
-                day.country = day.center!!.let { countryOf(it.first, it.second) }
-            }
-            homeCountries =
-                homes.mapNotNull { countryOf(it.first, it.second) }.toSet().ifEmpty {
-                    // No home yet: the country with most photo days is still where trips start from.
-                    ordered.mapNotNull { it.country }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key?.let(::setOf).orEmpty()
-                }
+            return ordered
+        }
 
-            // Trips: away days, with at most a few quiet days between them and no home day.
+        /** Trips: away days, with at most a few quiet days between them and no home day. */
+        private fun chainTrips(ordered: List<Day>): List<List<Day>> {
             val chains = mutableListOf<MutableList<Day>>()
             var current = mutableListOf<Day>()
             var lastAway: Day? = null
@@ -279,38 +321,12 @@ object SmartGrouping {
                 }
             }
             closeTrip()
+            return chains
+        }
 
-            val inTrip = mutableSetOf<LocalDate>()
+        /** Busy runs of consecutive days with no location at all. Their days go in [inRun]. */
+        private fun runs(everyday: List<Day>, inRun: MutableSet<LocalDate>): List<SmartGroup> {
             val result = mutableListOf<SmartGroup>()
-            val placed = mutableListOf<Placed>()
-            chains
-                .filter { trip ->
-                    val count = trip.sumOf { it.photos.size }
-                    count >= MIN_TRIP_PHOTOS || (trip.count { it.photos.isNotEmpty() } >= 2 && count >= MIN_SEGMENT_PHOTOS)
-                }
-                .flatMap { chain -> split(chain).also(::settle) }
-                .forEach { segment ->
-                    val tripPhotos = segment.own ?: segment.days.flatMap { it.photos }
-                    inTrip.addAll(segment.days.map { it.date })
-                    val label = dateRange(tripPhotos.first().taken, tripPhotos.last().taken, zone)
-                    val trip =
-                        SmartGroup(
-                            "trip:${segment.days.first().date}:${segment.key}",
-                            GroupKind.TRIP,
-                            tripPhotos,
-                            label,
-                            label,
-                            segment.name,
-                            onTheWay = segment.way,
-                        )
-                    result.add(trip)
-                    placed.add(Placed(trip, segment.days.first().date, segment.days.last().date, segment.key, segment.country))
-                }
-            result.addAll(journeys(placed, ordered.filter { it.base }.map { it.date }.toSortedSet()))
-
-            // Busy runs of consecutive days with no location at all.
-            val everyday = ordered.filter { it.date !in inTrip }
-            val inRun = mutableSetOf<LocalDate>()
             var run = mutableListOf<Day>()
             fun closeRun() {
                 if (run.size >= RUN_DAYS && run.sumOf { it.photos.size } >= RUN_PHOTOS) {
@@ -329,13 +345,13 @@ object SmartGrouping {
                 }
             }
             closeRun()
+            return result
+        }
 
-            // Everything else is everyday life, by month. Sparse months gather per year.
-            val months =
-                everyday
-                    .filter { it.date !in inRun }
-                    .flatMap { it.photos }
-                    .groupBy { YearMonth.from(Instant.ofEpochMilli(it.taken).atZone(zone)) }
+        /** Everything else is everyday life, by month. Sparse months gather per year. */
+        private fun months(photos: List<Photo>): List<SmartGroup> {
+            val result = mutableListOf<SmartGroup>()
+            val months = photos.groupBy { YearMonth.from(Instant.ofEpochMilli(it.taken).atZone(zone)) }
             val sparse = mutableMapOf<Int, MutableList<Photo>>()
             months.forEach { (month, items) ->
                 if (items.size < SPARSE_MONTH) sparse.getOrPut(month.year) { mutableListOf() }.addAll(items)
