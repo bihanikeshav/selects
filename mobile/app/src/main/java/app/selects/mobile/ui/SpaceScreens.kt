@@ -100,7 +100,7 @@ import app.selects.mobile.ui.design.SheetButtons
 import app.selects.mobile.ui.design.SummaryActionBar
 import app.selects.mobile.ui.design.TileCheck
 import app.selects.mobile.ui.design.CheckTone
-import app.selects.mobile.TripSpan
+import app.selects.mobile.trips.TripSpan
 
 /** A video as the photo thumbnails see it (Android makes video thumbnails the same way). */
 internal fun Video.asPhoto() =

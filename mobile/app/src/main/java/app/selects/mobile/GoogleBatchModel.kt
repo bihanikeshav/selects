@@ -26,6 +26,7 @@ import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.cull.Verdict
 import app.selects.mobile.cleanup.Saved
+import app.selects.mobile.trips.GroupKind
 
 /** What the Google Photos page shows. */
 data class GoogleUi(

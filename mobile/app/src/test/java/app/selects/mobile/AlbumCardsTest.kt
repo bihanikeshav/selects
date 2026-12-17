@@ -6,6 +6,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.SmartGroup
 
 class AlbumCardsTest {
     private val utc = ZoneOffset.UTC

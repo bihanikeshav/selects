@@ -1,6 +1,9 @@
 package app.selects.mobile
 
 import app.selects.mobile.db.Photo
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.OfflinePlaces
+import app.selects.mobile.trips.SmartGroup
 
 /** Place names from the offline index, and the owner's home towns. */
 internal class PlacesHelper(core: LibraryCore) : LibraryPart(core) {

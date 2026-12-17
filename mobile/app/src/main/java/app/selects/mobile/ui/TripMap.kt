@@ -66,9 +66,9 @@ import androidx.compose.ui.unit.dp
 import app.selects.mobile.util.count
 import app.selects.mobile.Album
 import app.selects.mobile.db.Photo
-import app.selects.mobile.PlaceId
-import app.selects.mobile.Visited
-import app.selects.mobile.WorldMap
+import app.selects.mobile.trips.PlaceId
+import app.selects.mobile.trips.Visited
+import app.selects.mobile.trips.WorldMap
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize
 import app.selects.mobile.ui.design.Chip

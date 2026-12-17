@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.trips
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -7,6 +7,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.JobProgress
 import app.selects.mobile.db.Photo
+import app.selects.mobile.UiState
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

@@ -1,6 +1,6 @@
-package app.selects.mobile
+package app.selects.mobile.trips
 
-import app.selects.mobile.JourneyNaming.Stop
+import app.selects.mobile.trips.JourneyNaming.Stop
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

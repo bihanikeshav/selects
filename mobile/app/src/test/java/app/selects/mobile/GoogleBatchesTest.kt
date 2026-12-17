@@ -17,6 +17,8 @@ import app.selects.mobile.gallery.AlbumSources
 import app.selects.mobile.gallery.Folders
 import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Verdict
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.SmartGroup
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

@@ -12,9 +12,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import app.selects.mobile.ByTrip
-import app.selects.mobile.TripSection
-import app.selects.mobile.TripSpan
+import app.selects.mobile.trips.ByTrip
+import app.selects.mobile.trips.TripSection
+import app.selects.mobile.trips.TripSpan
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Chip
 import app.selects.mobile.ui.design.ChipRow

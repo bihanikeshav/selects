@@ -52,6 +52,11 @@ import app.selects.mobile.cull.TasteOutcome
 import app.selects.mobile.cull.TasteRound
 import app.selects.mobile.cull.Verdict
 import app.selects.mobile.cleanup.ClearedItem
+import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.trips.OfflinePlaces
+import app.selects.mobile.trips.SmartGroup
+import app.selects.mobile.trips.TripGlance
+import app.selects.mobile.trips.TripsCache
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
