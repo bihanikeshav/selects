@@ -84,42 +84,7 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
                 if (!foreground) foreground = begin(title, done, ids.size, Work.VIDEO_NOTIFICATION)
                 progress()
                 val out = File(applicationContext.cacheDir, "video-$id.mp4")
-                out.delete()
-                val clip = cuts?.takeIf { video.id == it.first }?.let { it.second to it.third }
-                val source = withContext(Dispatchers.IO) { VideoCheck.info(applicationContext, video.uri) }
-                val fps = source?.fps ?: 30f
-                // A cut keeps the full size, so it gets the original's own bitrate.
-                val bitrate = if (clip != null) maxOf(video.bitrate.toInt(), to.bitrateFor(fps)) else Videos.bitrate(video, to, fps)
-                var ended: String? = null
-                var ok = export(applicationContext, video, out, clip, to, bitrate)
-                // Only a copy that kept HDR, 10-bit, frame rate, length and sound replaces anything.
-                if (ok && clip == null) {
-                    val result = if (source != null) VideoCheck.check(source, out, to) else VideoCheck.Result(false, "unreadable original")
-                    if (!result.ok) {
-                        Log.w(TAG, "Kept ${video.name}: ${result.why}")
-                        ok = false
-                        ended = KEPT
-                    }
-                }
-                if (ok && out.length() > 0) {
-                    withContext(Dispatchers.IO) {
-                        VideoPlace.read(applicationContext, video.uri)?.let { place ->
-                            val carried = runCatching { RandomAccessFile(out, "rw").use { VideoPlace.put(it.channel, it.channel, place) } }.getOrDefault(false)
-                            if (!carried) Log.w(TAG, "${video.name}: the copy has no place")
-                        }
-                    }
-                    val name = if (cuts != null) video.name.substringBeforeLast('.') + " cut.mp4" else Videos.copyName(video.name, to)
-                    val copy = withContext(Dispatchers.IO) { publish(applicationContext, video, out, name, log::saving) }
-                    // A cut keeps only part of the video: recorded apart, so its original is never cleared with the shrunk ones.
-                    if (copy != null)
-                        Replacements.record(
-                            applicationContext, video.id, video.uri, copy, video.bytes - out.length(),
-                            if (clip != null) Replacements.CUT else Replacements.VIDEO,
-                            originalBytes = video.bytes, copyBytes = out.length(),
-                            fromMs = clip?.first ?: 0, toMs = clip?.second ?: 0, durationMs = video.durationMs,
-                        )
-                } else Log.w(TAG, "Could not shrink ${video.name}")
-                log.end(id, ended)
+                log.end(id, shrinkOne(video, out, cuts, to, log))
                 out.delete()
                 done++
                 progress()
@@ -130,6 +95,49 @@ class VideoShrinkWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
         log.close()
         return Result.success(workDataOf(KEPT to log.count(KEPT), FAILED to log.count(FAILED)))
+    }
+
+    /**
+     * Makes [video]'s copy in [out], checks it and saves it beside the original. Returns how it
+     * ended for the log: [KEPT] when the check kept the original, else null.
+     */
+    private suspend fun shrinkOne(video: Video, out: File, cuts: Triple<Long, Long, Long>?, to: ShrinkTo, log: JobLog): String? {
+        out.delete()
+        val clip = cuts?.takeIf { video.id == it.first }?.let { it.second to it.third }
+        val source = withContext(Dispatchers.IO) { VideoCheck.info(applicationContext, video.uri) }
+        val fps = source?.fps ?: 30f
+        // A cut keeps the full size, so it gets the original's own bitrate.
+        val bitrate = if (clip != null) maxOf(video.bitrate.toInt(), to.bitrateFor(fps)) else Videos.bitrate(video, to, fps)
+        var ended: String? = null
+        var ok = export(applicationContext, video, out, clip, to, bitrate)
+        // Only a copy that kept HDR, 10-bit, frame rate, length and sound replaces anything.
+        if (ok && clip == null) {
+            val result = if (source != null) VideoCheck.check(source, out, to) else VideoCheck.Result(false, "unreadable original")
+            if (!result.ok) {
+                Log.w(TAG, "Kept ${video.name}: ${result.why}")
+                ok = false
+                ended = KEPT
+            }
+        }
+        if (ok && out.length() > 0) {
+            withContext(Dispatchers.IO) {
+                VideoPlace.read(applicationContext, video.uri)?.let { place ->
+                    val carried = runCatching { RandomAccessFile(out, "rw").use { VideoPlace.put(it.channel, it.channel, place) } }.getOrDefault(false)
+                    if (!carried) Log.w(TAG, "${video.name}: the copy has no place")
+                }
+            }
+            val name = if (cuts != null) video.name.substringBeforeLast('.') + " cut.mp4" else Videos.copyName(video.name, to)
+            val copy = withContext(Dispatchers.IO) { publish(applicationContext, video, out, name, log::saving) }
+            // A cut keeps only part of the video: recorded apart, so its original is never cleared with the shrunk ones.
+            if (copy != null)
+                Replacements.record(
+                    applicationContext, video.id, video.uri, copy, video.bytes - out.length(),
+                    if (clip != null) Replacements.CUT else Replacements.VIDEO,
+                    originalBytes = video.bytes, copyBytes = out.length(),
+                    fromMs = clip?.first ?: 0, toMs = clip?.second ?: 0, durationMs = video.durationMs,
+                )
+        } else Log.w(TAG, "Could not shrink ${video.name}")
+        return ended
     }
 
     companion object {
