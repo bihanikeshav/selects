@@ -1,6 +1,6 @@
 package app.selects.mobile
 
-import java.time.Instant
+import app.selects.mobile.util.epochDay
 import java.time.ZoneId
 import java.util.PriorityQueue
 import kotlin.math.abs
@@ -518,7 +518,7 @@ internal object Selection {
     }
 
     fun day(p: Photo, zone: ZoneId): Long =
-        if (p.taken > 0) Instant.ofEpochMilli(p.taken).atZone(zone).toLocalDate().toEpochDay() else -1
+        if (p.taken > 0) epochDay(p.taken, zone) else -1
 
     // ---- Best of trip (section 4) -------------------------------------------------------------
 

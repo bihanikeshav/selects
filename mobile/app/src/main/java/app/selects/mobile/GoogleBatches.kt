@@ -1,5 +1,6 @@
 package app.selects.mobile
 
+import app.selects.mobile.util.localDate
 import android.content.Context
 import java.io.File
 import java.time.Instant
@@ -96,7 +97,7 @@ object GoogleBatches {
     fun waiting(batch: Batch, members: List<Photo>, trips: List<SmartGroup>, done: Set<YearMonth>, zone: ZoneId, today: LocalDate): Set<Long> {
         // A place or a year was asked for as a whole: nothing more of it is coming.
         if (batch.noWaiting || (batch.query != null && batch.month == null)) return emptySet()
-        fun day(p: Photo) = Instant.ofEpochMilli(p.taken).atZone(zone).toLocalDate()
+        fun day(p: Photo) = localDate(p.taken, zone)
         val dated = members.filter { it.taken > 0 }
         val fresh = dated.filter { it.uri !in batch.carried }
         if (fresh.isEmpty()) return emptySet()
