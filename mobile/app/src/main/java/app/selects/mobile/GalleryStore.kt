@@ -40,7 +40,12 @@ data class Photo(
     val burstId: String? = null,
     /** The Samsung camera marked this frame as its burst's best. */
     val burstBest: Boolean = false,
-)
+) {
+    companion object {
+        /** Oldest first; the same moment by id. */
+        val BY_TIME: Comparator<Photo> = compareBy<Photo> { it.taken }.thenBy { it.id }
+    }
+}
 
 data class MediaEntry(
     val uri: String,
@@ -56,7 +61,12 @@ data class MediaEntry(
     val relativePath: String = "",
     val burstId: String? = null,
     val burstBest: Boolean = false,
-)
+) {
+    companion object {
+        /** Oldest first; the same moment by id. */
+        val BY_TIME: Comparator<Photo> = compareBy<Photo> { it.taken }.thenBy { it.id }
+    }
+}
 
 data class JobProgress(
     val key: String,
@@ -243,7 +253,7 @@ class PhotoStore(context: Context) : Store(context, "selects.db", 7) {
     fun photosById(ids: Collection<Long>): List<Photo> =
         ids.distinct().chunked(900).flatMap { chunk ->
             query("WHERE present=1 AND id IN (${chunk.joinToString(",")})")
-        }.sortedWith(compareBy({ it.taken }, { it.id }))
+        }.sortedWith(Photo.BY_TIME)
 
     fun find(uri: String): Photo? = query("WHERE uri=?", arrayOf(uri)).firstOrNull()
 

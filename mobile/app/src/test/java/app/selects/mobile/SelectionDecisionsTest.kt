@@ -201,7 +201,7 @@ class SelectionDecisionsTest {
                     if (it.id % 3 == 0L) PhotoSignals(quality = nan, aesthetic = nan, aes = nan, comp = nan, taste = nan, tags = mapOf("landscape" to nan, "document" to nan))
                     else PhotoSignals(quality = 0.6f, aesthetic = 5f, taste = 0.1f * (it.id % 7), comp = 0.2f, tags = mapOf("landscape" to 0.8f))
             }
-        val model = Selection.model(photos.sortedWith(Culling.ORDER), signals)
+        val model = Selection.model(photos.sortedWith(Photo.BY_TIME), signals)
         assertTrue(model.g.all { it.isFinite() })
         assertTrue(model.k.all { it.isFinite() })
         val r = trip(photos.map { if (it.id == 4L) it.copy(detail = Double.NaN, clipped = Double.NaN) else it }, signals)

@@ -50,7 +50,7 @@ object TasteRounds {
     fun pick(tripKey: String, cull: TripCull, count: Int = SESSION, size: Int = SIZE, seen: Set<Long> = emptySet()): List<TasteRound> {
         val signals = cull.signals
         val siblings = cull.stacks.flatMap { st -> st.photos.filter { it.id != st.pick.id } }.mapTo(HashSet()) { it.id }
-        val sorted = cull.verdicts.map { it.photo }.distinctBy { it.id }.sortedWith(Culling.ORDER)
+        val sorted = cull.verdicts.map { it.photo }.distinctBy { it.id }.sortedWith(Photo.BY_TIME)
         val model = Selection.model(sorted, signals)
         val verdictOf = cull.verdicts.associateBy { it.photo.id }
         val bestIds = cull.best.map { it.photo.id }.toHashSet()

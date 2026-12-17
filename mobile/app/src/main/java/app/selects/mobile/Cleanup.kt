@@ -367,7 +367,7 @@ object Cleanup {
                         .thenBy { it.taken }
                         .thenBy { it.id }
                 ).first()
-            val others = joined.flatMap { listOf(it.keeper!!) + it.candidates }.distinctBy { it.id }.filter { it.id != keeper.id }.sortedWith(compareBy<Photo> { it.taken }.thenBy { it.id })
+            val others = joined.flatMap { listOf(it.keeper!!) + it.candidates }.distinctBy { it.id }.filter { it.id != keeper.id }.sortedWith(Photo.BY_TIME)
             out += CleanupGroup(SIMILAR, keeper, others, others.associate { it.id to retakeWhy(keeper, it) })
         }
         return out
@@ -387,7 +387,7 @@ object Cleanup {
                 .filter { it.source == "gallery" && it.status == "ready" && it.id !in copies && it.decision != "reject" && AlbumSources.camera(it) }
                 .groupBy { it.albumId }
                 .values
-                .flatMap { folder -> Selection.groups(folder.sortedWith(Culling.ORDER), signals).filter { it.size >= 2 } }
+                .flatMap { folder -> Selection.groups(folder.sortedWith(Photo.BY_TIME), signals).filter { it.size >= 2 } }
         val (sets, others) = groups.partition { it.kind == SIMILAR && it.keeper != null }
         val all = (sets.map { listOf(it.keeper!!) + it.candidates } + found).map { set -> set.map { if (it.id in protected) it.copy(decision = "keep") else it } }
         // Joined by the photos they share.
@@ -413,7 +413,7 @@ object Cleanup {
                             .thenBy { it.taken }
                             .thenBy { it.id }
                     ).first()
-                val rest = takes.filter { it.id != keeper.id && it.decision != "keep" }.sortedWith(Culling.ORDER)
+                val rest = takes.filter { it.id != keeper.id && it.decision != "keep" }.sortedWith(Photo.BY_TIME)
                 if (rest.isEmpty()) null else CleanupGroup(SIMILAR, keeper, rest, rest.associate { it.id to retakeWhy(keeper, it) })
             }
         // A photo in a set is judged there, next to its other takes, and not as a soft or dark one too.

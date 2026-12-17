@@ -52,7 +52,7 @@ object StoryAlternatives {
         val inStory = story.mapTo(HashSet()) { it.id } + current.id
         val others = story.filter { it.id != current.id }
         val judged = verdicts?.associateBy { it.photo.id }.orEmpty()
-        val sorted = photos.distinctBy { it.id }.sortedWith(Culling.ORDER)
+        val sorted = photos.distinctBy { it.id }.sortedWith(Photo.BY_TIME)
         fun stackOf(p: Photo): Set<Long>? = stacks.firstOrNull { s -> s.photos.any { it.id == p.id } }?.photos?.mapTo(HashSet()) { it.id }
         fun takesOf(p: Photo): Set<Long> {
             stackOf(p)?.let { return it }
@@ -145,6 +145,6 @@ object StoryAlternatives {
     fun sameDay(current: Photo, photos: List<Photo>, zone: ZoneId = ZoneId.systemDefault()): List<Photo> {
         if (current.taken <= 0) return listOf(current)
         val day = epochDay(current.taken, zone)
-        return photos.filter { it.taken > 0 && epochDay(it.taken, zone) == day }.sortedWith(Culling.ORDER)
+        return photos.filter { it.taken > 0 && epochDay(it.taken, zone) == day }.sortedWith(Photo.BY_TIME)
     }
 }

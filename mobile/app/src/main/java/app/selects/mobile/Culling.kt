@@ -198,12 +198,11 @@ object Culling {
     /** Cosine of SigLIP embeddings above which two photos are the same shot (Cleanup-style test). */
     internal const val SAME_SHOT_COSINE = 0.95
 
-    internal val ORDER: Comparator<Photo> = compareBy<Photo> { it.taken }.thenBy { it.id }
 
     private class Analysis(val sorted: List<Photo>, val model: Selection.Model, val stacks: List<Stack>)
 
     private fun analyse(photos: List<Photo>, signals: Map<Long, PhotoSignals>, taste: TasteBlend? = null): Analysis {
-        val sorted = photos.distinctBy { it.id }.sortedWith(ORDER)
+        val sorted = photos.distinctBy { it.id }.sortedWith(Photo.BY_TIME)
         val model = Selection.model(sorted, signals, taste)
         val stacks =
             Selection.groups(sorted, signals).filter { it.size >= 2 }.map { g ->
@@ -539,7 +538,7 @@ object Culling {
 
     /** Stacks (and singletons) in trip order: see [Selection.groups]. */
     internal fun bursts(sorted: List<Photo>, signals: Map<Long, PhotoSignals>): List<List<Photo>> =
-        Selection.groups(sorted.sortedWith(ORDER), signals)
+        Selection.groups(sorted.sortedWith(Photo.BY_TIME), signals)
 
     // ---- Technical failures -------------------------------------------------------------------
 

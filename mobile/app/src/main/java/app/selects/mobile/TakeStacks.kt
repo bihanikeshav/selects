@@ -40,7 +40,7 @@ object TakeStacks {
         }.filter { it.takes.size >= 2 }.sortedWith(compareBy<TakeStack> { it.best.taken }.thenBy { it.best.id })
 
     private fun set(g: CleanupGroup, keeper: Photo): TakeStack {
-        val others = g.candidates.filter { it.id != keeper.id }.sortedWith(Culling.ORDER)
+        val others = g.candidates.filter { it.id != keeper.id }.sortedWith(Photo.BY_TIME)
         return TakeStack("s" + keeper.id, listOf(keeper) + others, if (keeper.decision == "keep") setOf(keeper.id) else emptySet(), g.why)
     }
 
@@ -50,14 +50,14 @@ object TakeStacks {
         val stacks =
             anchored.groupBy { g.repeats.getValue(it.id).id }.map { (_, takes) ->
                 val anchor = g.repeats.getValue(takes.first().id)
-                TakeStack("r" + anchor.id, listOf(anchor) + takes.filter { it.id != anchor.id }.sortedWith(Culling.ORDER), setOf(anchor.id), g.why)
+                TakeStack("r" + anchor.id, listOf(anchor) + takes.filter { it.id != anchor.id }.sortedWith(Photo.BY_TIME), setOf(anchor.id), g.why)
             }
         return stacks + loose(g.copy(candidates = rest, repeats = emptyMap()))
     }
 
     /** No keeper known: the same shot taken again, stacked by culling's burst test, the likeliest keeper on top. */
     private fun loose(g: CleanupGroup): List<TakeStack> =
-        Selection.groups(g.candidates.sortedWith(Culling.ORDER), emptyMap()).filter { it.size >= 2 }.map { takes ->
+        Selection.groups(g.candidates.sortedWith(Photo.BY_TIME), emptyMap()).filter { it.size >= 2 }.map { takes ->
             val best =
                 takes.sortedWith(
                     compareByDescending<Photo> { it.burstBest }
