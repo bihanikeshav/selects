@@ -319,7 +319,9 @@ def test_route_download_and_conflict(monkeypatch):
         if msgs and msgs[-1].get("message") == "done":
             break
         threading.Event().wait(0.01)
-    assert msgs[-1] == {"stage": "models", "current": 3, "total": 3, "message": "done"}
+    assert msgs[-1] == {
+        "stage": "models", "current": 3, "total": 3, "message": "done", "final": "done",
+    }
 
     # Guard cleared -> a fresh download is accepted again.
     monkeypatch.setattr(
