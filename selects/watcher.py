@@ -97,22 +97,22 @@ def save_watch_settings(cfg: FolderConfig, settings: WatchSettings) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _existing_path_mtimes(cfg: FolderConfig) -> dict[str, float]:
-    """Return {path: mtime} for every row already present in photos/videos,
-    plus files that could not be read (they wait until the file changes)."""
+def _existing_path_mtimes(cfg: FolderConfig) -> dict[str, list[float]]:
+    """Return {path: [mtime, ...]} for every row already present in
+    photos/videos, plus files that could not be read (they wait until the file
+    changes). A path can carry both its row's mtime and a newer failure mtime."""
     from selects.db import init_db, session_scope
     from selects.db.models import Photo, Video
     from selects.indexer.orchestrator import load_failed_files
 
     Session = init_db(cfg.db_path)
-    out: dict[str, float] = {
-        path: mtime for path, (_size, mtime) in load_failed_files(cfg).items()
+    out: dict[str, list[float]] = {
+        path: [mtime] for path, (_size, mtime) in load_failed_files(cfg).items()
     }
     with session_scope(Session) as s:
-        for path, mtime in s.execute(select(Photo.path, Photo.mtime)).all():
-            out[path] = mtime or 0.0
-        for path, mtime in s.execute(select(Video.path, Video.mtime)).all():
-            out[path] = mtime or 0.0
+        for model in (Photo, Video):
+            for path, mtime in s.execute(select(model.path, model.mtime)).all():
+                out.setdefault(path, []).append(mtime or 0.0)
     return out
 
 
@@ -127,7 +127,7 @@ def detect_candidates(cfg: FolderConfig) -> list[Path]:
         except OSError:
             continue
         known = existing.get(str(path))
-        if known is None or abs(known - mtime) > 1e-6:
+        if known is None or all(abs(k - mtime) > 1e-6 for k in known):
             candidates.append(path)
     return candidates
 
@@ -283,6 +283,10 @@ class LibraryWatcher:
     def _loop(self) -> None:
         while not self._stop_event.is_set():
             self._wake.clear()
+            # stop() may have set both events between the check above and
+            # clear(); look again so its wake is not lost.
+            if self._stop_event.is_set():
+                return
             try:
                 self.poll_once()
             except Exception:
@@ -300,15 +304,14 @@ class LibraryWatcher:
         candidates = detect_candidates(self.cfg)
         stable = self._debouncer.poll(candidates)
 
-        settings = load_watch_settings(self.cfg)
-        settings.last_run = datetime.now(timezone.utc).isoformat()
+        last_run = datetime.now(timezone.utc).isoformat()
 
         added = 0
         if stable:
             mgr = self.manager
             if mgr is not None and not mgr.begin_indexing():
                 log.info("watch: skip poll, indexing already running")
-                save_watch_settings(self.cfg, settings)
+                self._save_poll_result(last_run, None)
                 return 0
             try:
                 added = run_incremental_index(
@@ -317,7 +320,6 @@ class LibraryWatcher:
                     self.publish,
                     should_cancel=getattr(mgr, "should_cancel", None),
                 )
-                settings.new_files_found = added
                 if added and self.publish:
                     self.publish(
                         {
@@ -330,8 +332,18 @@ class LibraryWatcher:
             finally:
                 if mgr is not None:
                     mgr.end_indexing()
-        save_watch_settings(self.cfg, settings)
+        self._save_poll_result(last_run, added if stable else None)
         return added
+
+    def _save_poll_result(self, last_run: str, new_files_found: Optional[int]) -> None:
+        """Save this poll's result over the latest settings, so an interval or
+        enabled flag saved while the poll ran is kept."""
+        with self._lock:
+            settings = load_watch_settings(self.cfg)
+            settings.last_run = last_run
+            if new_files_found is not None:
+                settings.new_files_found = new_files_found
+            save_watch_settings(self.cfg, settings)
 
 
 # --------------------------------------------------------------------------- #
