@@ -10,6 +10,8 @@ import app.selects.mobile.faces.Person as FacePerson
 import app.selects.mobile.ui.*
 import kotlinx.coroutines.launch
 import app.selects.mobile.db.Photo
+import app.selects.mobile.media.PhotoShrink
+import app.selects.mobile.cull.Pile
 
 /** A trip or album, and the screens opened from it: review, bursts, story, taste, friends. */
 @Composable

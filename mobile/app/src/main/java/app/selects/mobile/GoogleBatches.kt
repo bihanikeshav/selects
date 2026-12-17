@@ -15,6 +15,8 @@ import org.json.JSONObject
 import app.selects.mobile.db.MediaEntry
 import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.Folders
+import app.selects.mobile.cull.Pile
+import app.selects.mobile.cull.Verdict
 
 /**
  * Google Photos, sorted a batch at a time. The owner downloads photos in Google Photos itself (the

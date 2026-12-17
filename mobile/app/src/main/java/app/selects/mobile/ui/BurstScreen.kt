@@ -47,9 +47,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.selects.mobile.Album
 import app.selects.mobile.db.Photo
-import app.selects.mobile.Stack
-import app.selects.mobile.StackWalk
-import app.selects.mobile.TakeStack
+import app.selects.mobile.cull.Stack
+import app.selects.mobile.cull.StackWalk
+import app.selects.mobile.cull.TakeStack
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.ui.design.Badge
 import app.selects.mobile.ui.design.BadgeTone
@@ -85,7 +85,7 @@ fun BurstScreen(
     back: () -> Unit,
     keepOnly: (keep: Photo, others: List<Photo>) -> Unit,
     keepAll: (List<Photo>) -> Unit,
-    signals: Map<Long, app.selects.mobile.PhotoSignals> = emptyMap(),
+    signals: Map<Long, app.selects.mobile.cull.PhotoSignals> = emptyMap(),
     /** Saves these again in less space; null where the phone cannot. */
     shrink: ((List<Photo>) -> Unit)? = null,
 ) {
@@ -100,7 +100,7 @@ fun BurstScreen(
     val current = stack.photos[shown.coerceIn(0, stack.photos.lastIndex)]
     var keeping by remember(index) { mutableStateOf(false) }
     // The one on screen stays as it is. Keeping them all overrules an earlier reject.
-    val smaller = if (shrink == null) emptyList() else app.selects.mobile.PhotoShrink.worthwhile(stack.photos.filter { it.id != current.id }.map { it.copy(decision = "keep") })
+    val smaller = if (shrink == null) emptyList() else app.selects.mobile.media.PhotoShrink.worthwhile(stack.photos.filter { it.id != current.id }.map { it.copy(decision = "keep") })
     fun keepThemAll() {
         keeping = false
         keepAll(stack.photos)
@@ -155,7 +155,7 @@ fun BurstScreen(
 }
 
 @Composable
-private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.PhotoSignals>, onShow: (Int) -> Unit) {
+private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.cull.PhotoSignals>, onShow: (Int) -> Unit) {
     val photos = stack.photos
     val pager = rememberPagerState(initialPage = photos.indexOf(stack.pick).coerceAtLeast(0)) { photos.size }
     val scope = rememberCoroutineScope()
@@ -190,8 +190,8 @@ private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.Phot
                 Icon(mark.first, contentDescription = null, tint = Selects.colors.link, modifier = Modifier.size(20.dp))
                 Text(mark.second, style = Selects.type.labelLarge, color = Selects.colors.link, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = Space.xxs, end = Space.xs))
             }
-            val eyes = app.selects.mobile.PeoplePicks.eyes(signals[current.id])
-            val group = if (eyes.faces >= app.selects.mobile.PeoplePicks.GROUP) "%d of %d with eyes open".format(eyes.open, eyes.faces) else null
+            val eyes = app.selects.mobile.cull.PeoplePicks.eyes(signals[current.id])
+            val group = if (eyes.faces >= app.selects.mobile.cull.PeoplePicks.GROUP) "%d of %d with eyes open".format(eyes.open, eyes.faces) else null
             Text(
                 (listOfNotNull(group) + stack.why[current.id].orEmpty().filter { group == null || "eyes" !in it.lowercase() }).joinToString(", ").ifEmpty { "Take %,d of %,d".format(page + 1, photos.size) },
                 style = Selects.type.bodyMedium,
@@ -236,7 +236,7 @@ private fun BurstPicker(stack: Stack, signals: Map<Long, app.selects.mobile.Phot
 internal fun KeepAllSheet(count: Int, takes: List<Photo>, stays: String, dismiss: () -> Unit, full: () -> Unit, smaller: () -> Unit) {
     app.selects.mobile.ui.design.GlassSheet(onDismiss = dismiss, title = "Keep all %,d?".format(count)) {
         app.selects.mobile.ui.design.SheetText(
-            "%s at full quality. The other%s can be made smaller at the same resolution. Saves about %s.\n\n".format(stays, if (count == 2) "" else "s", formatBytes(app.selects.mobile.PhotoShrink.saving(takes))) +
+            "%s at full quality. The other%s can be made smaller at the same resolution. Saves about %s.\n\n".format(stays, if (count == 2) "" else "s", formatBytes(app.selects.mobile.media.PhotoShrink.saving(takes))) +
                 "HDR brightness and motion photo clips are not copied. The originals stay until you clear them."
         )
         app.selects.mobile.ui.design.SheetButtons("Full size", full, "Make smaller", onConfirm = smaller)

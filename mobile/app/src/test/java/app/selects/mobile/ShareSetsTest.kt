@@ -11,6 +11,10 @@ import app.selects.mobile.faces.Person
 import org.junit.Assert.*
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.cull.PhotoRole
+import app.selects.mobile.cull.PhotoSignals
+import app.selects.mobile.cull.Pile
+import app.selects.mobile.cull.Verdict
 
 class ShareSetsTest {
     private val places = listOf("Leh", "Nubra", "Pangong", "Hanle")

@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.selects.mobile.db.MediaEntry
 import app.selects.mobile.db.PhotoStore
-import app.selects.mobile.Quality
+import app.selects.mobile.media.Quality
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

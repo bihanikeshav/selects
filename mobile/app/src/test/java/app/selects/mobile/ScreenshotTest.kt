@@ -46,6 +46,18 @@ import app.selects.mobile.work.Jobs
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.PhotoStore
 import app.selects.mobile.gallery.FolderInfo
+import app.selects.mobile.look.LookNote
+import app.selects.mobile.cull.FaceSig
+import app.selects.mobile.cull.PhotoRole
+import app.selects.mobile.cull.PhotoSignals
+import app.selects.mobile.cull.Pile
+import app.selects.mobile.cull.Stack
+import app.selects.mobile.cull.TakeStacks
+import app.selects.mobile.cull.TasteChange
+import app.selects.mobile.cull.TasteOutcome
+import app.selects.mobile.cull.TasteRound
+import app.selects.mobile.cull.TripMoment
+import app.selects.mobile.cull.Verdict
 
 /**
  * Renders the main screens with real photos to PNG files, so the design can be checked without a

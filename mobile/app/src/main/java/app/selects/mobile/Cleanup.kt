@@ -5,6 +5,10 @@ import kotlin.math.abs
 import app.selects.mobile.db.Photo
 import app.selects.mobile.gallery.AlbumSource
 import app.selects.mobile.gallery.AlbumSources
+import app.selects.mobile.look.Look
+import app.selects.mobile.look.LookNotes
+import app.selects.mobile.cull.PhotoSignals
+import app.selects.mobile.cull.Selection
 
 data class VisualSignature(val hash: String, val colors: String, val aspect: Double)
 

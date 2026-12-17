@@ -67,9 +67,9 @@ import app.selects.mobile.FriendBundle
 import app.selects.mobile.InstaFrames
 import app.selects.mobile.PersonCard
 import app.selects.mobile.db.Photo
-import app.selects.mobile.PhotoRole
-import app.selects.mobile.PhotoSignals
-import app.selects.mobile.Selection
+import app.selects.mobile.cull.PhotoRole
+import app.selects.mobile.cull.PhotoSignals
+import app.selects.mobile.cull.Selection
 import app.selects.mobile.ShareSets
 import app.selects.mobile.StrayCard
 import app.selects.mobile.TripCull

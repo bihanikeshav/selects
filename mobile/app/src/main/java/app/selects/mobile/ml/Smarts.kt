@@ -2,7 +2,7 @@ package app.selects.mobile.ml
 
 import android.content.Context
 import app.selects.mobile.db.Photo
-import app.selects.mobile.PhotoSignals
+import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.db.PhotoStore
 import java.io.File
 
