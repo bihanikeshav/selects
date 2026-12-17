@@ -13,7 +13,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 from selects.db import _MIGRATIONS_DIR, _ENGINES, _ENGINES_LOCK, init_db
 from selects.db.models import Base
@@ -346,3 +346,19 @@ def test_fresh_db_has_same_fk_actions_as_migrated(tmp_path: Path) -> None:
 
     for table in ("swipes", "photo_edits", "moments", "photo_persons", "visits", "persons"):
         assert _fk_actions(fresh, table) == _fk_actions(migrated, table), table
+
+
+def test_older_app_opens_a_library_a_newer_app_upgraded(tmp_path: Path) -> None:
+    """A revision this app does not know (written by a newer app) must not stop
+    the library from opening; the old app keeps the old folder as a fallback."""
+    db = tmp_path / "selects.db"
+    init_db(db)
+    _forget_engine(db)
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE alembic_version SET version_num = 'ffffffffffff'")
+
+    Session = init_db(db)
+    with Session() as s:
+        assert s.execute(text("SELECT count(*) FROM photos")).scalar() == 0
+    assert _stamped_revision(db) == "ffffffffffff"
+    _forget_engine(db)

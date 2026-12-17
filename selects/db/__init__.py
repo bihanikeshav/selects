@@ -1,6 +1,7 @@
 """selects database session management."""
 from __future__ import annotations
 
+import logging
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -11,6 +12,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from selects.db.models import Base
+
+log = logging.getLogger(__name__)
 
 # Directory holding the packaged Alembic environment (env.py, versions/). Ships
 # inside the selects.db package so migrations are available wherever the
@@ -84,10 +87,42 @@ def _ensure_schema(engine: Engine) -> None:
         with engine.connect() as conn:
             command.upgrade(_alembic_config(conn), "head")
     else:
+        # Checked on its own connection: a read here would open a transaction
+        # that the upgrade then joins and never commits.
         with engine.connect() as conn:
-            command.upgrade(_alembic_config(conn), "head")
+            newer = _stamped_by_newer_app(
+                conn, ScriptDirectory.from_config(_alembic_config(conn))
+            )
+        if newer:
+            log.warning(
+                "Library database was upgraded by a newer Selects; opening it without changes"
+            )
+        else:
+            with engine.connect() as conn:
+                command.upgrade(_alembic_config(conn), "head")
 
     _ensure_transcript_fts(engine)
+
+
+def _stamped_by_newer_app(conn, script) -> bool:  # noqa: ANN001
+    """True when the database is at a revision this app does not know.
+
+    That happens when an older copy of the app opens a library a newer copy
+    upgraded (keeping the old folder as a fallback). Alembic would refuse to
+    start; skipping the upgrade lets the old app read it, which works while
+    newer migrations only add tables and columns (as the stage marks one does).
+    """
+    from alembic.runtime.migration import MigrationContext
+    from alembic.util import CommandError
+
+    heads = MigrationContext.configure(conn).get_current_heads()
+    for rev in heads:
+        try:
+            if script.get_revision(rev) is None:
+                return True
+        except CommandError:
+            return True
+    return False
 
 
 def _ensure_transcript_fts(engine: Engine) -> None:
