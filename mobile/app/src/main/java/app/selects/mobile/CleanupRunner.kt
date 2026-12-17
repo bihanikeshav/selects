@@ -12,6 +12,8 @@ import app.selects.mobile.util.count
 import app.selects.mobile.work.Work
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.TextStore
+import app.selects.mobile.gallery.AlbumSource
+import app.selects.mobile.gallery.AlbumSources
 
 /**
  * Clean up's piles: counted in the background whenever photos change, with the last count on

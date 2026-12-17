@@ -12,6 +12,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.*
 import app.selects.mobile.db.Photo
+import app.selects.mobile.gallery.AlbumSources
 
 /** What kind of evidence formed an album. The UI titles each kind differently. */
 enum class GroupKind {

@@ -25,6 +25,9 @@ import org.junit.runner.RunWith
 import app.selects.mobile.db.MediaEntry
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.PhotoStore
+import app.selects.mobile.gallery.GalleryDates
+import app.selects.mobile.gallery.GallerySave
+import app.selects.mobile.gallery.MediaAccess
 
 /**
  * What differs between Android versions, on a real one: reading the gallery, saving to it, the chip

@@ -11,6 +11,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.PhotoStore
+import app.selects.mobile.gallery.AlbumNaming
+import app.selects.mobile.gallery.BorrowedPlaces
 
 /**
  * Prints the albums the app would make for a real library, without a device.

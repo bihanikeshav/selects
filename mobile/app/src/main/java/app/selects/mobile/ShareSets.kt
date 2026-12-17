@@ -16,6 +16,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import app.selects.mobile.db.Photo
+import app.selects.mobile.gallery.GallerySave
 
 /** One person's photos from a trip, to send them: "Photos with Asha: 14". */
 data class FriendBundle(val personId: Long, val name: String, val card: PersonCard?, val photos: List<Photo>)

@@ -15,7 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import app.selects.mobile.FolderInfo
+import app.selects.mobile.gallery.FolderInfo
 import app.selects.mobile.ui.design.EmptyState
 import app.selects.mobile.ui.design.GlassScaffold
 import app.selects.mobile.ui.design.GlassTopBar

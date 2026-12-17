@@ -31,6 +31,8 @@ import app.selects.mobile.work.report
 import app.selects.mobile.work.restReporting
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.PhotoStore
+import app.selects.mobile.gallery.GalleryDates
+import app.selects.mobile.gallery.GallerySave
 
 /**
  * Keeping every take of a burst in less space: each photo is saved again as HEIC, at its full

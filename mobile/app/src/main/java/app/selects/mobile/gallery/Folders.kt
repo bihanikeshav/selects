@@ -1,9 +1,10 @@
-package app.selects.mobile
+package app.selects.mobile.gallery
 
 import android.content.Context
 import java.util.Locale
 import app.selects.mobile.db.MediaEntry
 import app.selects.mobile.db.Photo
+import app.selects.mobile.GoogleBatches
 
 data class FolderInfo(
     /** MediaStore bucket id. */

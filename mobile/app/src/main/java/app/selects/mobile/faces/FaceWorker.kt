@@ -13,11 +13,11 @@ import androidx.work.WorkerParameters
 import app.selects.mobile.work.begin
 import app.selects.mobile.work.report
 import app.selects.mobile.work.Throttle
-import app.selects.mobile.Folders
+import app.selects.mobile.gallery.Folders
 import app.selects.mobile.work.restReporting
-import app.selects.mobile.MediaAccess
+import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.db.PhotoStore
-import app.selects.mobile.SmallCopy
+import app.selects.mobile.gallery.SmallCopy
 import app.selects.mobile.work.Work
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext

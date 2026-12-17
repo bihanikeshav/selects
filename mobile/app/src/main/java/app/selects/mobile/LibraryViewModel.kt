@@ -41,6 +41,10 @@ import app.selects.mobile.work.Work
 import app.selects.mobile.db.JobProgress
 import app.selects.mobile.db.Photo
 import app.selects.mobile.db.PhotoStore
+import app.selects.mobile.gallery.AlbumNaming
+import app.selects.mobile.gallery.BorrowedPlaces
+import app.selects.mobile.gallery.Folders
+import app.selects.mobile.gallery.MediaAccess
 
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application

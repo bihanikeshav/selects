@@ -67,7 +67,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.selects.mobile.FrameFill
 import app.selects.mobile.InstaFormat
-import app.selects.mobile.MediaAccess
+import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.Reels
 import app.selects.mobile.Slide
 import app.selects.mobile.Video

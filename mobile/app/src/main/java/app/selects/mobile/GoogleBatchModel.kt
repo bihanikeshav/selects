@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.selects.mobile.util.formatBytes
 import app.selects.mobile.db.Photo
+import app.selects.mobile.gallery.MediaAccess
 
 /** What the Google Photos page shows. */
 data class GoogleUi(

@@ -3,6 +3,8 @@ package app.selects.mobile
 import app.selects.mobile.util.UnionFind
 import kotlin.math.abs
 import app.selects.mobile.db.Photo
+import app.selects.mobile.gallery.AlbumSource
+import app.selects.mobile.gallery.AlbumSources
 
 data class VisualSignature(val hash: String, val colors: String, val aspect: Double)
 

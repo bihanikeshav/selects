@@ -13,6 +13,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.MediaEntry
 import app.selects.mobile.db.Photo
+import app.selects.mobile.gallery.AlbumSources
+import app.selects.mobile.gallery.Folders
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

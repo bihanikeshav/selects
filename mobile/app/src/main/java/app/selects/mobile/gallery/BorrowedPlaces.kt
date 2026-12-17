@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.gallery
 
 import kotlin.math.abs
 import app.selects.mobile.db.Photo

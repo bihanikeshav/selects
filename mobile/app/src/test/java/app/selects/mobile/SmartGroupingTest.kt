@@ -7,6 +7,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.abs
 import app.selects.mobile.db.Photo
+import app.selects.mobile.gallery.AlbumNaming
 
 private val utc = ZoneOffset.UTC
 private const val HOUR = 3_600_000L

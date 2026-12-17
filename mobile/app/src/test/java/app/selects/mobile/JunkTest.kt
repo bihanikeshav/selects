@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
+import app.selects.mobile.gallery.Folders
 
 class JunkTest {
     private val whatsapp = "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/"
