@@ -244,6 +244,37 @@ def dml_path(path: str) -> str:
         return path
 
 
+# DirectML sessions whose run failed. Never released: see _ResilientSession.run.
+_DML_FAILED_SESSIONS: list = []
+
+
+def _dml_marker(path: str) -> Path:
+    return Path(path).with_name(Path(path).name + ".dml-failed")
+
+
+def _dml_stamp(path: str) -> str:
+    import onnxruntime as ort
+
+    st = Path(path).stat()
+    return f"{ort.__version__} {st.st_size} {int(st.st_mtime)}"
+
+
+def _dml_failed_before(path: str) -> bool:
+    """True if this model file failed on this onnxruntime's DirectML before."""
+    try:
+        return _dml_marker(path).read_text(encoding="utf-8").strip() == _dml_stamp(path)
+    except Exception:
+        return False
+
+
+def _note_dml_failure(path: str) -> None:
+    """Remember the failure; a new model file or onnxruntime tries the GPU again."""
+    try:
+        _dml_marker(path).write_text(_dml_stamp(path), encoding="utf-8")
+    except Exception as exc:
+        log.debug("could not note DirectML failure for %s: %s", Path(path).name, exc)
+
+
 class _ResilientSession:
     """ORT session that falls back to CPU when the GPU provider fails at runtime.
 
@@ -258,7 +289,9 @@ class _ResilientSession:
         self._path = path
         self._providers = providers
         self._sess = None       # active underlying InferenceSession
-        self._cpu_only = False
+        # A model that already failed on DirectML here starts on CPU: loading it on
+        # the GPU again would only fail again, and that session can never be freed.
+        self._cpu_only = "DmlExecutionProvider" in providers and _dml_failed_before(path)
         self._build_lock = threading.Lock()
         self._run_lock = threading.Lock()
 
@@ -317,6 +350,13 @@ class _ResilientSession:
                     self._providers, Path(self._path).name, type(exc).__name__,
                 )
                 self._cpu_only = True
+                failed = self._sess
+                if failed is not None and "DmlExecutionProvider" in failed.get_providers():
+                    # Freeing a DirectML session after a failed run corrupts the shared
+                    # device: the next DirectML run anywhere in the process then crashes
+                    # with an access violation. Keep it alive and note the failure.
+                    _DML_FAILED_SESSIONS.append(failed)
+                    _note_dml_failure(self._path)
                 self._sess = self._build(True)
                 return self._sess.run(output_names, input_feed, run_options)
 
