@@ -175,7 +175,7 @@ object Faces {
 
     fun hidden(context: Context): List<Person> = FaceStore(context).use { it.hiddenPeople() }
 
-    /** Pairs of people who are probably one person: (a, b, how alike). */
+    /** Photos with only people the owner marked strangers in them. See [FaceStore.strangerPhotos]. */
     fun strangerPhotos(context: Context): List<Long> = FaceStore(context).use { it.strangerPhotos() }
 
     fun setCover(context: Context, personId: Long, photoId: Long) = FaceStore(context).use { it.setCover(personId, photoId) }

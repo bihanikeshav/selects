@@ -1,7 +1,6 @@
 package app.selects.mobile.ml
 
 import java.io.File
-import java.io.InputStream
 import java.util.Locale
 import java.util.PriorityQueue
 
@@ -98,13 +97,6 @@ class SiglipTokenizer(json: String) {
         return out
     }
 
-    /** Raw SentencePiece ids (no lowercasing, eos or padding), for debugging and tests. */
-    fun encodeRaw(text: String): IntArray {
-        if (text.isEmpty()) return IntArray(0)
-        val buf = IntArray(text.length * 4 + 4)
-        val n = encodeIds(normalize(text), buf, buf.size)
-        return buf.copyOf(n)
-    }
 
     private fun normalize(text: String): String {
         var s = if (escapeWhitespace) text.replace(" ", whitespaceSymbol) else text
@@ -385,9 +377,6 @@ class SiglipTokenizer(json: String) {
         private const val NORMAL = 1
         private const val USER_DEFINED = 4
         private const val BYTE = 6
-
-        fun fromStream(input: InputStream): SiglipTokenizer =
-            SiglipTokenizer(input.readBytes().toString(Charsets.UTF_8))
 
         fun fromFile(file: File): SiglipTokenizer = SiglipTokenizer(file.readText(Charsets.UTF_8))
     }

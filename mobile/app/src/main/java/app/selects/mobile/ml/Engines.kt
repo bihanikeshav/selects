@@ -182,16 +182,6 @@ object Engines {
 }
 
 /**
- * Keeps the NPU, and the graphics chip on phones that use that, from taking the phone down (a Snapdragon 8 Gen 3 rebooted when every model compiled
- * for the HTP at once).
- *  - [gate]: one NPU session compile/open at a time across the whole app (speed test, workers,
- *    search). Runs on sessions that are already open are not held up.
- *  - A crash marker: before a compile, "npu_attempt:<id>" is committed synchronously, and cleared
- *    on success or a caught failure. A marker still there when the app next starts means the
- *    process (or the phone) died mid-compile: that model is marked NPU-unsafe and runs elsewhere
- *    until the owner re-enables it in Models & health. It cannot crash the phone twice in a row.
- */
-/**
  * Models loaded on the AI or graphics chip stay loaded while they are in use and for [IDLE_MS] after.
  * Closing the last one shuts the chip's session down, and the next pass started it up again within a
  * second: on a Snapdragon 8 Gen 3 the phone went down just after that, five times in a day. Users
@@ -242,9 +232,6 @@ internal object Kept {
         }
     }
 
-    @Synchronized
-    internal fun loaded(): Int = entries.size
-
     private class Handle(private val key: String, private val engine: Engine) : Engine {
         private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
         override val accelerator get() = engine.accelerator
@@ -263,6 +250,16 @@ internal object Kept {
 /** Threads a model on the CPU may use: two leave the phone room to stay quick while photos are read. */
 internal const val CPU_THREADS = 2
 
+/**
+ * Keeps the NPU, and the graphics chip on phones that use that, from taking the phone down (a Snapdragon 8 Gen 3 rebooted when every model compiled
+ * for the HTP at once).
+ *  - [gate]: one NPU session compile/open at a time across the whole app (speed test, workers,
+ *    search). Runs on sessions that are already open are not held up.
+ *  - A crash marker: before a compile, "npu_attempt:<id>" is committed synchronously, and cleared
+ *    on success or a caught failure. A marker still there when the app next starts means the
+ *    process (or the phone) died mid-compile: that model is marked NPU-unsafe and runs elsewhere
+ *    until the owner re-enables it in Models & health. It cannot crash the phone twice in a row.
+ */
 object NpuGuard {
     private const val PREFS = "npu_guard"
     private const val ATTEMPT = "npu_attempt:"

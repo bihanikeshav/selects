@@ -12,7 +12,6 @@ import app.selects.mobile.Folders
 import app.selects.mobile.Heat
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.Work
-import app.selects.mobile.tryForeground
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
@@ -22,7 +21,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 
 /**

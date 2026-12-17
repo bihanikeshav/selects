@@ -18,7 +18,6 @@ import app.selects.mobile.MediaAccess
 import app.selects.mobile.PhotoStore
 import app.selects.mobile.SmallCopy
 import app.selects.mobile.Work
-import app.selects.mobile.tryForeground
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max

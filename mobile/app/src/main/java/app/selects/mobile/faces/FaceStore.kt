@@ -1206,9 +1206,6 @@ class FaceStore(private val context: Context, name: String = DB_NAME) : app.sele
         /** Stands for everybody the owner knows, in what they said a face is not. */
         private const val NOBODY = 0L
 
-        /** The detector is less sure than this of nearly everything that is not a face. */
-        const val ASK_SCORE = 0.70f
-
         /** See [showing]. */
         private const val SHOWS = 0.30f
 

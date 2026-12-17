@@ -38,11 +38,6 @@ object TextSearch {
     private var index: PhotoIndex? = null
     private var indexKey: String? = null
 
-    /** True while the text model is open, so a new query is quick. */
-    @Volatile
-    var warm: Boolean = false
-        private set
-
     /** The installed text model and its file, or null when it is not downloaded. */
     fun installed(context: Context): Pair<ModelSpec, File>? {
         val store = ModelStore(context)
@@ -89,7 +84,6 @@ object TextSearch {
         runCatching { engine?.close() }
         engine = null
         tokenizer = null
-        warm = false
     }
 
     /** Every stored photo embedding, packed. Reloaded only when photos were read since. */
@@ -155,7 +149,6 @@ object TextSearch {
         val opened = Engines.open(context, spec, file)
         engine = opened
         tokenizer = tok
-        warm = true
         Log.i(TAG, "Text model on ${opened.accelerator} in %.0f ms".format((System.nanoTime() - started) / 1e6))
         // Nobody may be searching any more by the time it opened.
         synchronized(this) { if (users == 0) closeLater() }
