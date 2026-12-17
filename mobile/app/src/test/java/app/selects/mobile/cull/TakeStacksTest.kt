@@ -12,8 +12,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import app.selects.mobile.db.Photo
-import app.selects.mobile.Cleanup
-import app.selects.mobile.CleanupGroup
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.cleanup.CleanupGroup
 import app.selects.mobile.StoryBudget
 
 class TakeStacksTest {

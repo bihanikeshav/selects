@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cleanup
 
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals

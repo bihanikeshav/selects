@@ -16,6 +16,7 @@ import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Roles
 import app.selects.mobile.cull.Selection
 import app.selects.mobile.cull.Verdict
+import app.selects.mobile.cleanup.Cleanup
 
 /** What a story photo contributes. Without face signals only VIEW and MOMENT are used. */
 enum class Role { VIEW, PEOPLE, DETAIL, MOMENT }

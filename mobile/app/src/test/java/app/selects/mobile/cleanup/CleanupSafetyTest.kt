@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cleanup
 
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
@@ -9,6 +9,8 @@ import org.robolectric.annotation.Config
 import app.selects.mobile.db.Photo
 import app.selects.mobile.media.Raws
 import app.selects.mobile.cull.PhotoSignals
+import app.selects.mobile.Replacements
+import app.selects.mobile.StoryBudget
 
 /** The safety rules of Clean up: what is never suggested, what needs real evidence, what may go. */
 @RunWith(RobolectricTestRunner::class)

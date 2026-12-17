@@ -58,6 +58,10 @@ import app.selects.mobile.cull.TasteOutcome
 import app.selects.mobile.cull.TasteRound
 import app.selects.mobile.cull.TripMoment
 import app.selects.mobile.cull.Verdict
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.cleanup.CleanupGroup
+import app.selects.mobile.cleanup.ClearedItem
+import app.selects.mobile.cleanup.Saved
 
 /**
  * Renders the main screens with real photos to PNG files, so the design can be checked without a

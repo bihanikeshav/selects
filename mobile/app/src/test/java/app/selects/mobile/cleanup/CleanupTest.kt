@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cleanup
 
 import java.util.Random
 import org.junit.Assert.*

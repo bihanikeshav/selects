@@ -28,6 +28,8 @@ import app.selects.mobile.gallery.MediaAccess
 import app.selects.mobile.gallery.SmallCopy
 import app.selects.mobile.media.PhotoAnalysis
 import app.selects.mobile.media.Quality
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.cleanup.VisualSignature
 
 /**
  * Detail, exposure and similarity signals for cleanup and album covers.

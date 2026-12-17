@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.cleanup
 
 import app.selects.mobile.util.writeSwapped
 import android.content.Context

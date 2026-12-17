@@ -48,8 +48,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.util.count
-import app.selects.mobile.Cleanup
-import app.selects.mobile.CleanupGroup
+import app.selects.mobile.cleanup.Cleanup
+import app.selects.mobile.cleanup.CleanupGroup
 import app.selects.mobile.db.Photo
 import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.TripSpan
@@ -385,7 +385,7 @@ fun RegretCheck(
             modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.xs),
         )
         Text(
-            "%s · restore within %d days".format(formatBytes(going.sumOf { it.bytes }), app.selects.mobile.Cleared.TRASH_DAYS),
+            "%s · restore within %d days".format(formatBytes(going.sumOf { it.bytes }), app.selects.mobile.cleanup.Cleared.TRASH_DAYS),
             style = Selects.type.bodyMedium,
             color = scheme.onSurfaceVariant,
             maxLines = 1,
