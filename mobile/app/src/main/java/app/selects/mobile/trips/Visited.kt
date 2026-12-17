@@ -6,7 +6,7 @@ import kotlin.math.cosh
 import kotlin.math.floor
 import app.selects.mobile.util.count
 import app.selects.mobile.db.Photo
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 
 /** A country, or one of its states. [country] is its two-letter code, or its name where it has none. */
 data class PlaceId(val country: String, val state: String? = null) {

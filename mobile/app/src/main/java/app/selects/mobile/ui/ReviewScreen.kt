@@ -38,9 +38,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.util.count
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 import app.selects.mobile.db.Photo
-import app.selects.mobile.TripCull
+import app.selects.mobile.library.TripCull
 import app.selects.mobile.cull.Verdict
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize

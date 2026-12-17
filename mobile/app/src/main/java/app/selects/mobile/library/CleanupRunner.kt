@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.library
 
 import app.selects.mobile.ml.SmartsStore
 import androidx.work.WorkInfo
@@ -21,6 +21,7 @@ import app.selects.mobile.cleanup.CleanupCache
 import app.selects.mobile.cleanup.CleanupGroup
 import app.selects.mobile.cleanup.CleanupSpared
 import app.selects.mobile.google.GoogleBatches
+import app.selects.mobile.TextWorker
 
 /**
  * Clean up's piles: counted in the background whenever photos change, with the last count on

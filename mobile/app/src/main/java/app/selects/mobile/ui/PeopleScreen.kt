@@ -78,9 +78,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.PersonCard
+import app.selects.mobile.library.PersonCard
 import app.selects.mobile.db.Photo
-import app.selects.mobile.UiState
+import app.selects.mobile.library.UiState
 import app.selects.mobile.faces.Face
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.library
 
 import java.time.Instant
 import java.time.ZoneId

@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.library
 
 import app.selects.mobile.db.JobProgress
 import app.selects.mobile.db.Photo
@@ -19,6 +19,8 @@ import app.selects.mobile.trips.SmartGroup
 import app.selects.mobile.trips.TripGlance
 import app.selects.mobile.video.Replacements
 import app.selects.mobile.video.Video
+import app.selects.mobile.AppSettings
+import app.selects.mobile.HomeTown
 
 /** One album card: the grouping result plus how it reads on screen. */
 data class Album(

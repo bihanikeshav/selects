@@ -39,7 +39,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.util.DayMonthYear
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 import app.selects.mobile.db.Photo
 import app.selects.mobile.ui.design.Chip
 import app.selects.mobile.ui.design.ChipRow

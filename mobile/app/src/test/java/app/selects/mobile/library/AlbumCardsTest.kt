@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.library
 
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals

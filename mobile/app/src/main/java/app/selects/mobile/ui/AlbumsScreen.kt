@@ -55,11 +55,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.selects.mobile.util.count
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 import app.selects.mobile.AppSettings
 import app.selects.mobile.trips.GroupKind
 import app.selects.mobile.db.Photo
-import app.selects.mobile.UiState
+import app.selects.mobile.library.UiState
 import app.selects.mobile.trips.WorldMap
 import app.selects.mobile.ui.design.ButtonKind
 import app.selects.mobile.ui.design.ButtonSize

@@ -40,7 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.selects.mobile.PersonCard
+import app.selects.mobile.library.PersonCard
 import app.selects.mobile.db.Photo
 import app.selects.mobile.faces.Face
 import app.selects.mobile.ui.design.Badge

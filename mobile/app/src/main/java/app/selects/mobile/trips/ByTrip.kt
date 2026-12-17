@@ -3,7 +3,7 @@ package app.selects.mobile.trips
 import app.selects.mobile.util.localDate
 import java.time.ZoneId
 import kotlin.math.max
-import app.selects.mobile.Album
+import app.selects.mobile.library.Album
 
 /** A trip as the time it covers: from its first photo to its last. */
 data class TripSpan(val key: String, val title: String, val dates: String, val from: Long, val to: Long)
