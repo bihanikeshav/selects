@@ -45,6 +45,15 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
     private class Loaded(val spec: ModelSpec, val engine: Engine)
 
+    /** Accumulated nanoseconds of one run, for its log. */
+    private class SmartTimes {
+        var decodeNs = 0L
+        var siglipNs = 0L
+        var qualityNs = 0L
+        var aestheticNs = 0L
+        var wallNs = 0L
+    }
+
     override suspend fun doWork(): Result =
         withContext(Dispatchers.IO) {
             val context = applicationContext
@@ -101,18 +110,18 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     if (loaded.isEmpty()) return@withContext Result.success()
                     val needs = SmartNeeds(Smarts.QUALITY in loaded, Smarts.AESTHETIC in loaded, Smarts.SIGLIP_IMAGE in loaded)
                     val total = smarts.missingCount(folders, needs)
-                    val stats = LongArray(5) // decode, siglip, quality, aesthetic, wall (ns)
+                    val stats = SmartTimes()
                     val pass = Pass(photos, smarts, prompts, key, inferThread, decodeThreads, foreground, deadline, stats)
                     val started = System.nanoTime()
                     photos.progress(KEY, title, 0, total)
                     val done =
                         readAll(pass, KEY, title, total, folders, needs, loaded) { done ->
                             if ((done / BATCH) % 10 == 0) {
-                                stats[4] = System.nanoTime() - started
+                                stats.wallNs = System.nanoTime() - started
                                 logRun(context, loaded, loadMs, done, stats)
                             }
                         } ?: return@withContext Result.retry()
-                    stats[4] = System.nanoTime() - started
+                    stats.wallNs = System.nanoTime() - started
                     photos.progress(KEY, "Photos read", done, maxOf(total, done), "complete")
                     app.selects.mobile.faces.Faces.start(context)
                     // Then received images, with the image model alone. Kept under its own job key
@@ -180,7 +189,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val decodeThreads: kotlinx.coroutines.CoroutineDispatcher,
         val foreground: Boolean,
         val deadline: Long,
-        val stats: LongArray,
+        val stats: SmartTimes,
     ) {
         /** When progress was last shown, by either pass. */
         var lastUpdate = 0L
@@ -242,7 +251,7 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         inferThread: kotlinx.coroutines.CoroutineDispatcher,
         decodeThreads: kotlinx.coroutines.CoroutineDispatcher,
         gentle: Boolean,
-        stats: LongArray,
+        stats: SmartTimes,
     ): List<SmartRow> = coroutineScope {
         val specs = loaded.values.map { it.spec.input }.distinct()
         val ready = Channel<Prepared>(Channel.UNLIMITED)
@@ -263,21 +272,21 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             repeat(batch.size) {
                 val item = ready.receive()
                 try {
-                    stats[0] += item.decodeNs
+                    stats.decodeNs += item.decodeNs
                     val inputs = item.inputs
                     if (inputs == null) rows += SmartRow(item.photo.id, Smart(null, null, null, emptyMap()), null, failed = true)
                     else {
-                        fun score(id: String, slot: Int): FloatArray? {
+                        fun score(id: String, took: (Long) -> Unit): FloatArray? {
                             val model = loaded[id] ?: return null
                             val t = System.nanoTime()
                             return runCatching { model.engine.run(inputs.getValue(model.spec.input)) }
                                 .onFailure { Log.w(TAG, "$id failed on ${item.photo.id}: ${it.message}") }
                                 .getOrNull()
-                                .also { stats[slot] += System.nanoTime() - t }
+                                .also { took(System.nanoTime() - t) }
                         }
-                        val embedding = score(Smarts.SIGLIP_IMAGE, 1)?.let { SmartsStore.unit(it.copyOf()) }
-                        val quality = score(Smarts.QUALITY, 2)?.firstOrNull()?.takeIf { it.isFinite() }
-                        val aesthetic = score(Smarts.AESTHETIC, 3)?.firstOrNull()?.takeIf { it.isFinite() }
+                        val embedding = score(Smarts.SIGLIP_IMAGE) { stats.siglipNs += it }?.let { SmartsStore.unit(it.copyOf()) }
+                        val quality = score(Smarts.QUALITY) { stats.qualityNs += it }?.firstOrNull()?.takeIf { it.isFinite() }
+                        val aesthetic = score(Smarts.AESTHETIC) { stats.aestheticNs += it }?.firstOrNull()?.takeIf { it.isFinite() }
                         val tags = if (embedding != null && prompts != null) SmartTags.tags(embedding, prompts) else emptyMap()
                         rows += SmartRow(item.photo.id, Smart(quality, aesthetic, embedding, tags), tagsKey)
                     }
@@ -318,12 +327,12 @@ class SmartsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
-    private fun logRun(context: Context, loaded: Map<String, Loaded>, loadMs: Double, photos: Int, stats: LongArray) {
+    private fun logRun(context: Context, loaded: Map<String, Loaded>, loadMs: Double, photos: Int, stats: SmartTimes) {
         if (photos == 0) return
         fun ms(ns: Long) = ns / 1e6 / photos
         val line =
             "photos=$photos wall=%.1fms/photo decode=%.1fms(cpu, %d threads) siglip=%.1fms quality=%.1fms aesthetic=%.1fms load=%.0fms %s".format(
-                ms(stats[4]), ms(stats[0]), DECODERS, ms(stats[1]), ms(stats[2]), ms(stats[3]), loadMs,
+                ms(stats.wallNs), ms(stats.decodeNs), DECODERS, ms(stats.siglipNs), ms(stats.qualityNs), ms(stats.aestheticNs), loadMs,
                 loaded.values.joinToString(",") { "${it.spec.id}:${it.engine.accelerator}" },
             )
         Log.i(TAG, line)

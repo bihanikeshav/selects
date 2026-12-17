@@ -214,7 +214,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     }
                     if (!item.detail && !SmallCopy.sameShape(bitmap.width, bitmap.height, item.photo.aspect)) {
                         // This small copy is cut or has bars: a place in it is another place in the photo.
-                        pipeline.stats[4]++
+                        pipeline.stats.sharper++
                         load(item.photo, emptyList(), 1)
                         continue
                     }
@@ -236,7 +236,7 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                             rows += PhotoFaces(item.photo.id, item.photo.modified, emptyList(), failed = true)
                         }
                         faces == null -> {
-                            pipeline.stats[4]++
+                            pipeline.stats.sharper++
                             load(item.photo, thumbFaces, max(bitmap.width, bitmap.height))
                         }
                         else -> rows += PhotoFaces(item.photo.id, item.photo.modified, faces)
@@ -253,11 +253,11 @@ class FaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     private fun logRun(context: Context, photos: Int, wallNs: Long, decodeNs: Long, clusterMs: Double, pipeline: FacePipeline, store: FaceStore) {
         if (photos == 0) return
         val s = pipeline.stats
-        val faces = s[3].coerceAtLeast(1)
+        val faces = s.faces.coerceAtLeast(1)
         val line =
-            "photos=$photos faces=${s[3]} people=${store.people().size} sharper=${s[4]} wall=%.1fms/photo decode=%.1fms/photo(%d threads) detect=%.1fms/photo embed=%.2fms/face attrib=%.2fms/face cluster=%.0fms %s".format(
-                wallNs / 1e6 / photos, decodeNs / 1e6 / photos, DECODERS, s[0] / 1e6 / photos,
-                s[1] / 1e6 / faces, s[2] / 1e6 / faces, clusterMs, pipeline.describe(),
+            "photos=$photos faces=${s.faces} people=${store.people().size} sharper=${s.sharper} wall=%.1fms/photo decode=%.1fms/photo(%d threads) detect=%.1fms/photo embed=%.2fms/face attrib=%.2fms/face cluster=%.0fms %s".format(
+                wallNs / 1e6 / photos, decodeNs / 1e6 / photos, DECODERS, s.detectNs / 1e6 / photos,
+                s.embedNs / 1e6 / faces, s.attribNs / 1e6 / faces, clusterMs, pipeline.describe(),
             )
         Log.i(TAG, line)
         context.getSharedPreferences("faces", 0).edit().putString("last_run", line).putLong("last_run_at", System.currentTimeMillis()).apply()

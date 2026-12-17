@@ -21,8 +21,8 @@ class FacePipeline(
     val embed: Engine,
     val attrib: Engine?,
 ) : AutoCloseable {
-    /** Accumulated nanoseconds: detect (incl. input), embed, attrib; the face count; photos read again sharper. */
-    val stats = LongArray(5)
+    /** What this pipeline has done so far, for the run log. */
+    val stats = FaceTimes()
 
     /** Faces in one preview: detection, then identity and eyes for each face. */
     fun read(bitmap: Bitmap): List<NewFace> = withSoftware(bitmap) { faces(it, detect(it)) }
@@ -33,7 +33,7 @@ class FacePipeline(
             val t = System.nanoTime()
             val (input, scale) = FaceCrops.detectorInput(software, detectSize)
             val out = detect.run(input)
-            FaceGeometry.decode(out, detectSize / FaceGeometry.STRIDE, scale, DETECT_THRESHOLD).also { stats[0] += System.nanoTime() - t }
+            FaceGeometry.decode(out, detectSize / FaceGeometry.STRIDE, scale, DETECT_THRESHOLD).also { stats.detectNs += System.nanoTime() - t }
         }
 
     /**
@@ -64,14 +64,14 @@ class FacePipeline(
                     if (px >= EMBED_PX) {
                         val t = System.nanoTime()
                         embedding = FaceClustering.unit(embed.run(FaceCrops.aligned(software, d, 112)).copyOf())
-                        stats[1] += System.nanoTime() - t
+                        stats.embedNs += System.nanoTime() - t
                     }
                     if (px >= EYES_PX && attrib != null) {
                         val t = System.nanoTime()
                         attributes = attrib.run(FaceCrops.square(software, d, 128, ATTRIB_SCALE))
-                        stats[2] += System.nanoTime() - t
+                        stats.attribNs += System.nanoTime() - t
                     }
-                    stats[3]++
+                    stats.faces++
                     val left = d.left.coerceIn(0f, w)
                     val top = d.top.coerceIn(0f, h)
                     NewFace(
@@ -168,4 +168,13 @@ class FacePipeline(
             return FacePipeline(detect, size, embed, load(FaceModels.ATTRIB))
         }
     }
+}
+
+/** Accumulated nanoseconds of detection (with its input), identity and eyes; faces found; photos read again sharper. */
+class FaceTimes {
+    var detectNs = 0L
+    var embedNs = 0L
+    var attribNs = 0L
+    var faces = 0L
+    var sharper = 0L
 }

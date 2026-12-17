@@ -100,11 +100,11 @@ class FaceBenchmark {
             FaceWorker.cluster(store, refine = true)
             val clusterMs = (System.nanoTime() - tc) / 1e6
             val s = pipeline.stats
-            val faces = s[3].coerceAtLeast(1)
+            val faces = s.faces.coerceAtLeast(1)
             val n = rows.size.coerceAtLeast(1)
             report(
-                "photos=${rows.size} faces=${s[3]} sharper=$sharper decode=%.1f ms/photo (1 thread) pipeline=%.1f ms/photo detect=%.2f ms/photo embed=%.2f ms/face attrib=%.2f ms/face cluster=%.0f ms".format(
-                    decodeNs / 1e6 / n, inferNs / 1e6 / n, s[0] / 1e6 / n, s[1] / 1e6 / faces, s[2] / 1e6 / faces, clusterMs,
+                "photos=${rows.size} faces=${s.faces} sharper=$sharper decode=%.1f ms/photo (1 thread) pipeline=%.1f ms/photo detect=%.2f ms/photo embed=%.2f ms/face attrib=%.2f ms/face cluster=%.0f ms".format(
+                    decodeNs / 1e6 / n, inferNs / 1e6 / n, s.detectNs / 1e6 / n, s.embedNs / 1e6 / faces, s.attribNs / 1e6 / faces, clusterMs,
                 )
             )
             val people = store.people(all = true)
