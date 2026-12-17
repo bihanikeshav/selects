@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.story
 
 import app.selects.mobile.TripFixture.HOUR
 import app.selects.mobile.TripFixture.MIN
@@ -15,6 +15,8 @@ import app.selects.mobile.cull.PhotoRole
 import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Verdict
+import app.selects.mobile.PersonCard
+import app.selects.mobile.TripCull
 
 class ShareSetsTest {
     private val places = listOf("Leh", "Nubra", "Pangong", "Hanle")

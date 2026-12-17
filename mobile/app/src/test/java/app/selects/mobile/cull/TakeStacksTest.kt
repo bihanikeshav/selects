@@ -14,7 +14,7 @@ import org.junit.Test
 import app.selects.mobile.db.Photo
 import app.selects.mobile.cleanup.Cleanup
 import app.selects.mobile.cleanup.CleanupGroup
-import app.selects.mobile.StoryBudget
+import app.selects.mobile.story.StoryBudget
 
 class TakeStacksTest {
     private fun set(keeper: Photo, vararg others: Photo) = CleanupGroup(Cleanup.SIMILAR, keeper, others.toList(), others.associate { it.id to Cleanup.retakeWhy(keeper, it) })

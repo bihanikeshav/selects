@@ -9,6 +9,7 @@ import app.selects.mobile.trips.JourneyNaming
 import app.selects.mobile.trips.OfflinePlaces
 import app.selects.mobile.trips.SmartGroup
 import app.selects.mobile.trips.SmartGrouping
+import app.selects.mobile.story.StoryBudget
 
 /**
  * Groups [photos] into trips, journeys and months, named from the offline [index] (null before it

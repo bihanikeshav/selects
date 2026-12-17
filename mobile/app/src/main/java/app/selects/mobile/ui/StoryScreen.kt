@@ -65,23 +65,23 @@ import app.selects.mobile.Album
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import app.selects.mobile.FrameFill
-import app.selects.mobile.InstaFormat
+import app.selects.mobile.story.FrameFill
+import app.selects.mobile.story.InstaFormat
 import app.selects.mobile.gallery.MediaAccess
-import app.selects.mobile.Reels
-import app.selects.mobile.Slide
+import app.selects.mobile.story.Reels
+import app.selects.mobile.story.Slide
 import app.selects.mobile.Video
 import app.selects.mobile.VideoMoments
 import app.selects.mobile.Videos
 import app.selects.mobile.ui.design.SelectsSwitch
 import java.io.File
-import app.selects.mobile.InstaFrame
-import app.selects.mobile.InstaFrames
+import app.selects.mobile.story.InstaFrame
+import app.selects.mobile.story.InstaFrames
 import app.selects.mobile.db.Photo
-import app.selects.mobile.Role as PickRole
-import app.selects.mobile.StoryPick
-import app.selects.mobile.StoryPicker
-import app.selects.mobile.StoryAlternatives
+import app.selects.mobile.story.Role as PickRole
+import app.selects.mobile.story.StoryPick
+import app.selects.mobile.story.StoryPicker
+import app.selects.mobile.story.StoryAlternatives
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
@@ -250,7 +250,7 @@ fun StoryScreen(
         percent = 0
         scope.launch {
             val timing = Reels.timing(all, seconds * 1000L)
-            val uri = video(all, timing, InstaFormat.REEL, "${app.selects.mobile.ShareSets.folder(album.title)} reel")
+            val uri = video(all, timing, InstaFormat.REEL, "${app.selects.mobile.story.ShareSets.folder(album.title)} reel")
             exporting = false
             if (uri == null) Toast.makeText(context, "Could not make the Reel. Try again.", Toast.LENGTH_SHORT).show()
             else made = Video(ContentUris.parseId(uri), uri.toString(), "Reel", 0, timing.sum(), InstaFormat.REEL.width, InstaFormat.REEL.height, System.currentTimeMillis(), "", "")
@@ -295,7 +295,7 @@ fun StoryScreen(
             }
             context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Caption", caption))
             Toast.makeText(context, if (uris.size < wanted) "Saved ${uris.size} of $wanted. The rest could not be made." else "Saved to your gallery. Caption copied.", Toast.LENGTH_LONG).show()
-            app.selects.mobile.ShareSets.share(context, uris, if (all.all { it is Slide.Shot } && uris.size == all.size) "image/jpeg" else "*/*", null, "Post to", caption)
+            app.selects.mobile.story.ShareSets.share(context, uris, if (all.all { it is Slide.Shot } && uris.size == all.size) "image/jpeg" else "*/*", null, "Post to", caption)
         }
     }
 
@@ -592,7 +592,7 @@ fun StoryScreen(
     }
     made?.let { v ->
         VideoPlayer(v, dismiss = { made = null }) {
-            SelectsButton("Post it", { app.selects.mobile.ShareSets.shareVideo(context, Uri.parse(v.uri)) }, size = ButtonSize.S)
+            SelectsButton("Post it", { app.selects.mobile.story.ShareSets.shareVideo(context, Uri.parse(v.uri)) }, size = ButtonSize.S)
         }
     }
     editing?.let { photo ->

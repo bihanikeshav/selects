@@ -21,6 +21,7 @@ import app.selects.mobile.cleanup.Cleanup
 import app.selects.mobile.trips.GroupKind
 import app.selects.mobile.trips.OfflinePlaces
 import app.selects.mobile.trips.SmartGrouping
+import app.selects.mobile.story.StoryPicker
 
 /**
  * Prints how each real trip is culled and which photos its story picks, without a device.

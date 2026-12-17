@@ -35,6 +35,13 @@ import app.selects.mobile.cleanup.Cleared
 import app.selects.mobile.cleanup.ClearedLog
 import app.selects.mobile.trips.GroupKind
 import app.selects.mobile.trips.SmartGroup
+import app.selects.mobile.story.Flipbook
+import app.selects.mobile.story.FrameFill
+import app.selects.mobile.story.InstaFormat
+import app.selects.mobile.story.InstaFrame
+import app.selects.mobile.story.InstaFrames
+import app.selects.mobile.story.Reels
+import app.selects.mobile.story.Slide
 
 /**
  * What differs between Android versions, on a real one: reading the gallery, saving to it, the chip

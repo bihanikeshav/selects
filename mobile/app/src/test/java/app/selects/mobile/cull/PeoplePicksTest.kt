@@ -9,7 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.selects.mobile.db.Photo
-import app.selects.mobile.Flipbook
+import app.selects.mobile.story.Flipbook
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

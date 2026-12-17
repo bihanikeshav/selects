@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.story
 
 import app.selects.mobile.util.localDate
 import android.content.Context

@@ -13,6 +13,8 @@ import app.selects.mobile.db.Photo
 import app.selects.mobile.media.PhotoShrink
 import app.selects.mobile.cull.Pile
 import app.selects.mobile.trips.GroupKind
+import app.selects.mobile.story.ShareSets
+import app.selects.mobile.story.StoryBudget
 
 /** A trip or album, and the screens opened from it: review, bursts, story, taste, friends. */
 @Composable

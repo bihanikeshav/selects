@@ -560,7 +560,7 @@ fun PersonScreen(
                         Text(name, style = Selects.type.headlineMedium, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("%,d photos".format(photos.size), style = Selects.type.numeric(Selects.type.bodyMedium), color = scheme.onSurfaceVariant, maxLines = 1)
                         val alone = !isMe && only > 0
-                        val flips = photos.size >= app.selects.mobile.Flipbook.FEWEST && card.person.kind == null
+                        val flips = photos.size >= app.selects.mobile.story.Flipbook.FEWEST && card.person.kind == null
                         if (alone || flips)
                             FlowRow(Modifier.padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                                 if (flips) SelectsButton("Flipbook", openFlipbook, kind = ButtonKind.Secondary, size = ButtonSize.S)

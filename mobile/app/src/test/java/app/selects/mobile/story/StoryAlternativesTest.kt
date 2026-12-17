@@ -1,6 +1,6 @@
-package app.selects.mobile
+package app.selects.mobile.story
 
-import app.selects.mobile.StoryAlternatives.Tier
+import app.selects.mobile.story.StoryAlternatives.Tier
 import app.selects.mobile.TripFixture.DAY
 import app.selects.mobile.TripFixture.HOUR
 import app.selects.mobile.TripFixture.SEC
@@ -17,6 +17,7 @@ import app.selects.mobile.db.Photo
 import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Verdict
+import app.selects.mobile.TripFixture
 
 class StoryAlternativesTest {
     private val leh = "Leh"

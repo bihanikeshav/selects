@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.story
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -22,6 +22,8 @@ import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.Pile
 import app.selects.mobile.cull.Roles
 import app.selects.mobile.cull.Verdict
+import app.selects.mobile.PersonCard
+import app.selects.mobile.TripCull
 
 /** One person's photos from a trip, to send them: "Photos with Asha: 14". */
 data class FriendBundle(val personId: Long, val name: String, val card: PersonCard?, val photos: List<Photo>)

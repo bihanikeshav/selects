@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.story
 
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -10,6 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import app.selects.mobile.db.Photo
+import app.selects.mobile.Video
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

@@ -63,14 +63,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.selects.mobile.util.count
 import app.selects.mobile.Album
-import app.selects.mobile.FriendBundle
-import app.selects.mobile.InstaFrames
+import app.selects.mobile.story.FriendBundle
+import app.selects.mobile.story.InstaFrames
 import app.selects.mobile.PersonCard
 import app.selects.mobile.db.Photo
 import app.selects.mobile.cull.PhotoRole
 import app.selects.mobile.cull.PhotoSignals
 import app.selects.mobile.cull.Selection
-import app.selects.mobile.ShareSets
+import app.selects.mobile.story.ShareSets
 import app.selects.mobile.StrayCard
 import app.selects.mobile.TripCull
 import app.selects.mobile.ui.design.Badge
@@ -337,7 +337,7 @@ private fun SwapSheet(options: List<Photo>, close: () -> Unit, pick: (Photo) -> 
 /** A photo cropped 4:5 the way it will be posted (around its faces, else the middle, or whole when it is too wide). */
 @Composable
 fun Cropped45(photo: Photo, signals: PhotoSignals?, modifier: Modifier = Modifier, size: Int = 512) {
-    FramedPhoto(photo, app.selects.mobile.InstaFormat.FEED, { aspect -> ShareSets.frame(photo, signals, aspect) }, modifier, size)
+    FramedPhoto(photo, app.selects.mobile.story.InstaFormat.FEED, { aspect -> ShareSets.frame(photo, signals, aspect) }, modifier, size)
 }
 
 // ---- Friend bundles ---------------------------------------------------------------------------
