@@ -203,7 +203,8 @@ class ModelsViewModel(application: Application) : AndroidViewModel(application) 
             }
         testing -= id
         result
-            .onSuccess { store.saveSpeed(id, it) }
+            // A model still loaded from earlier reports no load time: the one measured when it loaded stays.
+            .onSuccess { r -> store.saveSpeed(id, if (r.loadMs > 0) r else r.copy(loadMs = store.speed(id)?.takeIf { it.accelerator == r.accelerator }?.loadMs ?: 0.0)) }
             .onFailure { error -> mutable.update { it.copy(message = "${spec.name}: ${error.message}") } }
         rebuild()
         health()

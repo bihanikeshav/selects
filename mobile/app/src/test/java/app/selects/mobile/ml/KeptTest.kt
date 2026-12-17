@@ -33,14 +33,17 @@ class KeptTest {
         first.close() // A second close changes nothing.
         // The next pass gets the same loaded model, not a new one.
         val second = Kept.take("detect-a")!!
+        // Nothing was loaded for it: no load time is claimed.
+        assertEquals(1.0, first.loadMs, 0.0)
+        assertEquals(0.0, second.loadMs, 0.0)
         second.run(floatArrayOf(1f))
         assertEquals(2, engine.runs)
         assertFalse(engine.closed)
         second.close()
         // Used again within the idle time: still loaded.
-        Kept.sweep(System.currentTimeMillis() + 1_000)
+        Kept.sweep(Kept.now() + 1_000)
         assertFalse(engine.closed)
-        Kept.sweep(System.currentTimeMillis() + Kept.IDLE_MS + 1_000)
+        Kept.sweep(Kept.now() + Kept.IDLE_MS + 1_000)
         assertTrue(engine.closed)
         assertNull(Kept.take("detect-a"))
     }
@@ -49,10 +52,10 @@ class KeptTest {
     fun aModelInUseIsNeverClosed() {
         val engine = Fake(Accelerator.NPU)
         val held = Kept.keep("embed-b", engine)
-        Kept.sweep(System.currentTimeMillis() + 10 * Kept.IDLE_MS)
+        Kept.sweep(Kept.now() + 10 * Kept.IDLE_MS)
         assertFalse(engine.closed)
         held.close()
-        Kept.sweep(System.currentTimeMillis() + Kept.IDLE_MS + 1_000)
+        Kept.sweep(Kept.now() + Kept.IDLE_MS + 1_000)
         assertTrue(engine.closed)
     }
 
