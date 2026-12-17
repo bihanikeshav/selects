@@ -126,7 +126,7 @@ fun CleanupScreen(
     openKind: (String, CleanupScope) -> Unit,
     openSpace: (String) -> Unit = {},
     askVideos: () -> Unit = {},
-    google: app.selects.mobile.GoogleUi? = null,
+    google: app.selects.mobile.google.GoogleUi? = null,
     openGoogle: () -> Unit = {},
 ) {
     var scope by rememberSaveable { mutableStateOf(CleanupScope.ALBUMS) }

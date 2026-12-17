@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.google
 
 import java.time.LocalDate
 import java.time.YearMonth
@@ -20,6 +20,7 @@ import app.selects.mobile.cull.Verdict
 import app.selects.mobile.trips.GroupKind
 import app.selects.mobile.trips.SmartGroup
 import app.selects.mobile.video.Video
+import app.selects.mobile.TripFixture
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

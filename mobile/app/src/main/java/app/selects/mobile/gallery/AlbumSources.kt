@@ -3,7 +3,7 @@ package app.selects.mobile.gallery
 import java.util.Locale
 import app.selects.mobile.db.MediaEntry
 import app.selects.mobile.db.Photo
-import app.selects.mobile.GoogleBatches
+import app.selects.mobile.google.GoogleBatches
 
 enum class AlbumSource(val label: String) {
     PERSONAL("Camera & personal folders"),

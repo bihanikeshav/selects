@@ -1,4 +1,4 @@
-package app.selects.mobile
+package app.selects.mobile.google
 
 import android.app.Application
 import android.content.ClipData
@@ -29,6 +29,7 @@ import app.selects.mobile.cleanup.Saved
 import app.selects.mobile.trips.GroupKind
 import app.selects.mobile.video.Video
 import app.selects.mobile.video.Videos
+import app.selects.mobile.UiState
 
 /** What the Google Photos page shows. */
 data class GoogleUi(

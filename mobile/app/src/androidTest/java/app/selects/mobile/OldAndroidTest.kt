@@ -47,6 +47,8 @@ import app.selects.mobile.video.ShrinkTo
 import app.selects.mobile.video.VideoCheck
 import app.selects.mobile.video.VideoPlace
 import app.selects.mobile.video.Videos
+import app.selects.mobile.google.GoogleBatchModel
+import app.selects.mobile.google.GoogleBatches
 
 /**
  * What differs between Android versions, on a real one: reading the gallery, saving to it, the chip

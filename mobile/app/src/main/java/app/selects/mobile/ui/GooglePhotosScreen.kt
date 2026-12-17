@@ -36,9 +36,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import app.selects.mobile.GoogleBatchModel
-import app.selects.mobile.GoogleBatches
-import app.selects.mobile.GoogleUi
+import app.selects.mobile.google.GoogleBatchModel
+import app.selects.mobile.google.GoogleBatches
+import app.selects.mobile.google.GoogleUi
 import app.selects.mobile.db.Photo
 import app.selects.mobile.UiState
 import app.selects.mobile.cull.Verdict
