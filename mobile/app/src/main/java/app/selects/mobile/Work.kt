@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -69,11 +70,7 @@ object Work {
                 SMARTS_WORK,
                 ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<app.selects.mobile.ml.SmartsWorker>()
-                    .setConstraints(
-                        androidx.work.Constraints.Builder()
-                            .setRequiresCharging(AppSettings.chargingOnly(context))
-                            .build()
-                    )
+                    .setConstraints(chargingConstraints(context))
                     .build(),
             )
     }
@@ -104,6 +101,10 @@ object Work {
             }
         }.start()
     }
+
+    /** On the charger only, when the owner asked for that. */
+    fun chargingConstraints(context: Context): Constraints =
+        Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()
 
     fun pause(context: Context) {
         WorkManager.getInstance(context).apply {

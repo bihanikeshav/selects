@@ -1,11 +1,9 @@
 package app.selects.mobile.faces
 
 import android.content.Context
-import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import app.selects.mobile.AppSettings
 import app.selects.mobile.Photo
 import app.selects.mobile.Work
 
@@ -76,7 +74,7 @@ object Faces {
                 WORK,
                 ExistingWorkPolicy.KEEP,
                 OneTimeWorkRequestBuilder<FaceWorker>()
-                    .setConstraints(charging(context))
+                    .setConstraints(Work.chargingConstraints(context))
                     .build(),
             )
     }
@@ -91,12 +89,9 @@ object Faces {
         WorkManager.getInstance(context)
             .beginUniqueWork(WORK, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<FaceWorker>().setInputData(androidx.work.workDataOf(FaceWorker.AGAIN to true)).build())
             // Then whatever was still to be read, as usual.
-            .then(OneTimeWorkRequestBuilder<FaceWorker>().setConstraints(charging(context)).build())
+            .then(OneTimeWorkRequestBuilder<FaceWorker>().setConstraints(Work.chargingConstraints(context)).build())
             .enqueue()
     }
-
-    /** On the charger only, when the owner asked for that. */
-    private fun charging(context: Context) = Constraints.Builder().setRequiresCharging(AppSettings.chargingOnly(context)).build()
 
     /** A face pass is reading photos now. The other heavy jobs wait for it, then it starts them. */
     @Suppress("UNUSED_PARAMETER")
