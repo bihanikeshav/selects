@@ -98,12 +98,16 @@ def save_watch_settings(cfg: FolderConfig, settings: WatchSettings) -> None:
 
 
 def _existing_path_mtimes(cfg: FolderConfig) -> dict[str, float]:
-    """Return {path: mtime} for every row already present in photos/videos."""
+    """Return {path: mtime} for every row already present in photos/videos,
+    plus files that could not be read (they wait until the file changes)."""
     from selects.db import init_db, session_scope
     from selects.db.models import Photo, Video
+    from selects.indexer.orchestrator import load_failed_files
 
     Session = init_db(cfg.db_path)
-    out: dict[str, float] = {}
+    out: dict[str, float] = {
+        path: mtime for path, (_size, mtime) in load_failed_files(cfg).items()
+    }
     with session_scope(Session) as s:
         for path, mtime in s.execute(select(Photo.path, Photo.mtime)).all():
             out[path] = mtime or 0.0

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Callable, Iterable, Optional
@@ -33,6 +34,41 @@ _VIDEO_ANALYSIS_ATTRS = (
     "siglip",
     "processed_at",
 )
+
+
+_FAILED_FILES = "index_failures.json"
+
+
+def _same_mtime(a: Optional[float], b: float) -> bool:
+    return a is not None and abs(a - b) <= 1e-6
+
+
+def load_failed_files(cfg: FolderConfig) -> dict[str, tuple[int, float]]:
+    """{path: (size, mtime)} of files that could not be read last time.
+
+    They are skipped until the file changes, so one broken file does not
+    start the whole pipeline again on every watch poll.
+    """
+    p = cfg.state_dir / _FAILED_FILES
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return {str(k): (int(v[0]), float(v[1])) for k, v in data.items()}
+    except (OSError, ValueError, TypeError, IndexError, AttributeError):
+        return {}
+
+
+def _save_failed_files(cfg: FolderConfig, failed: dict[str, tuple[int, float]]) -> None:
+    p = cfg.state_dir / _FAILED_FILES
+    try:
+        if not failed:
+            p.unlink(missing_ok=True)
+            return
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(json.dumps({k: list(v) for k, v in failed.items()}), encoding="utf-8")
+        tmp.replace(p)
+    except OSError as exc:
+        log.warning("Could not save the list of unreadable files: %s", exc)
 
 
 def index_folder(
@@ -83,13 +119,53 @@ def index_folder(
                 select(Video.path, Video.id, Video.sha256, Video.metadata_version)
             )
         }
+        # (model, id, mtime, size) per path: an unchanged size + mtime means
+        # the file was not touched, so it is not read again to hash it.
+        stat_by_path = {
+            path: (model, id_, mtime, size)
+            for model in (Photo, Video)
+            for path, id_, mtime, size in s.execute(
+                select(model.path, model.id, model.mtime, model.size_bytes)
+            )
+        }
+
+    failed_files = load_failed_files(cfg)
+    failed_before = dict(failed_files)
+    if paths is None:
+        on_disk = {str(p) for p, _ in files}
+        failed_files = {k: v for k, v in failed_files.items() if k in on_disk}
+    stat_updates: list[tuple[type, int, float, int]] = []
 
     for i, (path, kind) in enumerate(files, start=1):
         if on_progress:
             on_progress(i, total, str(path.name))
+        key = str(path)
+        fingerprint: Optional[tuple[int, float]] = None
         try:
-            sha = sha256_of(path)
-            key = str(path)
+            st = path.stat()
+            fingerprint = (st.st_size, st.st_mtime)
+            known_bad = failed_files.get(key)
+            if known_bad is not None and known_bad[0] == st.st_size and _same_mtime(
+                known_bad[1], st.st_mtime
+            ):
+                continue
+            known = stat_by_path.get(key)
+            existing_sha = (
+                (video_by_path if kind == FileKind.VIDEO else photo_by_path).get(key, (None, None))[1]
+            )
+            if (
+                known is not None
+                and existing_sha
+                and known[3] == st.st_size
+                and _same_mtime(known[2], st.st_mtime)
+            ):
+                sha = existing_sha
+            else:
+                sha = sha256_of(path)
+                if known is not None and sha == existing_sha:
+                    # Same content, new mtime (copied back, touched): save the
+                    # new mtime so the watcher stops seeing it as changed.
+                    stat_updates.append((known[0], known[1], st.st_mtime, st.st_size))
             if kind == FileKind.VIDEO:
                 existing = video_by_path.get(key)
                 if existing is not None and existing[1] == sha:
@@ -115,9 +191,21 @@ def index_folder(
                     photo_id or 0, sha, METADATA_VERSION,
                     f"thumbs/{sha}.jpg", f"previews/{sha}.jpg",
                 )
+            failed_files.pop(key, None)
         except Exception as exc:
             failed += 1
+            if fingerprint is not None:
+                failed_files[key] = fingerprint
             log.warning("Failed to ingest %s: %s", path, exc)
+
+    if stat_updates:
+        with session_scope(Session) as s:
+            for model, id_, mtime, size in stat_updates:
+                s.execute(
+                    update(model).where(model.id == id_).values(mtime=mtime, size_bytes=size)
+                )
+    if failed_files != failed_before:
+        _save_failed_files(cfg, failed_files)
 
     if failed:
         log.warning("%d file(s) could not be read during index", failed)
