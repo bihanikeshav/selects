@@ -76,14 +76,9 @@ jobs:
           pip uninstall -y onnxruntime
           pip install --force-reinstall --no-deps "onnxruntime-directml>=1.24"
           python -c "import onnxruntime as o; p = o.get_available_providers(); print(p); assert 'DmlExecutionProvider' in p"
-      - name: Fetch darktable for bundling (Windows)
-        if: runner.os == 'Windows'
-        # Silent-installs darktable into vendor/darktable (Inno Setup, no extra
-        # tooling); selects.spec bundles it so "Edit in darktable" works with no
-        # separate install. Non-fatal: a failure just means the released build
-        # falls back to a system darktable install.
-        continue-on-error: true
-        run: python packaging/fetch_darktable.py
+      # darktable is not bundled: selects.spec only includes it with
+      # SELECTS_BUNDLE_DARKTABLE=1, and "Edit in darktable" uses a system
+      # install. packaging/fetch_darktable.py is for local opt-in builds.
       - name: Build bundle (with ML stack)
         run: python packaging/build.py --ml
       - name: Smoke test packaged indexing and re-indexing
