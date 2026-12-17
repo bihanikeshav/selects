@@ -13,6 +13,12 @@ new cluster is matched to the old Person most of its known faces belonged to;
 that Person's id, name and hidden flag carry over, and every cluster it owned
 joins it (so a merge made by hand stays merged). A named or hidden Person whose
 faces are all gone falls back to the nearest new centroid (cosine >= 0.65).
+If nothing matches, it is kept with no photos (name, hidden flag and centroid)
+so a later run can match it again.
+
+The old Persons are read inside the transaction that rewrites them, after
+taking SQLite's write lock, so a rename, hide or merge saved while faces were
+clustering is not overwritten.
 """
 from __future__ import annotations
 
@@ -21,6 +27,7 @@ from collections import Counter, defaultdict
 from typing import Callable
 
 import numpy as np
+from sqlalchemy import text
 
 from selects.config import FolderConfig
 from selects.db import init_db, session_scope
@@ -50,17 +57,6 @@ def run_person_stage(
             FaceEmbedding.embedding,
             FaceEmbedding.confidence,
         ).all()
-        old_persons = {
-            pid: {"label": label, "hidden": bool(hidden), "centroid": centroid}
-            for pid, label, hidden, centroid in s.query(
-                Person.id, Person.label, Person.hidden, Person.centroid
-            ).all()
-        }
-        old_owner: dict[int, int] = {}
-        for face_id, person_id in s.query(
-            PhotoPerson.face_embedding_id, PhotoPerson.person_id
-        ).all():
-            old_owner.setdefault(face_id, person_id)
 
     if not rows:
         log.info("no face embeddings to cluster")
@@ -117,27 +113,42 @@ def run_person_stage(
     for i, lbl in enumerate(final_labels):
         person_to_face_indices[int(lbl)].append(i)
 
-    groups = _carry_over(
-        person_to_face_indices, face_ids, embeddings, old_persons, old_owner
-    )
-    kept = []
-    for old_id, indices in groups:
-        photos = {photo_ids[i] for i in indices}
-        old = old_persons.get(old_id) if old_id is not None else None
-        user_set = old is not None and (old["label"] or old["hidden"])
-        if len(photos) >= MIN_OCCURRENCES or user_set:
-            kept.append((old_id, indices, photos))
-    # Carried-over Persons keep their ids, so insert them first; new ones follow
-    # by size, as before.
-    kept.sort(key=lambda g: (g[0] is None, -len(g[2])))
-
     if on_progress:
-        on_progress(2, 3, f"writing {len(kept)} persons")
+        on_progress(2, 3, "writing persons")
 
     with session_scope(Session) as s:
+        # Take the write lock first, so People edits wait until this commits
+        # and the rows read below are the latest.
+        s.execute(text("UPDATE persons SET id = id WHERE 0"))
+        old_persons, old_owner = _read_old_persons(s)
+        groups = _carry_over(
+            person_to_face_indices, face_ids, embeddings, old_persons, old_owner
+        )
+        kept = []
+        for old_id, indices in groups:
+            photos = {photo_ids[i] for i in indices}
+            old = old_persons.get(old_id) if old_id is not None else None
+            user_set = old is not None and (old["label"] or old["hidden"])
+            if len(photos) >= MIN_OCCURRENCES or user_set:
+                kept.append((old_id, indices, photos))
+        # Carried-over Persons keep their ids, so insert them first; new ones
+        # follow by size, as before.
+        kept.sort(key=lambda g: (g[0] is None, -len(g[2])))
+        claimed = {g[0] for g in kept if g[0] is not None}
+
         s.query(PhotoPerson).delete()
         s.query(Person).delete()
         s.flush()
+
+        # A named or hidden Person no group took this time: keep it, without
+        # photos, so its faces can find it again on a later run.
+        for pid, old in old_persons.items():
+            if pid in claimed or not (old["label"] or old["hidden"]):
+                continue
+            s.add(Person(
+                id=pid, label=old["label"], hidden=old["hidden"],
+                centroid=old["centroid"], photo_count=0,
+            ))
 
         for old_id, indices, photo_set in kept:
             cover_local = indices[int(np.argmax(confidences[indices]))]
@@ -174,6 +185,22 @@ def run_person_stage(
     if on_progress:
         on_progress(3, 3, "done")
     return len(kept)
+
+
+def _read_old_persons(s) -> tuple[dict[int, dict], dict[int, int]]:
+    """The current Persons and which Person owns each face."""
+    old_persons = {
+        pid: {"label": label, "hidden": bool(hidden), "centroid": centroid}
+        for pid, label, hidden, centroid in s.query(
+            Person.id, Person.label, Person.hidden, Person.centroid
+        ).all()
+    }
+    old_owner: dict[int, int] = {}
+    for face_id, person_id in s.query(
+        PhotoPerson.face_embedding_id, PhotoPerson.person_id
+    ).all():
+        old_owner.setdefault(face_id, person_id)
+    return old_persons, old_owner
 
 
 def _carry_over(

@@ -97,3 +97,76 @@ def test_named_person_follows_centroid_when_faces_are_redone(tmp_path):
             s.delete(fe)
     run_person_stage(cfg)
     assert _persons(Session) == {old_id: ("Ravi", False, 3)}
+
+
+def test_edit_saved_while_faces_cluster_is_kept(tmp_path):
+    """A hide or rename saved after the stage read the faces, before it wrote
+    the Persons, must survive the rewrite."""
+    cfg = get_folder_config(tmp_path)
+    Session = init_db(cfg.db_path)
+    _add_faces(Session, tmp_path, _vec(7), 3, 0, 30)
+    run_person_stage(cfg)
+    (pid,) = _persons(Session)
+
+    def edit(i, _total, _msg):
+        if i == 1:  # between the clustering passes
+            with session_scope(Session) as s:
+                p = s.get(Person, pid)
+                p.label = "Mira"
+                p.hidden = True
+
+    run_person_stage(cfg, on_progress=edit)
+    assert _persons(Session) == {pid: ("Mira", True, 3)}
+
+
+def test_named_person_with_no_group_is_kept_for_later(tmp_path):
+    cfg = get_folder_config(tmp_path)
+    Session = init_db(cfg.db_path)
+    a = _vec(8)
+    _add_faces(Session, tmp_path, a, 3, 0, 40)
+    run_person_stage(cfg)
+    with session_scope(Session) as s:
+        (person,) = s.query(Person).all()
+        person.label = "Asha"
+        pid = person.id
+        # Her photos leave the library; someone else's arrive.
+        s.query(PhotoPerson).delete()
+        s.query(FaceEmbedding).delete()
+    _add_faces(Session, tmp_path, _vec(9), 3, 100, 41)
+    run_person_stage(cfg)
+    persons = _persons(Session)
+    assert persons[pid] == ("Asha", False, 0)
+
+    # Her faces come back: the name is found again.
+    _add_faces(Session, tmp_path, a, 3, 200, 42)
+    run_person_stage(cfg)
+    assert _persons(Session)[pid] == ("Asha", False, 3)
+
+
+def test_person_list_shows_a_named_one_photo_person(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from selects.server.persons_routes import register_persons_routes
+
+    cfg = get_folder_config(tmp_path)
+    Session = init_db(cfg.db_path)
+    _add_faces(Session, tmp_path, _vec(10), 1, 0, 50)
+    with session_scope(Session) as s:
+        fe = s.query(FaceEmbedding).one()
+        named = Person(label="Ira", photo_count=1)
+        hidden = Person(hidden=True, photo_count=1)
+        plain = Person(photo_count=1)
+        s.add_all([named, hidden, plain])
+        s.flush()
+        for p in (named, hidden, plain):
+            s.add(PhotoPerson(photo_id=fe.photo_id, person_id=p.id,
+                              face_embedding_id=fe.id, confidence=0.9))
+        ids = (named.id, hidden.id)
+    app = FastAPI()
+    register_persons_routes(app, cfg)
+    client = TestClient(app)
+    shown = {p["id"] for p in client.get("/api/persons").json()["persons"]}
+    assert shown == {ids[0]}
+    shown = {p["id"] for p in client.get("/api/persons?include_hidden=true").json()["persons"]}
+    assert shown == set(ids)
