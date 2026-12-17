@@ -49,9 +49,12 @@ def register_persons_routes(app: FastAPI, cfg: FolderConfig) -> None:
             face_n = s.query(func.count(FaceEmbedding.id)).scalar() or 0
             faces_ran = bool(face_n) or speed != "fast"
             persons_all = s.query(Person).order_by(Person.photo_count.desc()).all()
+            # A named or hidden Person stays listed below the minimum: the
+            # owner chose it, and Show hidden must be able to bring it back.
             visible = [
                 p for p in persons_all
-                if p.photo_count >= min_photo_count and (include_hidden or not p.hidden)
+                if (p.photo_count >= min_photo_count or p.label or p.hidden)
+                and (include_hidden or not p.hidden)
             ]
 
             # Every candidate cluster's faces in one query, grouped in Python.
