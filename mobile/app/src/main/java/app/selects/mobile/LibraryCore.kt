@@ -67,3 +67,8 @@ internal abstract class LibraryPart(protected val core: LibraryCore) {
 
     protected fun refresh(force: Boolean = false): Job = core.refresh(force)
 }
+
+/** [groups] without the [protected] photos; a group left empty goes. */
+internal fun withoutProtected(groups: List<CleanupGroup>, protected: Set<Long>): List<CleanupGroup> =
+    if (protected.isEmpty()) groups
+    else groups.mapNotNull { g -> g.candidates.filter { it.id !in protected }.takeIf { it.isNotEmpty() }?.let { g.copy(candidates = it) } }
